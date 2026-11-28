@@ -380,6 +380,7 @@ Lifecycle:
   touch <file>                      Bump updated date
   touch --git [<file>...]           Sync dates from substantive git history
   rename <old> <new>                Rename doc and update all references
+  split <plan> --section <h> --to record|child <slug>|<plan>  Move a section out whole, repairing its links and citations (--apply writes)
   migrate <field> <old> <new> [f...]Batch update a frontmatter field value (optional file filter)
 
 Create & Export:
@@ -1355,6 +1356,21 @@ Scans the selected documents, or all docs when no file is supplied, for fixable 
 Without --fix, reports all issues. With --fix, applies fixes in place.
 Use --dry-run (-n) with --fix to preview without writing anything.`,
 
+  split: `runlist split <plan> --section <heading> --to record [topic] | child <slug> | <plan> [--apply]
+
+Moves 1 section of a plan, whole, to a dated record beside it
+(<plan dir>/assets/<plan>/<topic>-<date>.md), to a new child plan made by
+\`runlist new plan <slug>\` with parent_plan and related_plans both ways, or to
+the end of an existing plan. The heading stays with 1 pointer line under it.
+Links to the moved headings are repointed, line citations into the plan follow
+their text (read with git, as \`check --fix-citations\` reads them), and a typed
+count the move made untrue is corrected. Each moved line is checked to land
+once, unchanged but for link paths and citations, before anything is written.
+
+Refuses an open box bound for a record, and a block matching config
+split.rulings or split.holds; --allow open-boxes,rulings,holds overrides.
+--section takes a heading or its line number. Without --apply it previews.`,
+
   rename: `runlist rename <old> <new> — rename doc and update references
 
 Renames a document using git mv and updates all frontmatter references
@@ -2214,6 +2230,7 @@ function changesDocuments(command, args) {
   if (command === 'prompts') return ['use', 'resume', 'next', 'archive', 'link', 'hold', 'shelve', 'unhold', 'unshelve'].includes(args[0]);
   if (command === 'runlist' || command === 'roadmap') return args.some(arg => ['next', 'add', 'remove', 'reorder'].includes(arg));
   if (command === 'yardstick') return ['mark', 'close', 'fold', 'clear'].includes(args[0]);
+  if (command === 'split') return args.includes('--apply');
   if (command === 'lint' || command === 'check') return args.includes('--fix') || (command === 'check' && args.includes('--fix-citations'));
   // Not the transaction, claim and session tools: they are how a stuck move or
   // claim is resolved, so nothing may run ahead of them.
@@ -2788,6 +2805,7 @@ async function main() {
   if (command === 'touch') { const { runTouch } = await import('../src/lifecycle.mjs'); runTouch(restArgs, config, { dryRun }); return; }
   if (command === 'new') { const { runNew } = await import('../src/new.mjs'); await runNew(restArgs, config, { dryRun, root: rootArg }); return; }
   if (command === 'lint') { const { runLint } = await import('../src/lint.mjs'); runLint(restArgs, config, { dryRun }); return; }
+  if (command === 'split') { const { runSplit } = await import('../src/split.mjs'); await runSplit(restArgs, config, { dryRun }); return; }
   if (command === 'rename') { const { runRename } = await import('../src/rename.mjs'); await runRename(restArgs, config, { dryRun }); return; }
   if (command === 'migrate') { const { runMigrate } = await import('../src/migrate.mjs'); runMigrate(restArgs, config, { dryRun }); return; }
   if (command === 'fix-refs') { const { runFixRefs } = await import('../src/fix-refs.mjs'); runFixRefs(restArgs, config, { dryRun }); return; }

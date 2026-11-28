@@ -173,6 +173,18 @@ const DEFAULTS = {
   // in these citing files are neither read nor rewritten. false turns it off.
   citations: { skip: [], skipArchived: true, skipDated: true },
 
+  // `split` refuses to move a block that holds one of these, unless --allow
+  // names the kind: a ruling or a hold stays in the plan that holds it.
+  // Patterns are RegExps or strings (read case-sensitive). `inherit` names the
+  // frontmatter a new child copies from its parent; `recordNote` is text the
+  // record's header puts in brackets after the date.
+  split: {
+    rulings: ['\\bRUL(?:ED|ING)\\b', '\\bRATIFIED\\b', '\\bDECIDED\\b'],
+    holds: ['\\bHELD\\b', '\\bON HOLD\\b', '\\b(?:owner|user)-paused\\b', '\\bwait(?:s|ing)? for (?:an )?(?:explicit )?resume\\b'],
+    inherit: ['surfaces', 'modules', 'domain', 'audience'],
+    recordNote: '',
+  },
+
   presets: {
     stale: ['--status', 'active,ready,planned,blocked,scoping', '--stale', '--sort', 'updated', '--all'],
     actionable: ['--status', 'active,ready', '--has-next-step', '--sort', 'updated', '--all'],
@@ -408,12 +420,31 @@ function validateCitationConfig(value) {
   return warnings;
 }
 
+function validateSplitConfig(value) {
+  if (value == null) return [];
+  if (typeof value !== 'object' || Array.isArray(value)) return ['Config: split must be an object { rulings, holds, inherit, recordNote }.'];
+  const warnings = [];
+  for (const key of ['rulings', 'holds']) {
+    const list = value[key];
+    if (list == null) continue;
+    if (!Array.isArray(list) || !list.every(p => p instanceof RegExp || typeof p === 'string')) { warnings.push(`Config: split.${key} must be a list of RegExps or pattern strings.`); continue; }
+    for (const p of list) {
+      if (typeof p !== 'string') continue;
+      try { new RegExp(p); } catch { warnings.push(`Config: split.${key} holds a pattern that does not compile: ${p}`); }
+    }
+  }
+  if (value.inherit != null && !(Array.isArray(value.inherit) && value.inherit.every(k => typeof k === 'string'))) warnings.push('Config: split.inherit must be a list of frontmatter keys.');
+  if (value.recordNote != null && typeof value.recordNote !== 'string') warnings.push('Config: split.recordNote must be a string.');
+  return warnings;
+}
+
 function validateConfig(userConfig, config, validStatuses, indexPath) {
   const warnings = validateStageDefinitions(config);
   warnings.push(...validateFilingConfig(config.filing));
   warnings.push(...validateYardstickConfig(config.yardstick));
   warnings.push(...validatePlanSizeConfig(config.planSize));
   warnings.push(...validateCitationConfig(config.citations));
+  warnings.push(...validateSplitConfig(config.split));
 
   // statuses.order must be array
   if (config.statuses && config.statuses.order !== undefined && !Array.isArray(config.statuses.order)) {
@@ -807,6 +838,7 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
     yardstick: config.yardstick,
     planSize: config.planSize,
     citations: config.citations,
+    split: config.split,
     presets: config.presets,
     configuredPresetNames: new Set(Object.keys(userConfig.presets ?? {})),
     journal: config.journal === true,

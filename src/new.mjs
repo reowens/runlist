@@ -969,6 +969,7 @@ export async function runNew(argv, config, opts = {}) {
   let bodyInput = null;
   let bodyInputSource = null;
   if (bodyFlag !== null) { bodyInput = readBodyInput(bodyFlag); bodyInputSource = bodyFlagName; }
+  else if (opts.bodyInput != null) { bodyInput = opts.bodyInput; bodyInputSource = 'the calling command'; }
   else if (bodyArg !== null) {
     bodyInput = readBodyInput(bodyArg);
     bodyInputSource = (bodyArg === '-' || bodyArg === '@-')
@@ -1130,6 +1131,11 @@ export async function runNew(argv, config, opts = {}) {
     : '';
   const isCustomTemplate = Object.prototype.hasOwnProperty.call(config.raw?.templates ?? {}, typeName);
 
+  // `render` returns the document instead of writing it, for a command that
+  // writes it with other files at once (`runlist split`). A preview never runs
+  // the repository's own template code, as a dry run does not.
+  if (opts.render === 'preview' && isCustomTemplate) return { filePath, repoPath, content: null, title: docTitle };
+
   if (dryRun && !renderPreview) {
     if (isCustomTemplate) {
       process.stdout.write(`${dim('[dry-run]')} Target: ${repoPath}\n`);
@@ -1179,6 +1185,8 @@ export async function runNew(argv, config, opts = {}) {
     else body = template.body(docTitle, tmplCtx);
     content = `---\n${fm}\n---\n${body}`;
   }
+
+  if (opts.render) return { filePath, repoPath, content, title: docTitle };
 
   if (dryRun) {
     process.stdout.write(`${dim('[dry-run]')} Would create: ${repoPath}\n${content}`);

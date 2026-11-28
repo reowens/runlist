@@ -200,6 +200,7 @@ const definitions = [
   })]),
   command('lint', mutates('selected managed sources with --fix; otherwise read-only'), 'mutate', [form('[files...]', { args: positionals(0, Infinity), options: [flag('--fix')] })]),
   command('rename', mutates('managed source, same-root destination, and rewrite sweep'), 'mutate', [form('<old> [new]', { args: positionals(1, 2), options: [flag('--show-files'), flag('--fix-refs'), flag('--strings')] })]),
+  command('split', mutates('managed source, its record or plan destination, and the documents whose links and citations it repoints, with --apply; otherwise read-only'), 'mutate', [form('<plan> [topic|slug]', { args: positionals(1, 2), options: [value('--section'), value('--to'), value('--title'), value('--allow'), flag('--apply'), flag('--json')] })], ACTION),
   command('migrate', mutates('managed source sweep'), 'mutate', [form('<field> <old> <new> [files...]', { args: positionals(3, Infinity), options: [flag('--show-files')] })]),
   command('fix-refs', mutates('managed source sweep'), 'mutate', [form('', { options: [flag('--show-files')] })]),
   command('refs', mutates('configured code roots with --fix; otherwise read-only'), 'mutate', [

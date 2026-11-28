@@ -182,7 +182,7 @@ export function documentHeadings(raw) {
 // one paragraph, and a table row is parsed on its own, so an unmatched backtick
 // run stops counting as code at a blank line or a row's end instead of hiding
 // everything after it.
-function maskCode(lines) {
+export function maskCode(lines) {
   let state = { run: null };
   return lines.map(line => {
     if (!line.trim()) { state = { run: null }; return line; }

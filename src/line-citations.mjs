@@ -327,7 +327,7 @@ function openCitationCache(config) {
 // A path that does not resolve from the citing file or the root is taken by
 // its basename (or trailing segments): one live document, else one indexed
 // document, else one Markdown file in the repository.
-function makeResolver(mdFiles, tiers = []) {
+export function makeResolver(mdFiles, tiers = []) {
   const byBase = new Map();
   for (const p of mdFiles) {
     const base = path.posix.basename(p);
