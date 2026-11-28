@@ -174,7 +174,7 @@ const definitions = [
     form('add <hub> <child...>', { planning: 'action', subcommands: ['add'], args: positionals(2, Infinity), options: [flag('--json')] }),
     form('remove <hub> <child...>', { planning: 'action', subcommands: ['remove'], args: positionals(2, Infinity), options: [flag('--json'), flag('--clear-parent')] }),
     form('reorder <hub> <child...>', { planning: 'action', subcommands: ['reorder'], args: positionals(2, Infinity), options: [flag('--json'), value('--before'), value('--after')] }),
-  ], { ...VIEW, aliases: ['child', 'runlist'] }),
+  ], { ...VIEW, aliases: ['child'] }),
   command('parent', mutates('managed source'), 'workflow', [form('<plan> [parent]', { planning: 'action', args: positionals(1, 2), options: [flag('--clear'), flag('--json')] })]),
 
   command('export', mutates('external output path intentionally unrestricted'), 'mutate', [form('[file]', { args: positionals(0, 1), options: [value('--format'), value('--output'), value('--status'), value('--module'), value('--root'), value('--type')] })]),

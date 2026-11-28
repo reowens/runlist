@@ -62,15 +62,14 @@ describe('runlist children <plan>', () => {
     doesNotMatch(r.stdout, /stranger/);
   });
 
-  it('answers to child and runlist as well', () => {
+  it('answers to child as well, and no longer to runlist', () => {
     const dir = setup();
     plan(dir, 'lead', { status: 'active' });
     plan(dir, 'kid', { parent: 'lead.md' });
-    for (const name of ['child', 'runlist']) {
-      const r = run([name, 'lead']);
-      strictEqual(r.status, 0, r.stderr);
-      match(r.stdout, /docs\/plans\/kid\.md/);
-    }
+    const r = run(['child', 'lead']);
+    strictEqual(r.status, 0, r.stderr);
+    match(r.stdout, /docs\/plans\/kid\.md/);
+    strictEqual(run(['runlist', 'lead']).status, 1);
   });
 
   it('puts the hub list first, in its order, then parent_plan children it does not rank', () => {
@@ -129,10 +128,10 @@ describe('runlist children <plan>', () => {
     match(r.stderr, /use `runlist parent <plan> docs\/plans\/lead\.md`/);
   });
 
-  it('`runlist help children` and `runlist help runlist` print the same page', () => {
+  it('`runlist help children` and `runlist help child` print the same page', () => {
     setup();
     const a = run(['help', 'children']);
-    const b = run(['help', 'runlist']);
+    const b = run(['help', 'child']);
     strictEqual(a.status, 0, a.stderr);
     match(a.stdout, /runlist children <plan>/);
     strictEqual(a.stdout, b.stdout);

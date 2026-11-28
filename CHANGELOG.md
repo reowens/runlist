@@ -4,7 +4,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 
 ## Unreleased
 
-- `runlist children <plan>` lists the live plans whose `parent_plan` names it, by status and then the most recently updated, each with its age and the start of its next step. A hub's `runlist:` array or body order list comes first, in its order, and the `parent_plan` children it does not rank follow. `runlist child` and `runlist runlist` are aliases, and `runlist children next <plan>` picks up from the same list.
+- `runlist children <plan>` lists the live plans whose `parent_plan` names it, by status and then the most recently updated, each with its age and the start of its next step. A hub's `runlist:` array or body order list comes first, in its order, and the `parent_plan` children it does not rank follow. `runlist child` is an alias, `runlist runlist` no longer runs, and `runlist children next <plan>` picks up from the same list.
 - `runlist show <plan>` lists the plan's children on its card.
 - `runlist plans --tree` prints every lead plan with its children under it, then the plans whose parent is not a live plan, then the plans with no parent.
 - `runlist parent <plan> <parent>` sets a plan's `parent_plan` with a path relative to the plan, and `--clear` empties it. It refuses a parent that is the plan itself, sits under the plan, or is not a plan.

@@ -180,7 +180,7 @@ describe('reads filtered to a type other than prompts, and files outside the pro
 
   it('both help spellings print the same text, the planning-off line for a planning command', () => {
     // `help statuses` is its own topic (the status vocabulary), as in every mode.
-    for (const name of ['plans', 'init', 'runlist', 'health', 'new', 'baton', 'set', 'status', 'prompts', 'archive', 'briefing', 'hud', 'use', 'check']) {
+    for (const name of ['plans', 'init', 'children', 'health', 'new', 'baton', 'set', 'status', 'prompts', 'archive', 'briefing', 'hud', 'use', 'check']) {
       const spelled = cli(handoffs, ['help', name]);
       const flagged = cli(handoffs, [name, '--help']);
       assert.equal(spelled.status, 0, name);

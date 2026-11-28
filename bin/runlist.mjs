@@ -367,7 +367,7 @@ Lifecycle:
   use <file>                        Open a plan (mark in-session + print it) or consume a prompt
   set <status> <file>               Change a document's status (frontmatter write; archive also moves the file)
   tick <file> <line|text>           Close a checklist box (--undo reopens it; --note appends evidence); writes the working tree only
-  children <plan> [next|add|remove|reorder]  A plan's children: its parent_plan children and any hub list (aliases: child, runlist; see \`runlist help children\`)
+  children <plan> [next|add|remove|reorder]  A plan's children: its parent_plan children and any hub list (alias: child; see \`runlist help children\`)
   parent <plan> <parent> | --clear  Put a plan under a parent plan, or take it out
   runlists                          List coordination-hub runlists (the Runlists dashboard)
   roadmap [<hub>] [next]            Tier-3: show a roadmap (runlists + rolled-up progress), or pick up its next action
@@ -2028,7 +2028,7 @@ Use --dry-run (-n) to preview changes without writing anything.`,
 
   children: `runlist children <plan> [next|add|remove|reorder] — a plan's children
 
-Aliases: \`runlist child\`, \`runlist runlist\`.
+Alias: \`runlist child\`.
 
 A plan's children are the live plans whose \`parent_plan\` names it, listed by
 status and then the most recently updated. A hub may also rank children in a

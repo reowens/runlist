@@ -286,7 +286,7 @@ export const types = {
     writeFileSync(hub, '---\ntype: plan\nstatus: active\nrunlist:\n  - ../../outside.md\n---\n# Hub\n');
     const before = readFileSync(hub, 'utf8');
 
-    const result = run(repo, ['runlist', 'remove', hub, '../../outside.md', '--clear-parent']);
+    const result = run(repo, ['children', 'remove', hub, '../../outside.md', '--clear-parent']);
     strictEqual(result.status, 1);
     match(result.stderr, /Runlist removed child source resolves outside configured docs roots/);
     strictEqual(readFileSync(hub, 'utf8'), before);

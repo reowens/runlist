@@ -13,7 +13,7 @@ const BIN = path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs');
 let tmpDir;
 
 function run(args, opts = {}) {
-  return spawnSync('node', [BIN, 'runlist', ...args], {
+  return spawnSync('node', [BIN, 'children', ...args], {
     cwd: tmpDir,
     encoding: 'utf8',
     env: { ...process.env, DOTMD_SESSION_ID: 'runlist-test-session', NO_COLOR: '1' },
