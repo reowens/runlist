@@ -2,7 +2,7 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
-## Unreleased
+## 0.111.0 — 2026-11-28
 
 - `runlist lists` (alias `runlist list`) shows the runlists, one row each: name, status, how many live plans it holds, age and the next plan a session can start. A runlist's plans are the ones it ranks (`runlist:` or `## Order of operations`), then the plans whose `parent_plan` names it, then the live plans in its `related_plans` that are not runlists themselves. `--json` gives `plans` and `nextPlan` per list.
 - `runlist lists show <list>` lists a runlist's plans, one line each with status, age and the start of its next step. `runlist lists next <list>` starts its next plan, and `add`, `remove` and `reorder` change what it holds, as `runlist runlist` did.
