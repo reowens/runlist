@@ -2829,6 +2829,7 @@ async function main() {
   const index = buildIndex(config, {
     autoHealIndex: AUTO_HEAL_INDEX_COMMANDS.has(command) && !checkHasPathScope && !dryRun,
     invokeHooks: !suppressSideEffects,
+    bodyChecks: command === 'check',
     // agent-context prints at most a few messages, so it ranks only those.
     suggestions: command === 'agent-context' ? 'on-demand' : PRINTS_ISSUE_MESSAGES.has(command) || args.includes('--json'),
   });
@@ -2951,7 +2952,7 @@ async function main() {
         }
       }
       // Show remaining issues
-      const freshIndex = buildIndex(config);
+      const freshIndex = buildIndex(config, { bodyChecks: true });
       applyIndexFilters(freshIndex);
       applyPathScopeToIndex(freshIndex, config, checkTargets);
       applyFloor(freshIndex);

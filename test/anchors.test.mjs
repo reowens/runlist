@@ -110,7 +110,7 @@ describe('runlist check: body link anchors', () => {
       ].join('\n')),
     });
     const config = await resolveConfig(root);
-    const index = buildIndex(config);
+    const index = buildIndex(config, { bodyChecks: true });
     const found = index.warnings.filter(w => w.meta?.kind === 'body-link-anchor');
     deepStrictEqual(found.map(w => [w.path, w.line, w.meta.fragment, w.meta.target, w.meta.nearest?.line ?? null]), [
       ['docs/source.md', 9, 'lamp-wirin', 'docs/target.md', 8],
@@ -128,7 +128,7 @@ describe('runlist check: body link anchors', () => {
       'docs/archived/old.md': '---\ntype: doc\nstatus: archived\nupdated: 2026-01-01\n---\n# Old\n\n[x](../target.md#gone)\n',
     });
     const config = await resolveConfig(root);
-    strictEqual(buildIndex(config).warnings.filter(w => w.meta?.kind === 'body-link-anchor').length, 0);
+    strictEqual(buildIndex(config, { bodyChecks: true }).warnings.filter(w => w.meta?.kind === 'body-link-anchor').length, 0);
   });
 });
 

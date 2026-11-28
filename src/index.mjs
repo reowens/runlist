@@ -223,11 +223,15 @@ export function buildIndex(config, opts = {}) {
     const skillDriftWarnings = checkSkillDrift(config);
     warnings.push(...skillDriftWarnings);
 
-    const archived = doc => isArchivedDoc(doc, config);
-    const docsByPath = new Map(transformedDocs.map(doc => [doc.path, doc]));
-    for (const w of [...checkBodyLinkAnchors(transformedDocs, config, { roots: linkRoots, skip: archived }), ...checkTypedCounts(transformedDocs, config, { skip: archived })]) {
-      warnings.push(w);
-      docsByPath.get(w.path)?.warnings.push(w);
+    // Anchors and typed counts read every body, which a warm parse cache
+    // otherwise spares, so only `runlist check` asks for them.
+    if (opts.bodyChecks) {
+      const archived = doc => isArchivedDoc(doc, config);
+      const docsByPath = new Map(transformedDocs.map(doc => [doc.path, doc]));
+      for (const w of [...checkBodyLinkAnchors(transformedDocs, config, { roots: linkRoots, skip: archived }), ...checkTypedCounts(transformedDocs, config, { skip: archived })]) {
+        warnings.push(w);
+        docsByPath.get(w.path)?.warnings.push(w);
+      }
     }
   }
 
