@@ -298,7 +298,7 @@ export function resolveDocArg(input, config, { dieOnMiss = true } = {}) {
   const byBasename = files.filter(f => path.basename(f, '.md') === slug);
   if (byBasename.length === 1) return byBasename[0];
   if (byBasename.length > 1) {
-    die(`Multiple docs match "${input}" by basename:\n${byBasename.map(f => '  ' + toRepoPath(f, config.repoRoot)).join('\n')}`);
+    die(`Multiple docs match "${input}" by basename: ${byBasename.map(f => toRepoPath(f, config.repoRoot)).join(', ')}`);
   }
 
   if (!dieOnMiss) return null;

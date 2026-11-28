@@ -2,6 +2,10 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- A bare name resolves to its document when a folder of the same name sits in the repo root or a docs root: `runlist show gallery` reads `docs/plans/gallery.md` past `docs/modules/gallery/`, where it failed with `EISDIR`. Every verb that takes a document resolves this way, `set`, `archive`, `split`, `tick`, `history`, `diff`, `deps`, `summary`, `use` and `question` among them, and `export` now takes a bare name too. A name that still matches more than 1 document by basename is refused in 1 line naming each.
+
 ## 0.110.0 — 2026-11-28
 
 - `runlist check` warns for a body link whose `#anchor` matches no heading or `<a id>`/`<a name>` in its target, Markdown files only, naming the link's file and line, the target file and, when one is close, the nearest heading and its line. Slugs are GitHub's: lowercased, everything but letters, marks, digits, `_`, `-` and spaces dropped (so `§`, dashes and emoji go), spaces to `-`, and a repeated slug numbered `-1`, `-2`. Same-file `#anchor` links are checked; `#L12` line fragments, external URLs and archived documents are not.

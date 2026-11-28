@@ -1,5 +1,5 @@
 import { describe, it, afterEach } from 'node:test';
-import { strictEqual, deepStrictEqual, match } from 'node:assert';
+import { strictEqual, deepStrictEqual, doesNotMatch, match } from 'node:assert';
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -194,5 +194,28 @@ describe('runlist show', () => {
     match(text, /^ {2}22 {2}POR-Q2 {2}How many steps\? {2}\(holds 1 box; named by next_step\)$/m);
     match(text, /^ {2}\(\+3 more: add --all\)$/m);
     strictEqual((run(['show', 'porch', '--all']).stdout.match(/^ {2}\d+ {2}POR-Q/gm) ?? []).length, 11);
+  });
+
+  it('reads a bare name as the plan file when a folder of that name sits in another root', () => {
+    setup();
+    write('runlist.config.mjs', "export const root = ['docs/plans', 'docs/modules'];\n");
+    for (const dir of ['gallery', 'kiosk', 'lobby']) mkdirSync(path.join(tmpDir, 'docs', 'modules', dir), { recursive: true });
+    mkdirSync(path.join(tmpDir, 'docs', 'plans', 'lobby'), { recursive: true });
+    mkdirSync(path.join(tmpDir, 'gallery'));
+    const doc = (type, title) => `---\ntype: ${type}\nstatus: active\nupdated: 2025-01-01T00:00:00Z\n---\n# ${title}\n`;
+    write('docs/plans/gallery.md', doc('plan', 'Gallery Plan'));
+    write('docs/modules/gallery/gallery.md', doc('doc', 'Gallery Module'));
+    write('docs/modules/kiosk/kiosk.md', doc('doc', 'Kiosk Module'));
+    write('docs/modules/lobby/lobby.md', doc('doc', 'Lobby Module'));
+    write('docs/plans/lobby/lobby.md', doc('plan', 'Lobby Plan'));
+
+    const res = run(['show', 'gallery', 'kiosk', '--json']);
+    strictEqual(res.status, 0, res.stderr);
+    doesNotMatch(res.stderr, /EISDIR/);
+    deepStrictEqual(JSON.parse(res.stdout).map(card => card.path), ['docs/plans/gallery.md', 'docs/modules/kiosk/kiosk.md']);
+
+    const ambiguous = run(['show', 'lobby']);
+    strictEqual(ambiguous.status, 1);
+    strictEqual(ambiguous.stderr.trim(), 'Multiple docs match "lobby" by basename: docs/modules/lobby/lobby.md, docs/plans/lobby/lobby.md');
   });
 });

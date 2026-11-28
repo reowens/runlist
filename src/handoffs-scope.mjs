@@ -84,7 +84,7 @@ function isDirectory(file) {
 export function outsideHandoffs(input, config) {
   if (config?.mode !== 'handoffs' || !input) return false;
   const roots = config.docsRoots || [config.docsRoot];
-  const existing = resolveDocPath(input, config) ?? (String(input).endsWith('.md') ? null : resolveDocPath(`${input}.md`, config));
+  const existing = resolveDocPath(input, config, { directories: true }) ?? (String(input).endsWith('.md') ? null : resolveDocPath(`${input}.md`, config));
   if (existing) return isDirectory(existing) ? !roots.some(root => within(root, existing)) : !managesFile(existing, config);
   if (!path.isAbsolute(input) && !/[\\/]/.test(input)) return false;
   if (roots.some(root => within(root, path.resolve(config.repoRoot, input)))) return false;

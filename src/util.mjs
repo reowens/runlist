@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
@@ -343,17 +343,27 @@ export function shellQuote(value) {
   return /^[A-Za-z0-9_./:@+-]+$/.test(raw) ? raw : `"${raw.replace(/["\\$`]/g, '\\$&')}"`;
 }
 
-export function resolveDocPath(input, config) {
+// The file an argument names, tried as given, then against the repo root and
+// each docs root in order. A folder of the same name is passed over, so a bare
+// `gallery` never stops at `docs/modules/gallery/`; `{ directories: true }`
+// accepts one for callers that ask where a path points.
+export function resolveDocPath(input, config, { directories = false } = {}) {
   if (!input) return null;
-  if (path.isAbsolute(input)) return existsSync(input) ? input : null;
+  const found = file => {
+    try {
+      const stat = statSync(file);
+      return stat.isFile() || (directories && stat.isDirectory());
+    } catch { return false; }
+  };
+  if (path.isAbsolute(input)) return found(input) ? input : null;
 
   let candidate = path.resolve(config.repoRoot, input);
-  if (existsSync(candidate)) return candidate;
+  if (found(candidate)) return candidate;
 
   const roots = config.docsRoots || [config.docsRoot];
   for (const root of roots) {
     candidate = path.resolve(root, input);
-    if (existsSync(candidate)) return candidate;
+    if (found(candidate)) return candidate;
   }
 
   return null;

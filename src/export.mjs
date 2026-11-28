@@ -1,9 +1,9 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { extractFrontmatter } from './frontmatter.mjs';
-import { buildIndex } from './index.mjs';
+import { buildIndex, resolveDocArg } from './index.mjs';
 import { buildGraph } from './graph.mjs';
-import { resolveDocPath, resolveRefPath, toRepoPath, capitalize, die } from './util.mjs';
+import { resolveRefPath, toRepoPath, capitalize, die } from './util.mjs';
 import { allocateOutputIdentities } from './output-identity.mjs';
 import { assertInsideHandoffs } from './handoffs-scope.mjs';
 import { assertOutsideLegacyPromptFolder } from './managed-path.mjs';
@@ -48,8 +48,7 @@ export function runExport(argv, config, opts = {}) {
   if (positional[0]) {
     // Single doc + deps mode
     assertInsideHandoffs(positional[0], config);
-    const filePath = resolveDocPath(positional[0], config);
-    if (!filePath) die(`File not found: ${positional[0]}`);
+    const filePath = resolveDocArg(positional[0], config);
     const repoPath = toRepoPath(filePath, config.repoRoot);
     const graph = buildGraph(index, config);
     const depPaths = collectDeps(repoPath, graph);
