@@ -196,6 +196,10 @@ closing\` [after multiline](old-name.md)
 > after indented [blockquote normal](old-name.md)
 -     [list indented code](old-name.md)
 - after indented [list normal](old-name.md)
+    - [four-space nested list](old-name.md)
+1. numbered
+   - three
+     - [five-space nested list](old-name.md)
 \\[escaped opener](old-name.md)
 \\\\[even escaped opener](old-name.md)
 <!-- [comment code](old-name.md)
@@ -253,6 +257,8 @@ closing\` [after multiline](old-name.md)
     ok(referrer.includes('> after indented [blockquote normal](modules/new-name.md)'));
     ok(referrer.includes('-     [list indented code](old-name.md)'));
     ok(referrer.includes('- after indented [list normal](modules/new-name.md)'));
+    ok(referrer.includes('    - [four-space nested list](modules/new-name.md)'), referrer);
+    ok(referrer.includes('     - [five-space nested list](modules/new-name.md)'), referrer);
     ok(referrer.includes('\\[escaped opener](old-name.md)'));
     ok(referrer.includes('\\\\[even escaped opener](modules/new-name.md)'));
     ok(referrer.includes('[comment code](old-name.md)') && referrer.includes('[comment code two](old-name.md)'));

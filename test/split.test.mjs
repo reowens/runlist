@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync, existsSync
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { movedLinkProblems } from '../src/split.mjs';
 
 const BIN = path.resolve(import.meta.dirname, '..', 'bin', 'runlist.mjs');
 let tmpDir;
@@ -85,6 +86,49 @@ describe('runlist split', () => {
     const notes = read('docs/ref/notes.md');
     match(notes, new RegExp(`\\(\\.\\./plans/assets/garden/compost-${today()}\\.md#compost\\)`));
     ok(notes.includes(`\`compost-${today()}.md:9\`, \`garden.md:22\``), notes);
+  });
+
+  it('rebases links on nested list lines indented 4 or more, and leaves indented code alone', () => {
+    setup(GARDEN.replace('- Rake the path\n', [
+      '- Rake the path',
+      '1. Mulch',
+      '   - straw ([three](../ref/fork.md))',
+      '     - barley ([five](../ref/fork.md))',
+      '- Edge',
+      '    - spade ([four](../ref/fork.md))',
+      '',
+      'Example:',
+      '',
+      '    [code](../ref/fork.md)',
+      '',
+    ].join('\n')));
+    const r = run(['split', 'docs/plans/garden.md', '--section', 'Compost', '--to', 'record', 'compost', '--apply']);
+    strictEqual(r.status, 0, r.stderr + r.stdout);
+    const rec = read(`docs/plans/assets/garden/compost-${today()}.md`);
+    ok(rec.includes('   - straw ([three](../../../ref/fork.md))'), rec);
+    ok(rec.includes('     - barley ([five](../../../ref/fork.md))'), rec);
+    ok(rec.includes('    - spade ([four](../../../ref/fork.md))'), rec);
+    ok(rec.includes('\n    [code](../ref/fork.md)\n'), rec);
+    match(r.stdout, /each moved link reaches what it reached before/);
+  });
+
+  it('stops before writing when a moved link no longer reaches its file', () => {
+    tmpDir = mkdtempSync(path.join(os.tmpdir(), 'runlist-split-'));
+    write('docs/ref/fork.md', '# Fork\n');
+    const sourceAbs = path.join(tmpDir, 'docs/plans/garden.md');
+    const destAbs = path.join(tmpDir, 'docs/plans/assets/garden/compost.md');
+    const lines = ['# Garden', '', '## Compost', '', '- [fork](../ref/fork.md) and [here](#compost)', '', 'Example:', '', '    [code](../ref/fork.md)', ''];
+    const outputs = new Map([[sourceAbs, []], [destAbs, [
+      { text: '- [fork](../ref/fork.md) and [here](#compost)', from: { file: sourceAbs, line: 5 } },
+      { text: '', from: null },
+      { text: 'Example:', from: { file: sourceAbs, line: 7 } },
+      { text: '', from: null },
+      { text: '    [code](../ref/fork.md)', from: { file: sourceAbs, line: 9 } },
+    ]]]);
+    const anchorMap = new Map([[sourceAbs, new Map([['compost', { file: destAbs, slug: 'compost' }]])]]);
+    const problems = movedLinkProblems({ sourceAbs, lines, outputs, anchorMap, repoRoot: tmpDir });
+    strictEqual(problems.length, 1, problems.join('\n'));
+    match(problems[0], /compost\.md:1 `\.\.\/ref\/fork\.md` no longer reaches docs\/ref\/fork\.md, which plan line 5 linked/);
   });
 
   it('refuses an open box bound for a record, and a ruling anywhere', () => {

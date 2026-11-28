@@ -6,7 +6,7 @@ import { documentHeadings, explicitAnchors, fencedLines, maskCode } from './anch
 import { typedCountFindings } from './typed-counts.mjs';
 import { rankSections } from './section.mjs';
 import { citationSettings, citingFileSkipped, findLineCitations, formatSuffix, makeResolver, readLineCitations } from './line-citations.mjs';
-import { createReferenceIdentitySet, rewriteDocumentReferences } from './reference-planner.mjs';
+import { createReferenceIdentitySet, markdownProseLines, rewriteDocumentReferences } from './reference-planner.mjs';
 import { filesWithRecords, recordDirsOf } from './record-dirs.mjs';
 import { collectDocFiles, resolveDocArg } from './index.mjs';
 import { MutationConflictError, mutateFileSet } from './atomic-mutation.mjs';
@@ -563,7 +563,10 @@ export async function planSplit(config, request) {
   });
 
   // The move itself, checked before anything is written.
-  const problems = verifyMove({ sourceAbs, destAbs, lines, destOld, first, last, H, keepFrom, total, outputs });
+  const problems = [
+    ...verifyMove({ sourceAbs, destAbs, lines, destOld, first, last, H, keepFrom, total, outputs }),
+    ...movedLinkProblems({ sourceAbs, lines, first, last, outputs, anchorMap, repoRoot }),
+  ];
   if (problems.length) die(`runlist split stopped before writing: the result did not check out.\n${problems.slice(0, 20).map(p => `  ${p}`).join('\n')}`);
 
   const codeMentions = codeFilesNaming(repoRoot, sourceAbs, anchorMap.get(sourceAbs));
@@ -795,6 +798,54 @@ function verifyMove({ sourceAbs, destAbs, lines, destOld, first, last, H, keepFr
   return problems;
 }
 
+// The file a link destination reaches from `fromFile`, and its fragment, or
+// null for a URL or a root-relative path.
+function linkTarget(raw, fromFile) {
+  const inner = raw.startsWith('<') && raw.endsWith('>') ? raw.slice(1, -1) : raw;
+  const hash = inner.indexOf('#');
+  let file = (hash === -1 ? inner : inner.slice(0, hash)).replace(/\?.*$/, '');
+  if (/^(?:[a-z][a-z\d+.-]*:|\/)/i.test(file)) return null;
+  file = file.replace(/\\([\s()[\]<>])/g, '$1');
+  try { file = decodeURIComponent(file); } catch { /* as written */ }
+  let fragment = hash === -1 ? null : inner.slice(hash + 1);
+  try { if (fragment != null) fragment = decodeURIComponent(fragment); } catch { /* as written */ }
+  return { file: file ? path.resolve(path.dirname(fromFile), file) : fromFile, fragment };
+}
+
+// Each relative link on a line that left the plan reaches, from its new file,
+// the file it reached before, or the new place of the anchor it named. Lines
+// that are code (fenced, indented or HTML) are left out, read from the moved
+// block alone as the link rebasing reads them; a link whose target did not
+// exist is not checked.
+export function movedLinkProblems({ sourceAbs, lines, first = 1, last = lines.length, outputs, anchorMap, repoRoot }) {
+  const blockProse = markdownProseLines(lines.slice(first - 1, last).join('\n'));
+  const prose = n => n >= first && n <= last && blockProse[n - first];
+  const maskedBefore = maskedLines(lines);
+  const problems = [];
+  for (const [file, out] of outputs) {
+    if (file === sourceAbs) continue;
+    const maskedAfter = maskedLines(out.map(l => l.text));
+    out.forEach((l, i) => {
+      if (l.from?.file !== sourceAbs || !prose(l.from.line)) return;
+      const n = l.from.line;
+      const before = destinationsOn(lines[n - 1], maskedBefore[n - 1]);
+      const after = destinationsOn(l.text, maskedAfter[i]);
+      const where = `${toRepoPath(file, repoRoot)}:${i + 1}`;
+      if (before.length !== after.length) { problems.push(`${where} holds ${after.length} links where plan line ${n} held ${before.length}`); return; }
+      before.forEach((d, k) => {
+        const was = linkTarget(d.raw, sourceAbs);
+        if (!was || !existsSync(was.file)) return;
+        const now = linkTarget(after[k].raw, file);
+        if (now?.file === was.file) return;
+        const moved = was.fragment != null ? anchorMap.get(was.file)?.get(was.fragment) : null;
+        if (moved && now?.file === moved.file) return;
+        problems.push(`${where} \`${after[k].raw}\` no longer reaches ${toRepoPath(was.file, repoRoot)}, which plan line ${n} linked`);
+      });
+    });
+  }
+  return problems;
+}
+
 // Files outside the documents that name a moved anchor: listed, not edited.
 function codeFilesNaming(repoRoot, sourceAbs, changed) {
   if (!changed?.size) return [];
@@ -847,6 +898,7 @@ async function write(config, { updates, creations, report }) {
 
 function printReport(r, apply) {
   const verb = apply ? '' : 'would ';
+  const done = word => (apply ? word : `would be ${word}`);
   const w = s => process.stdout.write(`${s}\n`);
   const dest = r.to.kind === 'record' ? `the record ${r.to.path}${r.to.exists ? ' (appended)' : ''}` : r.to.kind === 'child' ? `the new child ${r.to.path}` : `the end of ${r.to.path}`;
   w(`${r.plan}:${r.section.line} § ${r.section.heading}`);
@@ -854,14 +906,14 @@ function printReport(r, apply) {
   w(`    ${r.pointer}`);
   for (const f of r.frontmatter) w(`  ${f}`);
   if (r.links.length) {
-    w(`  links: ${r.links.length} ${verb}repointed`);
+    w(`  links: ${r.links.length} ${done('repointed')}`);
     for (const l of r.links) w(`    ${l.file}:${l.line} \`${l.from}\` → \`${l.to}\``);
   }
   const c = r.citations;
   if (c.off) w('  line citations: off in config');
   else if (c.noGit) w('  line citations: not read (not a git repository)');
   else {
-    w(`  line citations: ${c.rewritten.length} ${verb}rewritten, ${c.left.length} left`);
+    w(`  line citations: ${c.rewritten.length} ${done('rewritten')}, ${c.left.length} ${done('left')}`);
     for (const x of c.rewritten) w(`    ${x.file}:${x.line} \`${x.from}\` → \`${x.to}\``);
     for (const x of c.left) w(`    left ${x.file}:${x.line} \`${x.cite}\`: ${x.reason}${x.wanted ? `; it would read \`${x.wanted}\`` : ''}`);
   }
@@ -871,5 +923,5 @@ function printReport(r, apply) {
     for (const m of r.codeMentions) w(`    ${m.slice(0, 200)}`);
   }
   if (r.approximate) w(dim('  The plan template is the repository\'s own code, which a preview does not run; the child\'s line numbers above count from the draft.'));
-  w('  checked: each moved line lands once, unchanged but for link paths and citations, and the plan keeps every other line.');
+  w('  checked: each moved line lands once, unchanged but for link paths and citations, each moved link reaches what it reached before, and the plan keeps every other line.');
 }

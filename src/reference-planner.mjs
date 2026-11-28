@@ -302,12 +302,16 @@ function rewriteMarkdownLine(line, masked, args) {
     .reduce((next, edit) => next.slice(0, edit.start) + edit.value + next.slice(edit.end), line);
 }
 
-function rewriteMarkdown(body, args) {
+// Which lines of a Markdown body are prose a link can sit in: not fenced
+// code, an HTML block or indented code. A list item's content column is the
+// left edge its nested lines are measured from, so `     - item` under
+// `   - item` is a nested item, not indented code.
+export function markdownProseLines(body) {
   const lines = body.split('\n');
   let fence = null;
-  const inlineState = { run: null };
   let indentedCode = false;
   let htmlBlock = null;
+  const lists = { quote: '', columns: [] };
   const containerContext = line => {
     let rest = line;
     let quotePrefix = '';
@@ -317,58 +321,72 @@ function rewriteMarkdown(body, args) {
       quotePrefix += quote[1];
       rest = rest.slice(quote[1].length);
     }
+    if (quotePrefix !== lists.quote) { lists.quote = quotePrefix; lists.columns = []; }
+    const indent = /^ */.exec(rest)[0].length;
+    if (rest.trim() !== '') while (lists.columns.length && indent < lists.columns.at(-1)) lists.columns.pop();
+    const base = Math.min(lists.columns.at(-1) ?? 0, indent);
+    const outer = `${quotePrefix}${rest.slice(0, base)}`;
+    rest = rest.slice(base);
     const list = /^( {0,3}(?:[-+*]|\d+[.)]))([ \t]+)/.exec(rest);
     if (list) {
       const padding = !list[2].includes('\t') && list[2].length <= 4 ? list[2] : list[2][0];
       const listPrefix = `${list[1]}${padding}`;
+      lists.columns.push(base + listPrefix.length);
       rest = rest.slice(listPrefix.length);
-      return { content: rest, prefixes: [`${quotePrefix}${listPrefix}`, `${quotePrefix}${' '.repeat(listPrefix.length)}`] };
+      return { content: rest, prefixes: [`${outer}${listPrefix}`, `${outer}${' '.repeat(listPrefix.length)}`] };
     }
-    return { content: rest, prefixes: quotePrefix ? [quotePrefix] : [''] };
+    return { content: rest, prefixes: outer ? [outer] : [''] };
   };
   return lines.map(line => {
     if (fence) {
       const close = new RegExp(`^ {0,3}${fence.char === '`' ? '`' : '~'}{${fence.length},}[ \\t]*$`);
       const compatible = fence.prefixes.find(prefix => line.startsWith(prefix));
       if (compatible !== undefined && close.test(line.slice(compatible.length))) fence = null;
-      return line;
+      return false;
     }
     if (htmlBlock) {
       if (htmlBlock === 'comment' && line.includes('-->')) htmlBlock = null;
       else if (htmlBlock !== 'generic' && new RegExp(`</${htmlBlock}\\s*>`, 'i').test(line)) htmlBlock = null;
       else if (htmlBlock === 'generic' && line.trim() === '') htmlBlock = null;
-      return line;
+      return false;
     }
     const trimmed = line.trimStart();
     if (trimmed.startsWith('<!--')) {
       if (!trimmed.includes('-->')) htmlBlock = 'comment';
-      return line;
+      return false;
     }
     const rawTag = /^<(pre|code|script|style)(?:\s|>|$)/i.exec(trimmed)?.[1]?.toLowerCase();
     if (rawTag) {
       if (!new RegExp(`</${rawTag}\\s*>`, 'i').test(trimmed)) htmlBlock = rawTag;
-      return line;
+      return false;
     }
     if (/^<\/?(?:address|article|aside|base|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s|>|\/)/i.test(trimmed)) {
       htmlBlock = 'generic';
-      return line;
+      return false;
     }
-    if (trimmed.startsWith('<')) return line;
+    if (trimmed.startsWith('<')) return false;
     const container = containerContext(line);
     if (indentedCode) {
-      if (container.content === '' || /^(?: {4}|\t)/.test(container.content)) return line;
+      if (container.content === '' || /^(?: {4}|\t)/.test(container.content)) return false;
       indentedCode = false;
     } else if (/^(?: {4}|\t)/.test(container.content)) {
       indentedCode = true;
-      return line;
+      return false;
     }
     const opener = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(container.content);
     if (opener) {
       fence = { char: opener[1][0], length: opener[1].length, prefixes: container.prefixes };
-      return line;
+      return false;
     }
-    return rewriteMarkdownLine(line, maskInlineCodeLine(line, inlineState), args);
-  }).join('\n');
+    return true;
+  });
+}
+
+function rewriteMarkdown(body, args) {
+  const lines = body.split('\n');
+  const prose = markdownProseLines(body);
+  const inlineState = { run: null };
+  return lines.map((line, i) => (prose[i] ? rewriteMarkdownLine(line, maskInlineCodeLine(line, inlineState), args) : line)).join('\n');
 }
 
 export function rewriteDocumentReferences(content, {
