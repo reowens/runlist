@@ -35,23 +35,22 @@ const commits=gitCommit({$,api,checkout:()=>checkoutKey,selection:changes.select
 $('changes-commit').onclick=()=>{if(!$('changes-commit').disabled)return commits.show().catch(error=>notice(error.message,true));};
 const views = documentViews({$,view});
 const stages = documentStages({state,$,changed:word=>{state.draftSource=replaceSourceStage(candidate(),word);bodyChanged(state.body);}});
-const creation=documentCreation({$,api,checkout:()=>checkoutKey,state,beforeNavigate:beforeDesktopLeave,open,library,notice,createdRecord:record=>records.show(record.type==='flag'?'flags':'decisions',record.id)});
+const creation=documentCreation({$,api,checkout:()=>checkoutKey,state,beforeNavigate:beforeDesktopLeave,open,library,notice,createdRecord:record=>records.show(record.id)});
 const recoveryCenterView=recoveryCenter({$,api,checkout:()=>checkoutKey,beforeNavigate:beforeDesktopLeave,resume:resumeRecovery,notice});
 const quick=quickNavigation({$,api,state,library,open,jump:section=>navigation.jumpTo(section),notice,actions:()=>[
   {title:'New document…',run:()=>creation.show()},
-  {title:'New flag…',detail:'Record a finding for triage',run:()=>creation.show({template:'flag'})},
   {title:'New decision…',detail:'Compare alternatives before ruling',run:()=>creation.show({template:'decision'})},
   {title:'Recovery',detail:'Drafts and interrupted operations',run:()=>recoveryCenterView.show()},
   {title:'Changes',detail:'Review saved documents against local Git history',run:()=>changes.show()},
   {title:'Filing',detail:'Find plans without a home or with competing homes',run:()=>filing.show()},
   {title:'Library',run:showLibrary},{title:'Active plans',run:()=>library.applyView('active-plans')},{title:'Hubs',run:()=>library.applyView('hubs')},
-  {title:'Flags needing attention',run:()=>records.show('flags')},{title:'Decisions needing attention',run:()=>records.show('decisions')},
+  {title:'Decisions needing attention',run:()=>records.show()},
   {title:'Templates',run:()=>$('open-templates').click()},{title:'Settings',run:()=>$('open-settings').click()},
   ...(library.savedViews?.()??[]).map(v=>({title:`View: ${v.name}`,detail:'Saved library filters',run:()=>library.applyView(v.id)})),
 ]});
 let noticeTimer;
 function notice(message = '', error = false, {persistent=false} = {}) { clearTimeout(noticeTimer); $('notice').textContent = message; $('notice').hidden = !message; $('notice').classList.toggle('error', error); noticeError = error; if(message&&!error&&!persistent)noticeTimer=setTimeout(()=>notice(),3200); }
-async function api(route,body) {const result=await request(route,body,state.csrf);if(body!==undefined&&['save','undo','create/commit','lifecycle/commit','yardstick/commit','native/action','flags/triage'].includes(route)){changes.invalidate();filing.invalidate();}return result;}
+async function api(route,body) {const result=await request(route,body,state.csrf);if(body!==undefined&&['save','undo','create/commit','lifecycle/commit','yardstick/commit','native/action'].includes(route)){changes.invalidate();filing.invalidate();}return result;}
 function guarded(fn) { return async () => { try { await fn(); } catch (error) { notice(error.message, true); } }; }
 function key(path = state.doc?.path) { return `runlist:recovery:${checkoutKey}:${encodeURIComponent(path)}:${clientId}`; }
 function recoverySource() {
@@ -134,7 +133,6 @@ function renderEvidence() {
   const doc = state.doc;
   renderConnections();
   $('file-info').innerHTML = `<dl><dt>Source file</dt><dd>${esc(doc.path)}</dd><dt>Revision</dt><dd><code>${esc(doc.revision.slice(0,23))}…</code></dd><dt>Actor</dt><dd>${esc($('identity').textContent)}</dd></dl>`;
-  $('flags').innerHTML = doc.flags.length ? doc.flags.map(flag => `<section class="flag"><span class="flag-tag">${esc(flag.id)} · ${esc(flag.severity)} · ${esc(flag.state)}</span><h3>${esc(flag.text)}</h3><h4>ORIGINAL OBSERVATION</h4><small>${esc(flag.original.file)}${flag.original.line ? `:${flag.original.line}` : ''}<br>${esc(flag.original.at ?? '')}</small><pre>${esc(flag.original.quote || 'File-level observation; no original quote was recorded.')}</pre><small>${esc(flag.original.revisionReason)}</small><h4>CURRENT LOCATION · ${esc(flag.current.status.toUpperCase())}</h4><pre class="current-quote">${esc(flag.current.quote ?? 'Current evidence is unavailable or ambiguous.')}</pre><small>${flag.current.line ? `Line ${flag.current.line} · ` : ''}${esc(flag.current.revision?.slice(0,23) ?? 'No current revision')}<br>Original evidence is retained.</small></section>`).join('') : '<p class="muted">No related flags recorded for this document.</p>';
 }
 function renderConnections() {
   const root=$('document-connections'),relations=state.doc.relationships??[];root.hidden=!relations.length;root.replaceChildren();
@@ -289,7 +287,7 @@ async function bootstrap(token) {
   const resolved=params.has('ref')?await api(`link?${new URLSearchParams({ref:params.get('ref'),from:params.get('from')??''})}`):null;
   const initial = params.has('ref')?resolved?.path:params.get('path') || fragment.get('path') || list.initialPath;
   history.replaceState(null,'',location.pathname + location.search);
-  if(params.get('view')==='changes')await changes.show();else if(params.get('view')==='filing')await filing.show();else if (['flags','decisions'].includes(params.get('view'))) await records.show(params.get('view'),params.get('record')); else if (initial) await open(initial); else await showLibrary();
+  if(params.get('view')==='changes')await changes.show();else if(params.get('view')==='filing')await filing.show();else if (params.get('view')==='decisions') await records.show(params.get('record')); else if (initial) await open(initial); else await showLibrary();
   records.counts().catch(()=>{});
 }
 async function showLibrary() {
@@ -390,7 +388,7 @@ async function resumeRecovery(row) {
   if(row.kind==='git-commit'){await commits.show({operationId:row.operationId});return;}
   if(row.kind==='creation'){await creation.show(row.operationId?{operationId:row.operationId}:{});return;}
   if(row.kind==='lifecycle'){await lifecycle.resume(row.operationId);return;}
-  if(row.kind==='record'){await records.show(row.recordKind,row.recordKey);return;}
+  if(row.kind==='record'){await records.show(row.recordKey);return;}
   if(row.kind==='operation'){await open(row.path);await inspectOperation(row.operationId);return;}
   await open(row.path,row.location?{location:row.location}:{draftId:row.draftId});await recover();
   if(state.pending)await inspectOperation(state.pending.operationId);

@@ -371,7 +371,7 @@ function extractDocText(frontmatter, body) {
 
 function cachedDocNeedsSource(frontmatter, config) {
   const type = asString(frontmatter.type) ?? null;
-  if (frontmatter.record_schema !== undefined && ['flag', 'decision'].includes(type)) return true;
+  if (frontmatter.record_schema !== undefined && type === 'decision') return true;
   return shapeChecksReadSource({ type, status: asString(frontmatter.status) ?? null }, config);
 }
 
@@ -401,7 +401,7 @@ export function parseDocFile(filePath, config, opts = {}) {
     }
   }
   const { parsedFrontmatter, fmWarnings, headingTitle, checklist, bodyLinks, hasCloseout } = text;
-  const nativeTitle = parsedFrontmatter.record_schema==='runlist.record/v1' ? asString(parsedFrontmatter.finding)??asString(parsedFrontmatter.question) : null;
+  const nativeTitle = parsedFrontmatter.record_schema==='runlist.record/v1' ? asString(parsedFrontmatter.question) : null;
   const title = nativeTitle ?? asString(parsedFrontmatter.title) ?? headingTitle ?? path.basename(filePath, '.md');
   const summary = asString(parsedFrontmatter.summary) ?? text.bodySummary ?? null;
   // For terminal-status docs (archived / reference / deprecated by default),
@@ -519,7 +519,7 @@ export function parseDocFile(filePath, config, opts = {}) {
   }
 
   if (!fast) {
-    if(parsedFrontmatter.record_schema!==undefined&&['flag','decision'].includes(doc.type)){
+    if(parsedFrontmatter.record_schema!==undefined&&doc.type==='decision'){
       const native=parseNativeRecord(rawSource);
       doc.errors.push(...native.diagnostics.map(d=>({path:relativePath,level:'error',message:`${d.path}: ${d.message}`})));
       return doc;

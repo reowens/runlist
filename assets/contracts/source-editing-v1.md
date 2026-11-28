@@ -1,8 +1,8 @@
 # Source editing v1
 
 `src/source-editor.mjs` is the shared local core for an existing-plan narrative
-editing loop. It supports unambiguous legacy plans and valid native v1 plans,
-flags, and decisions. It does not itself start a web server or change existing
+editing loop. It supports unambiguous legacy plans and valid native v1 plans
+and decisions. It does not itself start a web server or change existing
 domain CLI writers. Trusted adapters may opt into configured legacy document
 types with `legacyTypes` and allow read-only unconfigured/untyped sources with
 `allowUnconfiguredRead`. These are host options, never browser request fields.

@@ -140,7 +140,7 @@ function conflict(expected, current) {
 
 export function createSourceEditor({ config, authenticate, authorize, testHooks = {}, legacyTypes = ['plan'], allowUnconfiguredRead = false, allowStageEdits = false, domainPrepare = null }) {
   if (!config?.repoRoot || typeof authenticate !== 'function' || typeof authorize !== 'function') fail('adapter-error', 'A repository config and explicit authentication and authorization callbacks are required.');
-  legacyTypes = new Set(legacyTypes.filter(type=>!['prompt','flag','decision'].includes(type)));
+  legacyTypes = new Set(legacyTypes.filter(type=>!['prompt','decision'].includes(type)));
   const stagePolicy = {allowed:allowStageEdits === true, configured:Array.isArray(config.raw?.taxonomy?.milestones ?? config.taxonomy?.milestones), words:new Set(getStageDefinitions(config).map(stage=>stage.word))};
   // Snapshot trusted configuration; a caller cannot widen roots after issuance.
   config = { repoRoot: path.resolve(config.repoRoot), docsRoots: config.docsRoots ? [...config.docsRoots] : undefined, docsRoot: config.docsRoot };
@@ -179,7 +179,7 @@ export function createSourceEditor({ config, authenticate, authorize, testHooks 
     if (typeof input !== 'string' || !input) fail('invalid-path', 'A configured Markdown path is required.');
     const filePath = authorizeManagedSource(path.resolve(config.repoRoot, input), config).path;
     const type = describe(text(readFileSync(filePath, 'utf8'))).type;
-    if (type === 'prompt' || (!legacyTypes.has(type) && !['flag','decision'].includes(type) && !allowUnconfiguredRead)) fail('unsupported-source', 'This source is outside the adapter’s supported document types.');
+    if (type === 'prompt' || (!legacyTypes.has(type) && type !== 'decision' && !allowUnconfiguredRead)) fail('unsupported-source', 'This source is outside the adapter’s supported document types.');
     return filePath;
   }
   function sourceSnapshot(filePath) {

@@ -154,8 +154,6 @@ const DEFAULTS = {
   decisions: null,
   // `runlist questions` / `runlist question`: { types, paths, heading, fallbackHeading, answered, codeField } (src/questions.mjs).
   questions: null,
-  // `runlist flag` / `runlist flags`: { file } moves the log from .runlist/flags.jsonl.
-  flags: null,
 
   // Opt-in JSONL command journal at .runlist/journal.jsonl. Default off — agents
   // and users who want usage observability flip this on (or set RUNLIST_JOURNAL=1).

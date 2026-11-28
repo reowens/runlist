@@ -52,16 +52,13 @@ describe('local plan application',()=>{
     ok(seen.has('/template-editor.mjs'));ok(seen.has('/stage-source.mjs'));ok(seen.has('/semantic-search.mjs'));
     strictEqual((await fetch(f.app.origin+'/runlist.config.mjs')).status,401);
   });
-  it('serves authenticated plan navigation, canonical source and separately retained original/current evidence',async()=>{
+  it('serves authenticated plan navigation and canonical source without reading a left-over flags journal',async()=>{
     const f=await fixture();
     const response=await fetch(f.app.origin); strictEqual(response.status,200); match(response.headers.get('content-security-policy'),/script-src 'self'/);
     const plans=await f.call('plans'); strictEqual(plans.status,200); strictEqual(plans.value.plans.length,1); strictEqual(plans.value.plans[0].title,'Existing fixture plan');
     ok(!JSON.stringify(plans.value).includes('PRIVATE PROMPT BODY'));
     const document=await f.call('document?path=docs/plans/existing.md'); strictEqual(document.value.source,raw); strictEqual(document.value.revision,sourceRevision(raw));
-    strictEqual(document.value.flags[0].original.quote,'const observed = true;'); strictEqual(document.value.flags[0].original.line,1); strictEqual(document.value.flags[0].original.revision,null);
-    strictEqual(document.value.flags[0].current.status,'moved'); strictEqual(document.value.flags[0].current.line,2);
-    writeFileSync(path.join(f.repoRoot,'src/fixture.mjs'),'const observed = false;\nconst observed = true;\nconst observed = true;\n');
-    strictEqual((await f.call('document?path=docs/plans/existing.md')).value.flags[0].current.status,'ambiguous');
+    strictEqual('flags' in document.value,false);
   });
 
   it('rejects missing credentials, foreign origins, missing CSRF, forged identities and non-plan operations',async()=>{

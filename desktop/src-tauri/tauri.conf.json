@@ -34,7 +34,7 @@
       "app"
     ],
     "category": "Productivity",
-    "shortDescription": "Plans, hubs, documents, decisions and flags in local Markdown.",
+    "shortDescription": "Plans, hubs, documents and decisions in local Markdown.",
     "longDescription": "Runlist opens trusted local checkouts. Files stay on this computer; share them through Git when you choose.",
     "icon": [
       "icons/icon.icns",

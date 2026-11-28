@@ -15,50 +15,19 @@ import { createAppGitCommits } from './app-git-commits.mjs';
 import { appTemplates } from './new.mjs';
 import { saveTemplate } from './template-store.mjs';
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createSourceEditor, SourceEditError, sourceRevision } from './source-editor.mjs';
+import { createSourceEditor, SourceEditError } from './source-editor.mjs';
 import { authorizeManagedSource } from './managed-path.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
-import { deriveFlags, flagsFile, readFlagEvents, triageFlag } from './flags.mjs';
 import { readPlanOwnership, ownershipLiveness } from './pickup.mjs';
-import { normalizeEol } from './frontmatter.mjs';
 import { extractFirstHeading } from './extractors.mjs';
 
 export const localActor = () => ({ kind: 'human', id: `human:local:${createHash('sha256').update(`${os.userInfo().username}:${os.userInfo().uid}`).digest('hex').slice(0, 24)}`, label: os.userInfo().username });
 function problem(code, message) { throw new SourceEditError(code, message); }
 function relative(filePath, config) { return path.relative(config.repoRoot, filePath).split(path.sep).join('/'); }
 function contained(root, filePath) { const rel = path.relative(root, filePath); return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); }
-
-function evidenceFor(source, documentPath, config) {
-  const flags = deriveFlags(readFlagEvents(flagsFile(config))).filter(flag => {
-    if (typeof flag.file !== 'string') return false;
-    const id = typeof flag.id === 'string' ? flag.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
-    return flag.file === documentPath || (flag.file && source.includes(flag.file)) || (id && new RegExp(`(?<![A-Za-z0-9])${id}(?![A-Za-z0-9])`).test(source));
-  }).slice(-6).reverse();
-  return flags.map(flag=>flagEvidence(flag,config));
-}
-function flagEvidence(flag,config) {
-    let current = { status: 'unavailable', revision: null, line: null, quote: null };
-    const candidate = path.resolve(config.repoRoot, flag.file), ext = path.extname(candidate).toLowerCase();
-    // Evidence reads are bounded to this checkout and known document/code
-    // types. No arbitrary-file endpoint, prompts, env files, or Git internals.
-    if (contained(config.repoRoot, candidate) && !flag.file.split(/[\\/]/).some(p => ['prompts', '.git', 'node_modules'].includes(p)||config.excludeDirs?.has(p))
-      && /^(?:\.md|\.mjs|\.cjs|\.js|\.ts|\.tsx|\.jsx|\.py|\.swift|\.rs|\.go|\.sql|\.sh|\.css)$/.test(ext)) {
-      try {
-        if (lstatSync(candidate).isSymbolicLink() || !contained(realpathSync(config.repoRoot), realpathSync(candidate)) || statSync(candidate).size > 1024 * 1024) throw new Error('unsafe');
-        const raw = readFileSync(candidate, 'utf8'), lines = normalizeEol(raw).split('\n');
-        const at = Number.isInteger(flag.line) ? flag.line - 1 : null;
-        const quote = at !== null ? lines[at]?.trim().slice(0, 200) ?? null : null;
-        const matches = flag.quote ? lines.flatMap((line, i) => line.trim().slice(0, 200) === flag.quote ? [i + 1] : []) : [];
-        const status = at === null ? 'file' : quote === flag.quote ? 'unchanged' : matches.length === 1 ? 'moved' : matches.length > 1 ? 'ambiguous' : 'changed';
-        const line = status === 'moved' ? matches[0] : flag.line ?? null;
-        current = { status, revision: sourceRevision(raw), line, quote: line ? lines[line - 1]?.trim().slice(0, 200) ?? null : null };
-      } catch { /* Original evidence survives missing or unsafe current files. */ }
-    }
-    return { id: flag.id, text: flag.text, severity: flag.severity, state: flag.state, triage: flag.triage, original: { file: flag.file, line: flag.line, quote: flag.quote, at: flag.at, by: flag.by, revision: null, revisionReason: 'The legacy flag did not record an observed revision.' }, current };
-}
 
 /** Shared checkout operations. Transport adapters supply their own trusted actor. */
 export function createCheckoutService({config,initialPath=null,actor=localActor(),authenticate=()=>actor,semanticOptions={}}) {
@@ -72,9 +41,9 @@ export function createCheckoutService({config,initialPath=null,actor=localActor(
     const opened = editor.read(req, { path: documentPath });
     const fm = parseSimpleFrontmatter(extractFrontmatter(opened.source).frontmatter);
     const repoPath = relative(opened.path, config), ownership = readPlanOwnership(repoPath, config);
-    return { ...opened, path: repoPath, title: (fm.record_schema==='runlist.record/v1'&&(fm.finding||fm.question)) || fm.title || extractFirstHeading(extractFrontmatter(opened.source).body) || path.basename(opened.path, '.md'), status: fm.status, type:fm.type??'untyped',kind:libraryKind(fm,repoPath),stageDefinitions:getStageDefinitions(config),relationships:library.relations(repoPath,fm,extractFrontmatter(opened.source).body),metadata: fm, claim: ownership ? { corrupt: ownership.corrupt, state: ownership.state, sessionId: ownership.sessionId, liveness: ownershipLiveness(ownership) } : null, flags: evidenceFor(opened.source, repoPath, config) };
+    return { ...opened, path: repoPath, title: (fm.record_schema==='runlist.record/v1'&&fm.question) || fm.title || extractFirstHeading(extractFrontmatter(opened.source).body) || path.basename(opened.path, '.md'), status: fm.status, type:fm.type??'untyped',kind:libraryKind(fm,repoPath),stageDefinitions:getStageDefinitions(config),relationships:library.relations(repoPath,fm,extractFrontmatter(opened.source).body),metadata: fm, claim: ownership ? { corrupt: ownership.corrupt, state: ownership.state, sessionId: ownership.sessionId, liveness: ownershipLiveness(ownership) } : null };
   }
-  const records=createRecordLibrary({config,library,readSource:(req,path)=>editor.read(req,{path}),evidence:flag=>flagEvidence(flag,config)});
+  const records=createRecordLibrary({config,library,readSource:(req,path)=>editor.read(req,{path})});
   const lifecycle=createAppLifecycle({config,read:openDocument,actor:req=>authenticate(req)});
   const yardstick=createAppYardstick({config,read:openDocument,actor:req=>authenticate(req),pending:(req,input)=>{
     const retained=editor.listRecovery(req,{path:input});
@@ -128,7 +97,7 @@ export function createCheckoutService({config,initialPath=null,actor=localActor(
       if(req.method==='GET'&&url.pathname==='/api/yardstick')return yardstick.information(req,url.searchParams.get('path'));
       if(req.method==='GET'&&url.pathname==='/api/lifecycle')return send(200,lifecycle.information(req,url.searchParams.get('path')));
       if(req.method==='GET'&&url.pathname==='/api/records'){
-        const kind=url.searchParams.get('kind');if(!['flags','decisions'].includes(kind))problem('invalid-request','Choose flags or decisions.');
+        const kind=url.searchParams.get('kind');if(kind!=='decisions')problem('invalid-request','Choose decisions.');
         return send(200,url.searchParams.has('key')?await records.detail(req,kind,url.searchParams.get('key')):await records.query(req,kind,url.searchParams));
       }
       if (req.method === 'POST') {
@@ -163,15 +132,6 @@ export function createCheckoutService({config,initialPath=null,actor=localActor(
           return send(200,{request,before:opened.source});
         }
         if(url.pathname==='/api/native/action'){assertYardstickIdle(req,body.path);const result=editor.nativeAction(req,body);invalidateReports(body.path);return send(200,result);}
-        if(url.pathname==='/api/flags/triage'){
-          const selected=await records.detail(req,'flags',body.key);
-          if(selected.native)problem('record-read-only','Use the native record action for this record.');
-          if(!/^sha256:[a-f0-9]{64}$/.test(body.expectedRevision??'')||!body.operationId)problem('invalid-request','Review the current flag and supply its revision and operation ID.');
-          if(typeof body.note!=='string'||!body.note.trim()||body.note.length>4000)problem('invalid-request','Give a reason, up to 4,000 characters.');
-          const human=authenticated.actor;
-          const outcome=triageFlag(config,{id:selected.id,event:body.action,note:body.note,expectedRevision:body.expectedRevision,operationId:body.operationId,by:{kind:'person',name:human.label??human.id,id:human.id}});
-          records.invalidate();return send(200,{...outcome,actor:human});
-        }
         if(url.pathname==='/api/decisions/preview'){
           const selected=await records.detail(req,'decisions',body.key);
           if(!selected.editable||selected.native)problem('record-read-only','Open this record’s source to edit it.');
@@ -204,5 +164,5 @@ export function createCheckoutService({config,initialPath=null,actor=localActor(
 }
 export function appError(error) {
   const code=error.code || 'request-failed';
-  return {code,message:error instanceof SourceEditError || /template|flag-|decision-/.test(code) ? error.message : 'The operation failed. Check the selected checkout.',details:error.details ?? {}};
+  return {code,message:error instanceof SourceEditError || /template|decision-/.test(code) ? error.message : 'The operation failed. Check the selected checkout.',details:error.details ?? {}};
 }

@@ -8,7 +8,6 @@ import { showDoc } from './show.mjs';
 import { decisionSettings, loadDecisionDocs, analyzeDecisions, linksBesideId, openWork, PENDING } from './decisions.mjs';
 import { commitRename } from './durable-rename.mjs';
 import { stateDir } from './naming.mjs';
-import { openFlags, syncCheckFlags } from './flags.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { die, resolveRefPath, toRepoPath } from './util.mjs';
 import { bold, dim, yellow } from './color.mjs';
@@ -23,9 +22,8 @@ import { bold, dim, yellow } from './color.mjs';
 //              records elsewhere it cites beside a link to their document
 //   code       the files it cites: live, renamed (to where) or removed, and
 //              the commits since the plan's last commit that touched them
-//   flags      what is open on it
 //
-// `runlist xref --check` runs the two findings worth a flag across the corpus:
+// `runlist xref --check` runs the two findings worth reporting across the corpus:
 // open work (an unticked item, a blocker, next_step) naming a file git shows
 // removed or renamed, and a decision open or held in one document and ruled
 // or closed at a linked peer. Everything else here is context, not a defect:
@@ -291,7 +289,6 @@ export function xrefDoc(abs, config, ctx = {}) {
     decisions: { own, cited },
     code,
     commitsSince: commits,
-    flags: openFlags(config).filter(f => f.file === rel).map(f => ({ id: f.id, severity: f.severity, line: f.line, text: f.text })),
   };
 }
 
@@ -304,7 +301,7 @@ export function narratesRemoval(line, cited) {
   return REMOVAL.test(line.slice(Math.max(0, at - 40), at + cited.length + 60));
 }
 
-/** The corpus-wide findings `--check` reports, as flag findings. */
+/** The corpus-wide findings `--check` reports. */
 export function xrefFindings(config, ctx = {}) {
   const index = ctx.index ?? buildIndex(config, { fast: true });
   const repo = ctx.repo ?? repoPaths(config.repoRoot, { write: !config._execution?.suppressSideEffects });
@@ -372,9 +369,6 @@ function renderCard(c) {
     for (const [f, n] of top) out.push(`    ${f}  ${n}`);
     for (const k of c.commitsSince.slice(0, 5)) out.push(dim(`    ${k.hash} ${k.date} ${k.subject.slice(0, 90)}`));
   }
-
-  out.push('', bold(`Open flags (${c.flags.length})`));
-  for (const f of c.flags) out.push(`  ${f.id} ${f.severity}  ${f.text}`);
   return `${out.join('\n')}\n`;
 }
 
@@ -386,10 +380,6 @@ export function runXref(args, config) {
       die(`Cross-reference scan incomplete: ${index.errors[0]?.message ?? index.warnings[0]?.message ?? 'a scan hook failed'}`);
     }
     const findings = xrefFindings(config, { index });
-    if (args.includes('--flag') && !config._execution?.suppressSideEffects) {
-      const { added, resolved } = syncCheckFlags(config, 'xref', findings, { complete: true });
-      process.stderr.write(`flags: ${added} added, ${resolved} resolved\n`);
-    }
     if (json) process.stdout.write(`${JSON.stringify(findings, null, 2)}\n`);
     else {
       for (const f of findings) process.stdout.write(`${f.file}:${f.line}  ${f.text}\n`);
@@ -399,7 +389,7 @@ export function runXref(args, config) {
     return findings;
   }
   const targets = args.filter(a => !a.startsWith('-'));
-  if (!targets.length) die('Usage: runlist xref <file...> [--json]   |   runlist xref --check [--flag] [--json]');
+  if (!targets.length) die('Usage: runlist xref <file...> [--json]   |   runlist xref --check [--json]');
   const ctx = { index: buildIndex(config, { fast: true }), repo: repoPaths(config.repoRoot, { write: !config._execution?.suppressSideEffects }), decisions: decisionContext(config) };
   const cards = targets.map(t => xrefDoc(resolveDocArg(t, config), config, ctx));
   if (json) process.stdout.write(`${JSON.stringify(cards, null, 2)}\n`);

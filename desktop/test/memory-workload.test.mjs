@@ -29,7 +29,6 @@ test('measurement fixtures isolate mutations, include a large Unicode document a
     assert.ok(readFileSync(path.join(corpus.root,corpus.large),'utf8').includes('先 🧭'));
     assert.ok(readFileSync(path.join(corpus.root,corpus.large)).length>2*1024*1024);
     assert.equal(sha256(path.join(corpus.root,corpus.large)),createHash('sha256').update(readFileSync(path.join(corpus.root,corpus.large))).digest('hex'));
-    assert.equal(readFileSync(path.join(corpus.root,'.runlist/flags.jsonl'),'utf8').trim().split('\n').length,10);
   }finally{corpus.close();}
   assert.equal(existsSync(corpus.root),false);
 });

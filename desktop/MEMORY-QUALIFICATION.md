@@ -30,7 +30,7 @@ node desktop/scripts/measure-memory.mjs \
 An optional `--checkout /path/to/platform` replaces `--synthetic` for a separate read-only run; the runner refuses mixing both workloads in one report. Edits, recovery drafts and saves occur only
 in the generated temporary corpus, which is removed after the run. The corpus
 contains 5,001 Markdown files: 500 archived plans, 100 hubs, 500 other documents,
-500 flags, 4,000 scanned legacy decisions and a 2,151,100-byte Unicode document.
+4,000 scanned legacy decisions and a 2,151,100-byte Unicode document.
 Each cycle refreshes the library and records, runs metadata search, switches
 documents, writes/discards drafts, saves and verifies restored source bytes.
 Ten cycles yield nine warm timing samples per large operation and 27 per small operation; the large-operation P95 is the maximum. The runner reports sample counts and `p95IsMaximum`. Reports contain metrics and hashes rather than document bodies.
@@ -65,7 +65,7 @@ recovery handlers, native selection/focus and painting. No benchmark forces GC.
 | Owned helper/worker summed RSS | 512 MiB | Sampled process tree during lifecycle and Git jobs; component ceiling |
 | Helper startup handshake | 2,000 ms | Spawn through trusted config/service handshake |
 | Warm library P95 | 2,000 ms | Repeated refresh; archive handling stated |
-| Full flag refresh P95 | 15,000 ms | Actual record scan; UI responsiveness measured separately |
+| Full record refresh P95 | 15,000 ms | Actual record scan; UI responsiveness measured separately |
 | Warm small document open P95 | 250 ms | Includes any invalidated-library refresh |
 | Large document open P95 | 1,500 ms | Exact large fixture size stated |
 | Small / large save P95 | 1,000 / 3,000 ms | Durable fixture save, including receipts |

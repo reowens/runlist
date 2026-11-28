@@ -19,26 +19,26 @@ async function fixture(extra=''){
  return {root,config,api};
 }
 const alternatives=()=>[{label:'Blue',description:'Uses the current shelf.',consequences:[{kind:'benefit',text:'Already available.'}]},{label:'Red',description:'Needs another shelf.',consequences:[{kind:'cost',text:'Additional space.'}]}];
-const request=(type='flag')=>({operationId:randomUUID(),template:type,title:type==='flag'?'The shelf is missing "labels" 🧭':'Which shelf should we use?',status:'open',folder:`docs/records/${type==='flag'?'flags':'decisions'}`,filename:randomUUID()+'.md',body:'Context retained without changing existing documents.\n',...(type==='flag'?{severity:'warn'}:{options:alternatives()})});
+const request=()=>({operationId:randomUUID(),template:'decision',title:'Which shelf should we use?',status:'open',folder:'docs/records/decisions',filename:randomUUID()+'.md',body:'Context retained without changing existing documents.\n',options:alternatives()});
 const receipt=(f,id)=>path.join(f.root,'.runlist/editor/creations',id+'.json');
-test('flags and decisions preview canonical metadata, commit once and share persisted repository identity',async()=>{
- const f=await fixture(),catalog=await f.api('create');assert.ok(catalog.templates.some(t=>t.name==='flag'));assert.equal(catalog.records.needsSetup,true);assert.equal(existsSync(path.join(f.root,'runlist.records.json')),false);
+test('decisions preview canonical metadata, commit once and share persisted repository identity',async()=>{
+ const f=await fixture(),catalog=await f.api('create');assert.ok(catalog.templates.some(t=>t.name==='decision'));assert.equal(catalog.records.needsSetup,true);assert.equal(existsSync(path.join(f.root,'runlist.records.json')),false);
  let repositoryId;
- for(const type of ['flag','decision']){
-  const req=request(type),before=await f.api('create/preview',req),parsed=parseNativeRecord(before.source);assert.equal(parsed.ok,true,JSON.stringify(parsed.diagnostics));assert.equal(before.record.record_data.created_by.id,actor.id);assert.equal(before.record.status,'open');assert.equal(existsSync(path.join(f.root,before.path)),false);
+ for(const first of [true,false]){
+  const req=request(),before=await f.api('create/preview',req),parsed=parseNativeRecord(before.source);assert.equal(parsed.ok,true,JSON.stringify(parsed.diagnostics));assert.equal(before.record.record_data.created_by.id,actor.id);assert.equal(before.record.status,'open');assert.equal(existsSync(path.join(f.root,before.path)),false);
   assert.deepEqual(await f.api('create/preview',req),before); // IDs/timestamp survive acknowledgement loss.
-  if(type==='flag'){assert.equal(before.record.record_data.triage.disposition,'unreviewed');assert.equal(before.record.record_data.source.kind,'manual');assert.deepEqual(before.record.record_data.evidence,[]);assert.ok(before.setup);}
-  else{assert.equal(before.setup,null);assert.equal(before.record.record_data.options.length,2);assert.deepEqual(before.record.record_data.rulings,[]);}
+  if(first)assert.ok(before.setup);else assert.equal(before.setup,null);
+  assert.equal(before.record.record_data.options.length,2);assert.deepEqual(before.record.record_data.rulings,[]);assert.deepEqual(before.record.record_data.evidence,[]);
   const committed=await f.api('create/commit',{operationId:req.operationId});assert.equal(committed.state,'committed');assert.equal(readFileSync(path.join(f.root,before.path),'utf8'),before.source);assert.equal((await f.api('create/commit',{operationId:req.operationId})).replayed,true);
   const metadata=JSON.parse(readFileSync(path.join(f.root,'runlist.records.json'),'utf8'));repositoryId??=metadata.repositoryId;assert.equal(metadata.repositoryId,repositoryId);assert.equal(parsed.record.record_data.repository_id,repositoryId);
   const opened=await f.api('document?path='+encodeURIComponent(before.path));assert.equal(opened.title,req.title);assert.equal(opened.editable,true);
   assert.equal(parseDocFile(path.join(f.root,before.path),f.config).errors.length,0);
-  const detail=await f.api('records?'+new URLSearchParams({kind:type==='flag'?'flags':'decisions',key:before.record.id}));assert.equal(detail.editable,true);assert.equal(detail.title,req.title);
+  const detail=await f.api('records?'+new URLSearchParams({kind:'decisions',key:before.record.id}));assert.equal(detail.editable,true);assert.equal(detail.title,req.title);
  }
  assert.equal((await f.api('create')).records.needsSetup,false);
 });
 test('new decision accepts later reviewed ruling through the shared native writer',async()=>{
- const f=await fixture(),req=request('decision'),review=await f.api('create/preview',req);await f.api('create/commit',{operationId:req.operationId});
+ const f=await fixture(),req=request(),review=await f.api('create/preview',req);await f.api('create/commit',{operationId:req.operationId});
  const action={path:review.path,operationId:randomUUID(),expectedRevision:review.revision,action:'ruled',note:'Fits the existing shelf.',optionId:review.record.record_data.options[0].id};
  const prepared=await f.api('native/preview',action);await f.api('native/action',prepared.request);
  const parsed=parseNativeRecord(readFileSync(path.join(f.root,review.path),'utf8'));assert.equal(parsed.ok,true);assert.equal(parsed.record.status,'ruled');assert.equal(parsed.record.record_data.rulings[0].by.id,actor.id);
@@ -46,13 +46,13 @@ test('new decision accepts later reviewed ruling through the shared native write
 test('record input cannot forge identity, authority, resolved status, raw source or options',async()=>{
  const f=await fixture();
  for(const mutation of [{actor:{kind:'human',id:'other'}},{repositoryId:recordId('repo',8)},{source:'forged'},{status:'resolved'},{severity:'critical'},{options:[]}])await assert.rejects(f.api('create/preview',{...request(),...mutation}));
- for(const options of [[],[alternatives()[0]],alternatives().map(o=>({...o,label:'same'})),[{...alternatives()[0],id:recordId('option',4)},alternatives()[1]],[{...alternatives()[0],consequences:[{kind:'fake',text:'invented'}]},alternatives()[1]]])await assert.rejects(f.api('create/preview',{...request('decision'),options}));
+ for(const options of [[],[alternatives()[0]],alternatives().map(o=>({...o,label:'same'})),[{...alternatives()[0],id:recordId('option',4)},alternatives()[1]],[{...alternatives()[0],consequences:[{kind:'fake',text:'invented'}]},alternatives()[1]]])await assert.rejects(f.api('create/preview',{...request(),options}));
  assert.equal(existsSync(path.join(f.root,'runlist.records.json')),false);assert.equal(existsSync(path.join(f.root,'docs/records')),false);
 });
 test('folder escapes, excluded roots and symlink record settings are refused',async()=>{
  const f=await fixture();for(const folder of ['docs/prompts','docs/excluded','../outside','docs/other'])await assert.rejects(f.api('create/preview',{...request(),folder}));
  const outside=path.join(f.root,'outside.json');writeFileSync(outside,'{}');symlinkSync(outside,path.join(f.root,'runlist.records.json'));
- const catalog=await f.api('create');assert.ok(catalog.recordError);assert.ok(catalog.templates.some(t=>t.name==='doc'));assert.ok(!catalog.templates.some(t=>t.name==='flag'));await assert.rejects(f.api('create/preview',request()));assert.equal(readFileSync(outside,'utf8'),'{}');
+ const catalog=await f.api('create');assert.ok(catalog.recordError);assert.ok(catalog.templates.some(t=>t.name==='doc'));assert.ok(!catalog.templates.some(t=>t.name==='decision'));await assert.rejects(f.api('create/preview',request()));assert.equal(readFileSync(outside,'utf8'),'{}');
 });
 test('conflicts and changed record configuration never publish or overwrite reviewed files',async()=>{
  const f=await fixture(),req=request(),review=await f.api('create/preview',req);mkdirSync(path.dirname(path.join(f.root,review.path)),{recursive:true});writeFileSync(path.join(f.root,review.path),'External collision.');await assert.rejects(f.api('create/commit',{operationId:req.operationId}),e=>e.code==='creation-conflict');assert.equal(existsSync(path.join(f.root,'runlist.records.json')),false);
@@ -76,5 +76,5 @@ test('configured shared roots obey Git ignore policy, including changes after pr
 test('bootstrap adopts an existing native repository ID; mixed identities require explicit selection',async()=>{
  const f=await fixture();writeFileSync(path.join(f.root,'docs/existing.md'),nativeSource(nativeFixture()));
  const review=await f.api('create/preview',request());assert.equal(review.record.record_data.repository_id,recordId('repo',1));
- const fresh=await fixture(),one=nativeFixture(),two=nativeFixture('flag');two.record_data.repository_id=recordId('repo',2);writeFileSync(path.join(fresh.root,'docs/one.md'),nativeSource(one));writeFileSync(path.join(fresh.root,'docs/two.md'),nativeSource(two));const catalog=await fresh.api('create');assert.match(catalog.recordError,/multiple repository identities/);assert.ok(catalog.templates.some(t=>t.name==='doc'));
+ const fresh=await fixture(),one=nativeFixture(),two=nativeFixture();two.id=recordId('decision',4);two.record_data.repository_id=recordId('repo',2);writeFileSync(path.join(fresh.root,'docs/one.md'),nativeSource(one));writeFileSync(path.join(fresh.root,'docs/two.md'),nativeSource(two));const catalog=await fresh.api('create');assert.match(catalog.recordError,/multiple repository identities/);assert.ok(catalog.templates.some(t=>t.name==='doc'));
 });

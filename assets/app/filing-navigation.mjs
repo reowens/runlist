@@ -129,7 +129,7 @@ export function filingNavigation({ state, $, api, open, showLibrary, checkout, n
     state.mode = 'filing'; root.hidden = false; $('empty').hidden = true; $('document').hidden = true;
     for (const id of ['records-home', 'changes-home']) if ($(id)) $(id).hidden = true;
     $('workspace').classList.add('library-start'); $('doc-title').textContent = 'Filing';
-    for (const name of ['all', 'hubs', 'plans', 'documents', 'flags', 'decisions', 'changes']) $('library-' + name)?.setAttribute('aria-pressed', 'false');
+    for (const name of ['all', 'hubs', 'plans', 'documents', 'decisions', 'changes']) $('library-' + name)?.setAttribute('aria-pressed', 'false');
     $('library-filing').setAttribute('aria-pressed', 'true');
     await load({ refresh: true }); heading.focus();
   }

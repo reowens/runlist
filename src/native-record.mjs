@@ -135,14 +135,14 @@ export function validateNativeRecord(record, { body = '' } = {}) {
   const add = (path, message, code = 'record-invariant') => errors.push({ code, path, message });
   if (data.requires?.length) add('$.record_data.requires', 'Unknown required features; expose source but do not perform managed edits.', 'unsupported-feature');
   const declarations = new Set([record.id]);
-  for (const field of ['evidence','relations','history','options','rulings','resolutions']) {
+  for (const field of ['evidence','relations','history','options','rulings']) {
     for (const entry of data[field] ?? []) {
       if (declarations.has(entry.id)) add(`$.record_data.${field}`, `Duplicate declared ID ${entry.id}.`);
       declarations.add(entry.id);
     }
   }
   const items = record.type === 'plan' ? nativePlanItems(body) : [];
-  const itemPattern = schema.$defs.target.properties.id.pattern.replace('(plan|item|flag|decision|evidence)', '(item)');
+  const itemPattern = schema.$defs.target.properties.id.pattern.replace('(plan|item|decision|evidence)', '(item)');
   for (const item of items) {
     if (item.kind === 'invalid' || !new RegExp(itemPattern).test(item.id)) add('$.body', `Invalid item anchor at body line ${item.line}.`);
     if (declarations.has(item.id)) add('$.body', `Duplicate declared ID ${item.id}.`);
@@ -171,34 +171,9 @@ export function validateNativeRecord(record, { body = '' } = {}) {
     if (relation.target.path && !relativePath(relation.target.path)) add('$.record_data.relations', 'Navigation hints must be repository-relative paths.');
     if (relation.kind === 'blocks' && !/^(plan|item):/.test(relation.target.id)) add('$.record_data.relations', 'Blocks targets execution: a plan or plan item.');
     if (relation.kind === 'verified-by' && !relation.target.id.startsWith('evidence:')) add('$.record_data.relations', 'Verified-by targets evidence.');
-    if (relation.kind === 'resolved-by' && (!relation.source_id.startsWith('flag:') || !/^(plan|item|decision|evidence):/.test(relation.target.id))) add('$.record_data.relations', 'Resolved-by links a flag to work, a decision, or evidence.');
     if (relation.kind === 'supersedes' && (relation.target.id === relation.source_id || relation.target.id.split(':')[0] !== relation.source_id.split(':')[0])) add('$.record_data.relations', 'Supersedes requires a distinct target of the same kind.');
   }
-  for (const entry of [...data.history, ...(data.resolutions ?? []), ...(data.recommendations ?? []), ...(data.rulings ?? [])]) checkEvidence(entry.evidence_ids, '$.record_data');
-  if (record.type === 'flag') {
-    if (data.source.kind === 'check' && !data.source.rule_id) add('$.record_data.source', 'Check findings require a stable rule ID.');
-    if (data.triage.disposition !== 'unreviewed' && (!data.triage.by || !data.triage.at || !data.triage.reason)) add('$.record_data.triage', 'Triage requires actor, timestamp and reason.');
-    if ((record.status === 'rejected') !== (data.triage.disposition === 'rejected')) add('$.status', 'Rejected status and triage must agree.');
-    const resolution = data.resolutions.find(r => r.id === data.active_resolution_id);
-    if (record.status === 'resolved' ? !resolution : data.active_resolution_id !== undefined) add('$.record_data.active_resolution_id', 'Only a resolved flag has an active resolution, and it must exist.');
-    const observations = data.evidence.filter(e => ['code','document'].includes(e.kind));
-    const successfulProof = proof => ['command','test'].includes(proof?.kind) && proof.exit === 0
-      && proof.repository_id && ['git','content'].includes(proof.revision?.kind)
-      && Date.parse(proof.observed_at) <= Date.parse(resolution?.at)
-      && observations.filter(e => e.repository_id === proof.repository_id).every(e => Date.parse(proof.observed_at) >= Date.parse(e.observed_at));
-    if (resolution && ['check','test'].includes(resolution.method) && !resolution.evidence_ids.some(id => successfulProof(evidence.get(id)))) add('$.record_data.resolutions', 'Automated resolution requires successful command/test evidence pinned to a snapshot after the observations.');
-    if (resolution?.method === 'manual' && !['human','agent'].includes(resolution.by.kind)) add('$.record_data.resolutions', 'Manual resolution must identify its human or agent actor.');
-    if (resolution?.method === 'check' && data.source.kind !== 'check') add('$.record_data.resolutions', 'Only the originating check resolves a check-owned finding automatically.');
-    if (resolution?.method === 'check') {
-      const proofs = resolution.evidence_ids.map(id => evidence.get(id)).filter(p => successfulProof(p) && p.kind === 'command'
-        && p.rule_id === data.source.rule_id && p.coverage?.complete === true && p.coverage.repository_id === p.repository_id);
-      const subjects = observations.length ? observations : [{repository_id:data.repository_id}];
-      if (!subjects.every(subject => proofs.some(proof => proof.repository_id === subject.repository_id
-        && (proof.coverage.kind === 'repository' || (proof.coverage.kind === 'files' && subject.path && proof.coverage.paths.includes(subject.path)))))) {
-        add('$.record_data.resolutions', 'Check resolution requires complete coverage of the original evidence and the same rule.');
-      }
-    }
-  }
+  for (const entry of [...data.history, ...(data.recommendations ?? []), ...(data.rulings ?? [])]) checkEvidence(entry.evidence_ids, '$.record_data');
   if (record.type === 'decision') {
     const options = new Set(data.options.map(o => o.id));
     for (const recommendation of data.recommendations) if (!options.has(recommendation.option_id)) add('$.record_data.recommendations', 'Recommendation names an unknown option.');

@@ -63,7 +63,7 @@ afterEach(() => {
 // HUD contract:
 //   - stdout emits ONLY signals that carry a direct instruction for this
 //     session, plus an introduction until the first handoff: pending prompts
-//     (resume one when the user asks), a count of open flags, and a durably
+//     (resume one when the user asks) and a durably
 //     owned in-session plan (continue / hand off with baton). No command sheet
 //     or status list — the skill carries those. Passive state — error counts,
 //     journal chatter, refresh notices — stays suppressed; those nudged

@@ -42,10 +42,10 @@ export function createAppDocuments({config,actor,library}) {
       if(value.schema!==1||value.id!==id||!['reviewed','prepared','committed','discarded'].includes(value.state)||!value.actor||typeof value.path!=='string'||sourceRevision(value.source)!==value.revision)throw new Error('schema');
       if(value.native!==undefined){
         const parsed=parseNativeRecord(value.source),record=parsed.record;
-        if(value.native!==true||!parsed.ok||!['flag','decision'].includes(record.type)||record.status!=='open'||record.record_data.created_by.id!==value.actor.id||record.record_data.created_by.kind!==value.actor.kind||typeof value.recordShared!=='boolean'||value.recordGuard!==null&&!/^sha256:[a-f0-9]{64}$/.test(value.recordGuard))throw new Error('native schema');
+        if(value.native!==true||!parsed.ok||record.type!=='decision'||record.status!=='open'||record.record_data.created_by.id!==value.actor.id||record.record_data.created_by.kind!==value.actor.kind||typeof value.recordShared!=='boolean'||value.recordGuard!==null&&!/^sha256:[a-f0-9]{64}$/.test(value.recordGuard))throw new Error('native schema');
         if(value.setup){
           if(value.setup.path!=='runlist.records.json'||typeof value.setup.source!=='string'||Buffer.byteLength(value.setup.source)>16384)throw new Error('setup');
-          const settings=JSON.parse(value.setup.source),folder=record.type==='flag'?'flags':'decisions';
+          const settings=JSON.parse(value.setup.source),folder='decisions';
           if(settings.schema!==1||settings.repositoryId!==record.record_data.repository_id||settings.shared!==false||value.path.slice(0,value.path.lastIndexOf('/'))!==`${settings.root}/${folder}`)throw new Error('setup identity');
         }
       }
@@ -82,7 +82,7 @@ export function createAppDocuments({config,actor,library}) {
     try{
       records=recordSettings(config,safe,destination);
       if(records.needsSetup){const existing=(await library?.all()??[]).flatMap(row=>row.recordRepositoryId?[row.recordRepositoryId]:[]);records=recordSettings(config,safe,destination,existing);}
-      for(const type of ['flag','decision'])templates.push({name:type,type,native:true,origin:'Native Markdown',description:type==='flag'?'A finding to triage, with its original context.':'An open question with described alternatives and consequences.',folder:`${records.root}/${type==='flag'?'flags':'decisions'}`,statuses:['open'],defaultStatus:'open'});
+      templates.push({name:'decision',type:'decision',native:true,origin:'Native Markdown',description:'An open question with described alternatives and consequences.',folder:`${records.root}/decisions`,statuses:['open'],defaultStatus:'open'});
     }catch(error){recordError=error.message;}
     return {...catalog,roots,templates,records,recordError};
   }
@@ -91,7 +91,7 @@ export function createAppDocuments({config,actor,library}) {
     const who=actor(context);if(who.kind!=='human'||!who.id)fail('forbidden','Document creation requires a local human.');
     if(isHandoffsMode(config)){
       const known=appDocumentTemplates(config).templates.find(t=>t.name===request.template);
-      if(['flag','decision'].includes(request.template)||(known&&known.type!=='prompt'))fail('planning-off',PLANNING_OFF);
+      if(request.template==='decision'||(known&&known.type!=='prompt'))fail('planning-off',PLANNING_OFF);
     }
     const catalog=await options(),template=catalog.templates.find(t=>t.name===request.template);
     if(!template)fail('invalid-template',catalog.recordError??'Choose an available document or record template.');
@@ -100,7 +100,7 @@ export function createAppDocuments({config,actor,library}) {
     if(!template.statuses.includes(request.status))fail('invalid-status','Choose a configured initial status.');
     if(typeof request.body!=='string'||Buffer.byteLength(request.body)>256*1024||request.body.includes('\0'))fail('invalid-source','Initial content must be text smaller than 256 KiB.');
     const fields=[request.template,request.title,request.filename,request.folder,request.status,request.body];
-    if(template.native)fields.push(request.severity,request.options);
+    if(template.native)fields.push(request.options);
     const requestHash=hash(JSON.stringify(fields));
     const prior=read(request.operationId);if(prior){own(context,prior);if(prior.requestHash!==requestHash)fail('operation-reused','This creation ID already belongs to another review.');return publicReview(prior);}
     const relative=`${request.folder}/${request.filename}`,file=destination(relative);
@@ -108,7 +108,7 @@ export function createAppDocuments({config,actor,library}) {
     const today=new Date().toISOString();
     let source,setup=null,native=false,recordGuard=null,recordShared=false,diagnostics=[];
     if(template.native){
-      if(request.folder!==template.folder)fail('invalid-path','Create records in their configured flag or decision folder.');
+      if(request.folder!==template.folder)fail('invalid-path','Create records in their configured decision folder.');
       const settings=catalog.records;assertRecordTrackable(config,file,settings.shared);
       ({source,setup}=renderNewRecord(request,who,settings,today));native=true;recordGuard=settings.revision;recordShared=settings.shared;
       if(setup)assertRecordTrackable(config,safe(recordSettingsPath(config)),settings.shared);

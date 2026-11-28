@@ -2,7 +2,7 @@ import {summarize,baselinePolicy} from './measurement-statistics.mjs';
 // Existing numeric targets are unchanged. New repeat-open scenarios use the same
 // size-specific targets; draft latency is exposed without inventing a calibrated gate.
 export const latencyTargets={
-  'library-refresh':2000,'flags-refresh':15000,'document-open':250,'large-open':1500,
+  'library-refresh':2000,'records-refresh':15000,'document-open':250,'large-open':1500,
   'small-open-immediate-repeat':250,'large-open-immediate-repeat':1500,'small-save':1000,'large-save':3000
 };
 export function summarizeSeries(workloads) {

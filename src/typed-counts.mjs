@@ -88,13 +88,13 @@ export function checkTypedCounts(docs, config, { skip = () => false } = {}) {
     try { raw = readFileSync(path.join(config.repoRoot, doc.path), 'utf8'); } catch { continue; }
     if (!raw.includes(')')) continue;
     for (const f of typedCountFindings(raw)) {
-      const flag = `heading \`${f.heading}\` counts ${f.count}, and its section holds ${describeFound(f)}`;
+      const text = `heading \`${f.heading}\` counts ${f.count}, and its section holds ${describeFound(f)}`;
       warnings.push({
         path: doc.path,
         line: f.line,
         level: 'warning',
-        message: `${doc.path}:${f.line} ${flag} (lines ${f.line + 1} to ${f.endLine}).`,
-        meta: { kind: 'typed-count', flag, line: f.line, count: f.count, items: f.items, rows: f.rows },
+        message: `${doc.path}:${f.line} ${text} (lines ${f.line + 1} to ${f.endLine}).`,
+        meta: { kind: 'typed-count', line: f.line, count: f.count, items: f.items, rows: f.rows },
       });
     }
   }

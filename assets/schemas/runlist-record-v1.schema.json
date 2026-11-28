@@ -9,12 +9,11 @@
     },
     "id": {
       "type": "string",
-      "pattern": "^(plan|flag|decision):[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+      "pattern": "^(plan|decision):[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
     },
     "type": {
       "enum": [
         "plan",
-        "flag",
         "decision"
       ]
     },
@@ -32,11 +31,6 @@
       "type": "string",
       "format": "date-time",
       "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,3})?Z$"
-    },
-    "finding": {
-      "type": "string",
-      "minLength": 1,
-      "pattern": "\\S"
     },
     "question": {
       "type": "string",
@@ -58,32 +52,6 @@
   ],
   "additionalProperties": true,
   "oneOf": [
-    {
-      "type": "object",
-      "properties": {
-        "type": {
-          "const": "flag"
-        },
-        "id": {
-          "type": "string",
-          "pattern": "^(flag):[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-        },
-        "status": {
-          "enum": [
-            "open",
-            "resolved",
-            "rejected"
-          ]
-        },
-        "record_data": {
-          "$ref": "#/$defs/flagData"
-        }
-      },
-      "required": [
-        "finding"
-      ],
-      "additionalProperties": true
-    },
     {
       "type": "object",
       "properties": {
@@ -169,7 +137,7 @@
         },
         "id": {
           "type": "string",
-          "pattern": "^(plan|item|flag|decision|evidence):[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          "pattern": "^(plan|item|decision|evidence):[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         },
         "path": {
           "type": "string",
@@ -374,14 +342,13 @@
         },
         "source_id": {
           "type": "string",
-          "pattern": "^(plan|item|flag|decision):[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          "pattern": "^(plan|item|decision):[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         },
         "kind": {
           "enum": [
             "about",
             "affects",
             "blocks",
-            "resolved-by",
             "supersedes",
             "verified-by"
           ]
@@ -509,165 +476,6 @@
         "history"
       ],
       "additionalProperties": true
-    },
-    "source": {
-      "type": "object",
-      "properties": {
-        "kind": {
-          "enum": [
-            "manual",
-            "check",
-            "import"
-          ]
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
-        },
-        "rule_id": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
-        },
-        "version": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
-        },
-        "finding_key": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
-        }
-      },
-      "required": [
-        "kind",
-        "name",
-        "finding_key"
-      ],
-      "additionalProperties": true
-    },
-    "triage": {
-      "type": "object",
-      "properties": {
-        "disposition": {
-          "enum": [
-            "unreviewed",
-            "accepted",
-            "rejected"
-          ]
-        },
-        "by": {
-          "$ref": "#/$defs/actor"
-        },
-        "at": {
-          "type": "string",
-          "format": "date-time",
-          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,3})?Z$"
-        },
-        "reason": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
-        }
-      },
-      "required": [
-        "disposition"
-      ],
-      "additionalProperties": true
-    },
-    "resolution": {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^(resolution):[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-        },
-        "by": {
-          "$ref": "#/$defs/actor"
-        },
-        "at": {
-          "type": "string",
-          "format": "date-time",
-          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(?:\\.\\d{1,3})?Z$"
-        },
-        "method": {
-          "enum": [
-            "manual",
-            "check",
-            "test"
-          ]
-        },
-        "reason": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "\\S"
-        },
-        "evidence_ids": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "pattern": "^(evidence):[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-          }
-        }
-      },
-      "required": [
-        "id",
-        "by",
-        "at",
-        "method",
-        "reason",
-        "evidence_ids"
-      ],
-      "additionalProperties": true
-    },
-    "flagData": {
-      "allOf": [
-        {
-          "$ref": "#/$defs/commonData"
-        },
-        {
-          "type": "object",
-          "properties": {
-            "severity": {
-              "enum": [
-                "problem",
-                "warn",
-                "info"
-              ]
-            },
-            "source": {
-              "$ref": "#/$defs/source"
-            },
-            "occurrence": {
-              "type": "integer",
-              "minimum": 1
-            },
-            "triage": {
-              "$ref": "#/$defs/triage"
-            },
-            "resolutions": {
-              "type": "array",
-              "items": {
-                "$ref": "#/$defs/resolution"
-              }
-            },
-            "active_resolution_id": {
-              "type": "string",
-              "pattern": "^(resolution):[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-            }
-          },
-          "required": [
-            "severity",
-            "source",
-            "occurrence",
-            "triage",
-            "resolutions"
-          ],
-          "additionalProperties": true
-        }
-      ]
     },
     "consequence": {
       "type": "object",

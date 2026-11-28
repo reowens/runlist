@@ -41,7 +41,7 @@ test('nine-observation P95 is marked as the maximum',()=>{
   assert.equal(summarize(Array.from({length:100},(_,i)=>i)).p95IsMaximum,false);
 });
 function measuredRun(run,n=100) {
-  const timings=['library-refresh','flags-refresh','document-open','small-open-immediate-repeat'].flatMap(operation=>Array.from({length:n},(_,i)=>({operation,cycle:i+2,elapsedMs:10,context:'after-refresh'})));
+  const timings=['library-refresh','records-refresh','document-open','small-open-immediate-repeat'].flatMap(operation=>Array.from({length:n},(_,i)=>({operation,cycle:i+2,elapsedMs:10,context:'after-refresh'})));
   return {run,mutable:false,largeBytes:null,timings,sampleIntervalMs:250,sampledPeakRSSMiB:100,idleCPUPercent:0,helloMs:100,cleanup:{elapsedMs:50,code:0,signal:null,pending:0,processGone:true,remainingObservedDescendants:[]},samplingError:null,observer:{actualIntervals:{p95Ms:250},processSamples:100,host:{assessment:{eligible:true},preflight:{eligible:true}}}};
 }
 test('baseline qualification requires a complete fixed series, quiet telemetry, sufficient samples and sampler cadence',()=>{

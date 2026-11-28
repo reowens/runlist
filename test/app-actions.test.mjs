@@ -4,16 +4,16 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync,symli
 import {randomUUID} from 'node:crypto';import {spawnSync} from 'node:child_process';import os from 'node:os';import path from 'node:path';
 import {startApp} from '../src/app.mjs';import {resolveConfig} from '../src/config.mjs';import {sourceRevision} from '../src/source-editor.mjs';import {parseNativeRecord} from '../src/native-record.mjs';
 import {preparePlanClaim} from '../src/pickup.mjs';import {mutateFileSet} from '../src/atomic-mutation.mjs';
-import {nativeFixture,nativeSource,owner,recordId} from './native-fixtures.mjs';
+import {nativeSource,owner,recordId} from './native-fixtures.mjs';
 import {createAppLifecycle} from '../src/app-lifecycle.mjs';
 import {setTimeout as pause} from 'node:timers/promises';
 const dirs=[],apps=[],bin=path.resolve(import.meta.dirname,'../bin/runlist.mjs');
 afterEach(async()=>{for(const app of apps.splice(0))await app.close();for(const dir of dirs.splice(0))rmSync(dir,{recursive:true,force:true});});
 const plan='---\ntype: plan\nstatus: active\nupdated: 2026-10-05T00:00:00Z\ncustom: retained\n---\n# Fixture plan\n\n## Work\n\nOriginal context.\n\n## Version History\n\n- Earlier entry.\n';
 async function fixture(configSource="export const root='docs';\n"){
-  const repo=mkdtempSync(path.join(os.tmpdir(),'runlist-app-actions-'));dirs.push(repo);for(const dir of ['docs/plans','docs/decisions','docs/flags','docs/prompts'])mkdirSync(path.join(repo,dir),{recursive:true});
+  const repo=mkdtempSync(path.join(os.tmpdir(),'runlist-app-actions-'));dirs.push(repo);for(const dir of ['docs/plans','docs/decisions','docs/prompts'])mkdirSync(path.join(repo,dir),{recursive:true});
   const file=path.join(repo,'docs/plans/fixture.md');writeFileSync(file,plan);writeFileSync(path.join(repo,'runlist.config.mjs'),configSource);writeFileSync(path.join(repo,'docs/plans/hub.md'),'---\ntype: plan\nstatus: active\nexecution_mode: coordination\nrunlist: [fixture.md]\n---\n# Hub\n\n[Work](fixture.md)\n');
-  writeFileSync(path.join(repo,'docs/decisions/native.md'),nativeSource());writeFileSync(path.join(repo,'docs/flags/native.md'),nativeSource(nativeFixture('flag')));writeFileSync(path.join(repo,'docs/prompts/private.md'),'---\ntype: prompt\nstatus: pending\n---\nPRIVATE CONTENT\n');
+  writeFileSync(path.join(repo,'docs/decisions/native.md'),nativeSource());writeFileSync(path.join(repo,'docs/prompts/private.md'),'---\ntype: prompt\nstatus: pending\n---\nPRIVATE CONTENT\n');
   const config=await resolveConfig(repo),app=await startApp({config,port:0,actor:owner});apps.push(app);const token=new URLSearchParams(new URL(app.launchUrl).hash.slice(1)).get('connect');
   const response=await fetch(app.origin+'/api/session',{method:'POST',headers:{Origin:app.origin,'Content-Type':'application/json'},body:JSON.stringify({token})}),cookie=response.headers.get('set-cookie').split(';')[0],session=await response.json();
   const call=async(route,body,headers={})=>{const res=await fetch(app.origin+'/api/'+route,{method:body===undefined?'GET':'POST',headers:{Cookie:cookie,Origin:app.origin,'Content-Type':'application/json','X-Runlist-CSRF':session.csrf,...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:res.status,value:await res.json()};};

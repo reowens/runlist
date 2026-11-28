@@ -98,7 +98,7 @@ turns it on`):
   a file argument outside the prompt folder (`runlist show docs/plans/x.md`).
 
 Other Markdown in the prompt folder is never listed, checked, searched or
-changed. `runlist flag add` still accepts any file in the repository.
+changed.
 
 Plans an older runlist saved before there was a config don't stop the first
 handoff from setting this up: they stay where they are, and the planning-off
@@ -719,7 +719,7 @@ and anchored plan tasks. The read-only parser in `src/native-record.mjs`
 preserves original source, validates metadata and relationships, and rejects
 ambiguous keys, unsupported versions, incomplete resolution evidence, and
 invalid ruling provenance. Existing CLI writers and migration do not yet use
-this format; ordinary legacy documents and flag logs remain unchanged.
+this format; ordinary legacy documents remain unchanged.
 
 The local source-editing core in `src/source-editor.mjs` provides authenticated
 actor attribution, exact revision saves, durable retry/repair receipts, private
@@ -760,9 +760,7 @@ node bin/runlist.mjs app docs/plans/my-plan.md --port 5173
 Open the local access link printed in the terminal. The app homes existing
 hubs, plans and documents in the selected checkout, edits the document inline, exposes source, reviews a
 diff before saving, keeps private recovery drafts, reports intervening edits,
-and undoes a save through a new revision-checked operation. Related legacy
-flags retain their original observation beside their current location; missing
-observed revisions are explicit. Browser sessions identify as the local human
+and undoes a save through a new revision-checked operation. Browser sessions identify as the local human
 and respect agent claims. Save writes the Markdown file; Git commit and sharing
 remain separate. Stop the server with Ctrl+C. CLI 0.92.0 also includes this explicitly launched browser-app command;
 use `runlist app` from an installed CLI.
@@ -778,7 +776,7 @@ them to Markdown. Managed lifecycle history stays read only. Tables and complex
 blocks offer a local Markdown editor; **Edit Markdown** opens the full body as a
 fallback. Untouched blocks, comments, and line endings retain their source.
 
-The sidebar provides **All documents**, **Hubs**, **Plans**, **Docs**, **Flags**, **Decisions**, **Changes**, pins, recents,
+The sidebar provides **All documents**, **Hubs**, **Plans**, **Docs**, **Decisions**, **Changes**, pins, recents,
 and templates. Selecting a category opens its searchable results in the main
 area, with type, status, location, sort and archive controls. Opened documents
 have a **← Library** action; returning to the library retains unsaved drafts.
@@ -788,7 +786,7 @@ Header metadata is cached and unchanged files are reused on refresh; Refresh
 explicitly picks up external additions, removals, moves and metadata edits.
 Discovery reads headers in 4 KiB chunks, up to 128 KiB when needed, and detaches
 cached metadata from source buffers. Record refreshes process one document at a
-time, retain decision fragments and flag connection paths, and load linked record
+time, retain decision fragments, and load linked record
 bodies when opened. To measure a read-only workload on your checkout, run
 `node scripts/measure-app-memory.mjs /path/to/checkout`; adding `--expose-gc`
 before the script also measures retained heap after collection.
@@ -882,12 +880,6 @@ This source work has not replaced the installed desktop app. Native visual/focus
 checks, broader Git compatibility and platform qualification remain separate;
 Apple status checks remain stopped.
 
-**Flags** is the triage queue, with search, severity/status filters, source and
-hub filters, and 50-row pages. Open a flag for its original observation, current
-evidence and append-only history. Accept, reject or resolve with a reason, review,
-then confirm. Accept keeps the flag open; reject closes it; resolve records that
-it was addressed.
-
 **Decisions** brings existing plan sections and registers into one queue. Linked
 register/plan records collapse using the CLI parser's scope rules. Each record
 shows its source, connected work, blocking items, question and recorded outcomes.
@@ -896,16 +888,13 @@ selected answer and a reason; the app records the authenticated human and date.
 Earlier outcomes and original text remain in the source. Reviewed requests are
 retained in browser storage so a reload or lost acknowledgement can retry the
 same operation without duplicating it. External edits and claims are checked
-again on save. Native v1 records also support reviewed actions. Flag accept,
-reject, manual resolution and reopening retain original evidence and history.
-Native decision rulings select an existing option ID; changed rulings explicitly
+again on save. Native v1 records also support reviewed actions. Native decision rulings select an existing option ID; changed rulings explicitly
 supersede their predecessor, and reopening or holding a ruled decision records
 a withdrawal. Human authority is required to record or withdraw rulings.
 Duplicate native IDs and invalid records remain read only in the queue.
 
-**New flag** and **New decision** are available in their queues, the New dialog
-and quick actions in current source. A flag asks for a finding, severity and
-context; it starts open and unreviewed. A decision asks for a question and two to
+**New decision** is available in its queue, the New dialog
+and quick actions in current source. A decision asks for a question and two to
 twelve described alternatives, with optional benefits, costs, risks and follow-up.
 It starts open, without a ruling. Review the canonical fields and exact Markdown,
 then explicitly confirm creation. The authenticated local human owns the creation
@@ -915,7 +904,7 @@ duplicate retries, conflicting files and interrupted publication.
 The first record also reviews `runlist.records.json`, containing schema 1, a
 stable `repositoryId`, a root under the configured document roots and
 `shared: false`. The default root is `<catch-all document root>/records`; each
-record lives in its `flags/` or `decisions/` folder. A single existing native
+record lives in its `decisions/` folder. A single existing native
 repository identity is reused; multiple identities require explicit selection.
 Alternatively, set `export const records = { schema: 1, repositoryId:
 'repo:<UUID-v4>', root: 'docs/records', shared: false }` in `runlist.config.mjs`.
@@ -931,7 +920,6 @@ creation work item.
 The companion CLI uses the same native action preparation and editing core:
 
 ```bash
-node bin/runlist.mjs record docs/flags/finding.md resolve --note "Manually verified the fix"
 node bin/runlist.mjs record docs/decisions/choice.md ruled --option option:<uuid> --note "Fits the work"
 ```
 
@@ -945,7 +933,7 @@ The application uses the CLI engine for status validation, filing/archive moves,
 reference repairs, history and index updates. The review checks source, claims,
 configuration and destination again before publishing. Save or discard drafts
 first. Claimed sources and native plan lifecycle operations are unavailable;
-native flags and decisions use their domain actions instead. Moves retain
+native decisions use their domain actions instead. Moves retain
 browser pins. Lost acknowledgements can be inspected and
 retried through the retained operation ID. An interrupted runner stays uncertain
 until inspected; acknowledging its outcome records that uncertainty without
@@ -1503,29 +1491,6 @@ runlist decision docs/plans/work.md D1 --disposition ruled --choice "Blue bin" -
 previous read; `--json` returns the operation receipt. Human rulings require a
 human CLI context. Agent sessions may record open, held or closed outcomes.
 The source editor retains receipts and checks claims and exact source revisions.
-
-## Flags
-
-A flag is something someone found that the person should know about when they
-come back: a plan that contradicts another, a decision open in one place and
-ruled in another, a citation that no longer says what it claims. Any session,
-person or check can add one, and no model is needed:
-
-```bash
-runlist flag add docs/plans/auth.md:42 "says tokens expire in 1h; the spec says 24h" --severity problem
-runlist flags                 # open flags, problems first, newest first
-runlist flag accept F3 --note "real, owner agrees"
-runlist flag reject F4        # not a problem; closed
-runlist flag resolve F3       # fixed
-runlist check --flag          # the check's errors become flags, attributed to it
-```
-
-Each flag keeps the text of the line it points at, so the list says when that
-line has moved or changed since. A repeat of an open flag on the same place is
-merged. The log is append-only, `.runlist/flags.jsonl` by default
-(`export const flags = { file }` moves it), and triage is recorded as events
-beside the flag, never over it. Every session start shows a count and the top
-open flags.
 
 ## Local model
 

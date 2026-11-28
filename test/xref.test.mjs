@@ -176,27 +176,6 @@ describe('runlist xref', () => {
     ok(!journal.err.includes('exited with status'));
   });
 
-  it('--check --flag syncs the findings into the flags list and resolves fixed ones', () => {
-    setup();
-    run(['xref', '--check', '--flag']);
-    const open = () => JSON.parse(run(['flags', '--json']).stdout).filter(f => f.by?.name === 'xref');
-    strictEqual(open().length, 3);
-    const file = path.join(tmpDir, 'docs/plans/lamp.md');
-    writeFileSync(file, readFileSync(file, 'utf8').replace('`src/lamp/bulb.ts`', '`src/light/bulb.ts`'));
-    run(['xref', '--check', '--flag']);
-    strictEqual(open().length, 2);
-  });
-
-  it('a preview check never changes flag history', () => {
-    setup();
-    run(['xref', '--check', '--flag']);
-    const file = path.join(tmpDir, '.runlist', 'flags.jsonl');
-    const before = readFileSync(file, 'utf8');
-    const result = run(['xref', '--check', '--flag', '--dry-run']);
-    strictEqual(result.status, 1);
-    strictEqual(readFileSync(file, 'utf8'), before);
-  });
-
   it('keeps the history walk in the state directory and reads only new commits after', () => {
     setup();
     run(['xref', 'lamp']);

@@ -1,5 +1,4 @@
 import { maskInlineCodeSpans } from './markdown-code-spans.mjs';
-import { flagsHudLine, openFlags } from './flags.mjs';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -285,7 +284,6 @@ export function buildHud(config) {
     recentRejections,
     misuseRecap,
     deadClaims: (() => { try { return surveyOwnershipClaims(config).filter(c => !c.corrupt && c.liveness === 'dead').map(c => ({ plan: c.plan, sessionId: c.sessionId, since: c.since })); } catch { return []; } })(),
-    flags: (() => { try { return openFlags(config).map(f => ({ id: f.id, severity: f.severity, file: f.file, line: f.line, text: f.text })); } catch { return []; } })(),
   };
 }
 
@@ -584,8 +582,6 @@ export function runHud(argv, config) {
   //     line says to resume one only when the user asks. A new session nearly
   //     always has a task from the user, the hook cannot see it, and the
   //     oldest prompt is rarely the useful one.
-  //   - open flags, as a count: the person asked that every session start
-  //     knowing where things stand. Worded as awareness, not an instruction.
   //   - an in-session plan attributed to this sid via durable ownership: this
   //     session (pre-compaction) owns it and should continue or hand it off.
   //     Global in-session counts never provide a fallback.
@@ -595,8 +591,6 @@ export function runHud(argv, config) {
   if (intro) process.stdout.write(dim(intro) + '\n');
   const queue = [];
   if (hud.prompts.length > 0) queue.push(pendingPromptsLine(hud.prompts));
-  const flagsLine = flagsHudLine(config);
-  if (flagsLine) queue.push(flagsLine);
   if (queue.length) process.stdout.write(yellow(`[runlist] ${queue.join(' ')}`) + '\n');
   if (hud.owned && hud.owned.via === 'ownership') {
     process.stdout.write(yellow(`[runlist] in-session (yours): ${hud.owned.path} — continue it; hand off with \`runlist baton @<draft-file>\` before stopping.`) + '\n');

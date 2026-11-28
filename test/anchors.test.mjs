@@ -118,7 +118,6 @@ describe('runlist check: body link anchors', () => {
       ['docs/source.md', 10, 'nope-nope-nope', 'docs/source.md', null],
     ]);
     strictEqual(found[0].message, 'docs/source.md:9 body link `target.md#lamp-wirin` names no heading or id `lamp-wirin` in docs/target.md; nearest is `#lamp-wiring` at docs/target.md:8.');
-    ok(!/:\d/.test(found[0].meta.flag), 'the flag text carries no line, so an edit above it keeps the same flag');
     ok(index.docs.find(d => d.path === 'docs/source.md').warnings.some(w => w.meta?.kind === 'body-link-anchor'));
   });
 

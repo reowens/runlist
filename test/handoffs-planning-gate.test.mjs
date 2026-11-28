@@ -77,8 +77,7 @@ const WORKS_WITHOUT_PLANNING = new Map(Object.entries({
   // prompts alone; a --type other than prompt meets the gate in the dispatcher.
   overview: 'prompts only', json: 'prompts only', briefing: 'ends with the planning-off line', context: 'ends with the planning-off line',
   'agent-context': 'worded for handoffs', query: 'prompts only', grep: 'prompts only', show: 'prompts only',
-  diff: 'prompts only', summary: 'prompts only', flags: 'flags log', flag: 'flags log', 'flag add': 'flags log',
-  'flag accept': 'flags log', 'flag reject': 'flags log', 'flag resolve': 'flags log', 'flag show': 'flags log', 'flag sync': 'flags log',
+  diff: 'prompts only', summary: 'prompts only',
   export: 'prompts only; never writes into the root prompts/', status: 'deprecated prompt status, worded for handoffs', set: 'prompt status, worded for handoffs',
   archive: 'archives a prompt, worded for handoffs', bulk: 'prompts only', 'bulk archive': 'archives prompts', touch: 'prompts only',
   new: 'prompts only; other types refuse in runNew; help worded for handoffs',
@@ -205,12 +204,5 @@ describe('reads filtered to a type other than prompts, and files outside the pro
     assert.doesNotMatch(status.stderr, /plan/i);
     assert.ok(cli(handoffs, ['context']).stdout.endsWith(`${PLANNING_OFF}\n`));
     assert.ok(cli(handoffs, ['briefing']).stdout.endsWith(`${PLANNING_OFF}\n`));
-  });
-
-  it('flag add still accepts any repository path', () => {
-    writeFileSync(path.join(handoffs, 'README.md'), '# Synthetic\n');
-    const result = cli(handoffs, ['flag', 'add', 'README.md:1', 'synthetic finding']);
-    assert.equal(result.status, 0, result.stderr);
-    assert.match(cli(handoffs, ['flags']).stdout, /synthetic finding/);
   });
 });

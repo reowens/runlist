@@ -779,15 +779,15 @@ export function citingPaths(docs, config) {
 
 /**
  * `runlist check`'s line citation pass: adds a warning to each citing doc
- * for every drifted citation, rewrites the exact ones with `fix`, and syncs
- * the flags list with `flag`. Returns the stats and the rewrites.
+ * for every drifted citation and rewrites the exact ones with `fix`.
+ * Returns the stats and the rewrites.
  */
-export async function checkLineCitations(index, config, { fix = false, dryRun = false, flag = false, scoped = false, out = process.stdout } = {}) {
+export async function checkLineCitations(index, config, { fix = false, dryRun = false, out = process.stdout } = {}) {
   const paths = citingPaths(index.docs, config);
   if (paths.length === 0) return null;
   const { collectDocFiles } = await import('./index.mjs');
   const indexedPaths = collectDocFiles(config).map(file => toRepoPath(file, config.repoRoot));
-  const { results, stats, complete } = await readLineCitations(config, paths, { indexedPaths });
+  const { results, stats } = await readLineCitations(config, paths, { indexedPaths });
   let fixed = [];
   if (fix) {
     const plan = planCitationFixes(results);
@@ -808,12 +808,6 @@ export async function checkLineCitations(index, config, { fix = false, dryRun = 
   for (const finding of findings) {
     index.warnings.push(finding);
     byPath.get(finding.path)?.warnings.push(finding);
-  }
-  if (flag && !dryRun && !scoped) {
-    const { syncCheckFlags } = await import('./flags.mjs');
-    const flagged = findings.map(f => ({ file: f.path, line: f.line, text: f.message.replace(/ \(line \d+\)$/, ''), severity: 'warn' }));
-    const { added, resolved } = syncCheckFlags(config, 'runlist check citations', flagged, { complete });
-    process.stderr.write(`citation flags: ${added} added, ${resolved} resolved\n`);
   }
   index.lineCitations = { ...stats, rewritten: fixed.reduce((n, f) => n + f.edits.length, 0) };
   return { stats: index.lineCitations, findings, fixed };

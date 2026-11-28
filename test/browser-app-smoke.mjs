@@ -17,7 +17,6 @@ const raw = '---\r\ntype: plan\r\nstatus: active\r\ncustom: retained\r\n---\r\n#
 mkdirSync(path.dirname(file),{recursive:true}); mkdirSync(path.join(repo,'src')); mkdirSync(path.join(repo,'.runlist'));
 writeFileSync(path.join(repo,'runlist.config.mjs'),'export const root="docs";\n'); writeFileSync(file,raw);
 writeFileSync(path.join(repo,'src/example.mjs'),'const observed = false;\nconst observed = true;\n');
-writeFileSync(path.join(repo,'.runlist/flags.jsonl'),JSON.stringify({event:'add',id:'F1',file:'src/example.mjs',line:1,quote:'const observed = true;',at:'2026-10-05T00:00:00Z',text:'Keep the original observation.',severity:'warn',by:{kind:'check',name:'fixture'}})+'\n');
 const app = await startApp({config:await resolveConfig(repo),port:0,initialPath:'docs/plans/existing.md'});
 const browser = await playwright.chromium.launch({headless:true,...(process.env.RUNLIST_CHROME_EXECUTABLE ? {executablePath:process.env.RUNLIST_CHROME_EXECUTABLE}:{})});
 const context=await browser.newContext({viewport:{width:1440,height:900}});
@@ -50,7 +49,7 @@ try {
   await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');await appearance(page,'dark');await sibling.close();
   checks.push('dark/light/system appearance / live OS changes / saved explicit choice / cross-tab sync');
   await sections();await page.locator('.file-evidence > summary').click();
-  ok((await page.locator('#flags').innerText()).includes('CURRENT LOCATION · MOVED'));
+  ok(await page.locator('#file-info').isVisible());
   await page.screenshot({path:path.join(artifacts,'inline-desktop.png')});
   await page.setViewportSize({width:390,height:844}); await page.screenshot({path:path.join(artifacts,'inline-mobile.png')});
   strictEqual(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false); await page.setViewportSize({width:1440,height:900});

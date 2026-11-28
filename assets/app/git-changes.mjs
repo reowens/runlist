@@ -11,7 +11,7 @@ export function gitChanges({$,api,state,checkout,showLibrary,open,returnToDraft=
   function activate() {
     state.mode='changes';root.hidden=false;$('empty').hidden=true;$('document').hidden=true;$('records-home').hidden=true;
     $('workspace').classList.add('library-start');$('doc-title').textContent='Changes';
-    for(const name of ['all','hubs','plans','documents','flags','decisions'])$('library-'+name).setAttribute('aria-pressed','false');
+    for(const name of ['all','hubs','plans','documents','decisions'])$('library-'+name).setAttribute('aria-pressed','false');
     $('library-changes').setAttribute('aria-pressed','true');
     const url=new URL(location.href);for(const key of ['path','ref','from','record'])url.searchParams.delete(key);url.searchParams.set('view','changes');history.replaceState(null,'',url);
     $('changes-draft').hidden=!(state.doc&&(state.dirty||state.pending));

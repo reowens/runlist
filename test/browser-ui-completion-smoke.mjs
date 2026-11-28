@@ -7,15 +7,14 @@ import {pathToFileURL} from 'node:url';
 const {chromium}=await import(pathToFileURL(process.env.RUNLIST_PLAYWRIGHT_MODULE).href);
 import {startApp} from '../src/app.mjs';
 import {resolveConfig} from '../src/config.mjs';
-import {nativeFixture,nativeSource,owner} from './native-fixtures.mjs';
+import {nativeSource,owner} from './native-fixtures.mjs';
 const root=mkdtempSync(path.join(os.tmpdir(),'runlist-ui-audit-'));
 const artifacts=mkdtempSync(path.join(os.tmpdir(),'runlist-ui-completion-evidence-'));
-for(const dir of ['docs/plans','docs/reference','docs/flags','docs/decisions'])mkdirSync(path.join(root,dir),{recursive:true});
+for(const dir of ['docs/plans','docs/reference','docs/decisions'])mkdirSync(path.join(root,dir),{recursive:true});
 writeFileSync(path.join(root,'runlist.config.mjs'),"export const root='docs';\nexport const filing=true;\n");
 for(const [i,title] of ['Improve desktop navigation and simplify document editing for every project workspace','Prepare the release','Review document editing'].entries())writeFileSync(path.join(root,`docs/plans/plan-${i+1}.md`),`---\ntype: plan\nstatus: active\ntitle: ${title}\nupdated: 2026-10-21\n---\n# ${title}\n\nA short description of the project work.\n\n${i===0?Array.from({length:20},(_,n)=>`Project note ${n+1}. This longer document exercises scrolling and the sticky document controls.\n\n`).join(''):''}## Work\n\n- [ ] Improve the document workflow.\n\n## Version History\n\n- Initial plan.\n`);
 writeFileSync(path.join(root,'docs/reference/guide.md'),'---\ntype: doc\nstatus: active\n---\n# Editing guide\n\nProject reference material.\n');
 writeFileSync(path.join(root,'docs/plans/hub.md'),'---\ntype: plan\nstatus: active\nexecution_mode: coordination\nrunlist: [plan-1.md, plan-2.md, plan-3.md]\n---\n# Desktop project\n\n| Plan | Status |\n| --- | --- |\n| [Navigation](plan-1.md) | active |\n');
-writeFileSync(path.join(root,'docs/flags/native.md'),nativeSource(nativeFixture('flag')));
 writeFileSync(path.join(root,'docs/decisions/native.md'),nativeSource());
 writeFileSync(path.join(root,'.gitignore'),'.runlist/\n');
 execFileSync('git',['init','--quiet'],{cwd:root});execFileSync('git',['add','.'],{cwd:root});execFileSync('git',['-c','user.name=UI Audit','-c','user.email=audit@example.test','-c','commit.gpgsign=false','commit','--quiet','-m','Audit fixture'],{cwd:root});
@@ -72,7 +71,7 @@ try {
   await page.locator('#create-confirm').click();await page.locator('#create-dialog').waitFor({state:'hidden'});await page.waitForFunction(()=>document.getElementById('doc-path').textContent.endsWith('custom-reference.md'));
   return {screenshot};
  });
- for(const kind of ['flags','decisions'])await attempt(`${kind}: pending and failed search removes old rows; Retry preserves query`,async()=>{
+ for(const kind of ['decisions'])await attempt(`${kind}: pending and failed search removes old rows; Retry preserves query`,async()=>{
   await page.locator('#library-'+kind).click();await listReady();assert.equal(await page.locator('.record-row').count(),1);
   let fail=true;await page.route('**/api/records?**',route=>new URL(route.request().url()).searchParams.get('q')==='absent-record-completion'&&fail?route.fulfill({status:503,json:{message:'Record search failed'}}):route.continue());
   await page.locator('#record-search').fill('absent-record-completion');assert.equal(await page.locator('.record-row').count(),0);await page.locator('#record-retry').waitFor();assert.equal(await page.locator('.record-row').count(),0);assert.equal(await page.locator('#record-next').isDisabled(),true);

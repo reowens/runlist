@@ -293,16 +293,15 @@ export function checkBodyLinkAnchors(docs, config, { roots = null, skip = () => 
       if (!anchors || anchors.has(link.fragment)) continue;
       const targetPath = toRepoPath(target, config.repoRoot);
       const near = nearestAnchor(link.fragment, anchors);
-      const flag = `body link \`${link.rawHref}\` names no heading or id \`${link.fragment}\` in ${targetPath}`;
+      const text = `body link \`${link.rawHref}\` names no heading or id \`${link.fragment}\` in ${targetPath}`;
       const hint = near ? `; nearest is \`#${near.slug}\` at ${targetPath}:${near.line}` : '';
       warnings.push({
         path: doc.path,
         line: link.line,
         level: 'warning',
-        message: `${doc.path}:${link.line} ${flag}${hint}.`,
+        message: `${doc.path}:${link.line} ${text}${hint}.`,
         meta: {
           kind: 'body-link-anchor',
-          flag,
           line: link.line,
           href: link.rawHref,
           fragment: link.fragment,

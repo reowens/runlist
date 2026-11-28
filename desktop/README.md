@@ -115,7 +115,7 @@ deployment, live qualification and hosted CI remain open.
 The compatibility plan
 separates contract/daemon/bridge and package fixtures from explicit deployment
 and live qualification. Source work does not require starting a watcher.
-Current source also includes reviewed New flag/New decision forms, canonical
+Current source also includes a reviewed New decision form, canonical
 Markdown review, persisted repository identity and exclusive recoverable creation.
 These additions are retained in the delivered rc.3 source snapshot. See the
 [creation evidence](VALIDATION.md#gui-native-record-creation--2026-10-07).
@@ -196,7 +196,7 @@ commands and the existing `$EDITOR` workflow remain available independently.
 
 ## Files, trust and recovery
 
-Plans, hubs, documents, flags and decisions stay in their existing checkout
+Plans, hubs, documents and decisions stay in their existing checkout
 files. Saves require review and retain the shared engine's exact revisions,
 claims, history, receipts and compensating undo. Save does not commit or push Git.
 Repository template overrides stay in `runlist.templates.json`.

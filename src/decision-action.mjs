@@ -45,7 +45,7 @@ export async function runDecisionAction(argv,config,{dryRun=false,env=process.en
   const actor=agent?{kind:'agent',id:session.id,session_id:session.id,label:session.host??session.id}:{kind:'human',id:`human:local:${createHash('sha256').update(`${os.userInfo().username}:${os.userInfo().uid}`).digest('hex').slice(0,24)}`,label:os.userInfo().username};
   const editor=createSourceEditor({config,legacyTypes:[...(config.validTypes??['plan','doc'])].filter(t=>t!=='prompt'),authenticate:()=>actor,authorize:({path:target})=>({allowed:target===file&&!path.relative(config.repoRoot,target).split(path.sep).some(p=>p==='prompts'||p==='.git'||config.excludeDirs?.has(p)),...(agent?{grant_id:`cli:decision:${actor.session_id}:${path.relative(config.repoRoot,file)}`}:{})})});
   const current=editor.read(null,{path:file});
-  if(['flag','decision'].includes(current.type))throw new SourceEditError('record-read-only','Native flag and decision records require their domain writer; this command records outcomes in existing plan/register sections.');
+  if(current.type==='decision')throw new SourceEditError('record-read-only','Native decision records require their domain writer; this command records outcomes in existing plan/register sections.');
   const items=parseDecisionItems(current.source,decisionSettings(config.raw?.decisions??{}));
   const matches=items.filter(item=>item.id===id);
   if(matches.length!==1)throw new SourceEditError('decision-invalid-action','The source must contain exactly one decision with this ID.');

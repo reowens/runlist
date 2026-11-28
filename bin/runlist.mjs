@@ -344,11 +344,11 @@ Analyze:
   summary <file> [--json]           AI summary of a document
   model [start|stop|use|cap]        The local model: server, which model, memory cap
   glossary <term> [--list] [--json] Look up domain terms + related docs
-  record <file> <action> --note <reason> Act on a native flag or decision
+  record <file> <action> --note <reason> Act on a native decision
   decision <file> <id> --disposition <state> --note <reason> Record an outcome
   decisions [doc|id] [--all|--check] Open and held decisions, read from the corpus
   show <file...> [--section <h>]    One document's card, outline and open boxes with line numbers; one section
-  xref <file...> | --check [--flag] Cross-references: what names it, its decisions, its cited code
+  xref <file...> | --check         Cross-references: what names it, its decisions, its cited code
   history <plan> | --find <text>    A plan's records, before and after, links, commits, decisions; where a text came from
 
 Validate & Fix:
@@ -1734,13 +1734,12 @@ plans, and checklist progress. Plans-only view.
 Options:
   --json                 Output as JSON`,
 
-  record: `runlist record — act on an existing native flag or decision
+  record: `runlist record — act on an existing native decision
 
-  runlist record <file> accept|reject|resolve|reopen --note <reason>
   runlist record <file> held|ruled|closed|open --note <reason> [--option <option-id>]
 
 Ruled selects an existing option; closed withdraws a ruling. Human authority is
-required to record or withdraw a ruling. Flag resolution here is manual.
+required to record or withdraw a ruling.
 --dry-run prints source; --expected-revision checks a prior read; --json returns
 the durable receipt. Old evidence and history remain in the record.`,
   decision: `runlist decision — record an outcome in an existing decision
@@ -1821,14 +1820,11 @@ included, and never changes once given.`,
                                   disagrees, and records elsewhere it cites beside their document
                                 code: every cited file live, renamed (to where) or removed, and the
                                   commits since its last commit that touched a cited file
-                                flags: what is open on it
   runlist xref <file> --json    the same card as data
   runlist xref --check          across the plans: open work (an unticked item, a blocker,
                                 next_step) naming a removed or renamed file, and a decision open
                                 or held in one document and ruled or closed at a linked peer;
                                 exit 1 if any
-  runlist xref --check --flag   the same findings synced into \`runlist flags\` as check \`xref\`,
-                                resolving what it no longer reports
 
 Code changing under a live plan is shown, never flagged: it is the normal
 state of a live plan.`,
@@ -2767,8 +2763,6 @@ async function main() {
   if (command === 'deps') { const { runDeps } = await import('../src/deps.mjs'); runDeps(restArgs, config); return; }
   if (command === 'unblocks') { const { runUnblocks } = await import('../src/deps.mjs'); runUnblocks(restArgs, config); return; }
   if (command === 'health') { const { runHealth } = await import('../src/health.mjs'); runHealth(restArgs, config); return; }
-  if (command === 'flags') { const { runFlags } = await import('../src/flags.mjs'); runFlags(restArgs, config); return; }
-  if (command === 'flag') { const { runFlag } = await import('../src/flags.mjs'); runFlag(restArgs, config); return; }
   if (command === 'glossary') { const { runGlossary } = await import('../src/glossary.mjs'); runGlossary(restArgs, config); return; }
   if (command === 'model') { const { runModel } = await import('../src/model.mjs'); await runModel(restArgs, config); return; }
   if (command === 'show') { const { runShow } = await import('../src/show.mjs'); runShow(restArgs, config); return; }
@@ -2866,9 +2860,6 @@ async function main() {
   if (command === 'statuses') { const { runStatuses } = await import('../src/statuses.mjs'); await runStatuses(restArgs, config, { dryRun, type: typeArg }); return; }
 
   // All remaining commands need the index + render modules
-  if (command === 'check' && restArgs.includes('--flag') && !dryRun && (rootArg || typeArg)) {
-    die('`--flag` runs on the whole repository; drop the --root / --type filters.');
-  }
   const { buildIndex } = await import('../src/index.mjs');
   const { renderCompactList, renderVerboseList, renderContext, renderBriefing, renderCheck, renderCoverage, buildCoverage, buildReferenceValidationCoverage } = await import('../src/render.mjs');
   const { runFocus, runQuery } = await import('../src/query.mjs');
@@ -2934,21 +2925,6 @@ async function main() {
       ? ['validate', 'transformDoc', 'formatSnapshot', 'renderCheck']
           .filter(name => typeof config.hooks?.[name] === 'function')
       : [];
-    // `--flag` puts each error on the flags list, attributed to this check, and
-    // resolves the check's earlier flags it no longer reports. Whole-repo runs
-    // only: a scoped run cannot tell a fixed error from one outside its scope.
-    const flagCheckErrors = async (checkIndex) => {
-      if (!args.includes('--flag') || dryRun) return;
-      if (checkTargets.length > 0) die('`--flag` runs on the whole repository; drop the path arguments.');
-      const { syncCheckFlags } = await import('../src/flags.mjs');
-      const findings = checkIndex.errors.filter(e => e.path).map(e => ({ file: e.path, text: e.message }));
-      // A warning that carries its own flag text (an anchor no heading has, a
-      // count its section does not hold) is flagged too, at its line.
-      for (const w of checkIndex.warnings) if (w.path && w.meta?.flag) findings.push({ file: w.path, line: w.line, text: w.meta.flag, severity: 'warn' });
-      const complete = checkIndex.scanCoverage?.complete !== false && skippedCheckHooks.length === 0 && !checkIndex.errors.some(e => !e.path);
-      const { added, resolved } = syncCheckFlags(config, 'runlist check', findings, { complete });
-      process.stderr.write(`flags: ${added} added, ${resolved} resolved\n`);
-    };
     const checkJson = (checkIndex) => {
       const builtInPassed = checkIndex.errors.length === 0;
       const complete = skippedCheckHooks.length === 0 && checkIndex.scanCoverage?.complete !== false && checkIndex.filingCoverage?.complete !== false;
@@ -2986,7 +2962,7 @@ async function main() {
     const readCitations = async (checkIndex) => {
       const { checkLineCitations, citationSummary } = await import('../src/line-citations.mjs');
       const fixCitations = args.includes('--fix-citations');
-      const result = await checkLineCitations(checkIndex, config, { fix: fixCitations, dryRun, flag: args.includes('--flag'), scoped: checkTargets.length > 0, out: args.includes('--json') ? process.stderr : process.stdout });
+      const result = await checkLineCitations(checkIndex, config, { fix: fixCitations, dryRun, out: args.includes('--json') ? process.stderr : process.stdout });
       if (result && (verbose || fixCitations)) process.stderr.write(citationSummary(result.stats));
     };
 
@@ -3022,7 +2998,6 @@ async function main() {
       applyPathScopeToIndex(freshIndex, config, checkTargets);
       applyFloor(freshIndex);
       await readCitations(freshIndex);
-      await flagCheckErrors(freshIndex);
       if (args.includes('--json')) {
         process.stdout.write(JSON.stringify(checkJson(freshIndex), null, 2) + '\n');
       } else {
@@ -3040,7 +3015,6 @@ async function main() {
     applyPathScopeToIndex(index, config, checkTargets);
     applyFloor(index);
     await readCitations(index);
-    await flagCheckErrors(index);
 
     if (args.includes('--json')) {
       process.stdout.write(JSON.stringify(checkJson(index), null, 2) + '\n');
@@ -3332,7 +3306,7 @@ function _journalExit(err) {
   }
 }
 
-// A reader that stops early (`runlist flags | head`) closes the pipe; the rest
+// A reader that stops early (`runlist plans | head`) closes the pipe; the rest
 // of the output has nowhere to go, which is not a failure.
 process.stdout.on('error', err => {
   if (err.code === 'EPIPE') process.exit(0);

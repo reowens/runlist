@@ -25,7 +25,7 @@ try {
   await get('library'); sample('library');
   let decisions;
   for (let i = 0; i < cycles; i++) {
-    await get('records?kind=flags&refresh=1');
+    await get('records?kind=decisions&refresh=1');
     decisions = await get('records?kind=decisions&status=');
     sample(`records-${i + 1}`);
   }

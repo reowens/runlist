@@ -891,7 +891,7 @@ describe('third review: what a handoffs-only project leaves alone', () => {
     const catalog = await api.options();
     assert.deepEqual(catalog.templates.filter(item => item.type !== 'prompt'), []);
     assert.equal(catalog.recordError, PLANNING_OFF);
-    for (const template of ['plan', 'doc', 'hub', 'flag', 'decision']) {
+    for (const template of ['plan', 'doc', 'hub', 'decision']) {
       await assert.rejects(api.preview({}, { operationId: randomUUID(), template, title: 'Synthetic', folder: 'plans', filename: 'synthetic.md', status: 'planned', body: '' }),
         error => error.code === 'planning-off' && error.message === PLANNING_OFF, template);
     }

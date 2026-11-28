@@ -10,17 +10,14 @@ const dirs=[];afterEach(()=>{for(const dir of dirs.splice(0))rmSync(dir,{recursi
 const request=(action,extra={})=>({action,note:'A concrete reason.',operationId:randomUUID(),at:new Date().toISOString(),...extra});
 const apply=(source,action,extra={},actor=owner)=>prepareNativeAction(source,request(action,extra),actor);
 const parsed=source=>{const p=parseNativeRecord(source);strictEqual(p.ok,true,JSON.stringify(p.diagnostics));return p.record;};
-it('retains native body bytes, CRLF, original evidence and unknown metadata across manual triage and reopen',()=>{
-  const r=nativeFixture('flag');r.record_data.evidence=[{id:recordId('evidence',6),kind:'code',repository_id:recordId('repo',1),by:owner,observed_at:r.created,path:'src/fixture.mjs',revision:{kind:'unknown',reason:'The observed revision was not recorded.'},anchor:{start_line:1,end_line:1,quote:'const observed = true;'}}];
-  const before=nativeSource(r).replaceAll('\n','\r\n'),accepted=apply(before,'accept');
-  strictEqual(parsed(accepted).status,'open');strictEqual(parsed(accepted).record_data.triage.disposition,'accepted');
-  const rejected=apply(accepted,'reject'),reopened=apply(rejected,'reopen'),resolved=apply(reopened,'resolve'),again=apply(resolved,'reopen'),data=parsed(again).record_data;
-  strictEqual(parsed(rejected).status,'rejected');strictEqual(parsed(resolved).status,'resolved');
-  strictEqual(data.resolutions.length,1);strictEqual(data.resolutions[0].method,'manual');deepStrictEqual(data.resolutions[0].evidence_ids,[]);
-  strictEqual(data.active_resolution_id,undefined);strictEqual(data.triage.by,undefined);strictEqual(data.triage.extension,'retained');strictEqual(data.history.length,5);
+it('retains native body bytes, CRLF, original evidence and unknown metadata across hold, ruling and close',()=>{
+  const r=nativeFixture();r.record_data.evidence=[{id:recordId('evidence',6),kind:'code',repository_id:recordId('repo',1),by:owner,observed_at:r.created,path:'src/fixture.mjs',revision:{kind:'unknown',reason:'The observed revision was not recorded.'},anchor:{start_line:1,end_line:1,quote:'const observed = true;'}}];
+  const before=nativeSource(r).replaceAll('\n','\r\n'),held=apply(before,'held'),open=apply(held,'open'),ruled=apply(open,'ruled',{optionId:recordId('option',4)}),closed=apply(ruled,'closed'),data=parsed(closed).record_data;
+  strictEqual(parsed(held).status,'held');strictEqual(parsed(open).status,'open');strictEqual(parsed(ruled).status,'ruled');strictEqual(parsed(closed).status,'closed');
+  strictEqual(data.history.length,4);strictEqual(data.rulings.length,2);strictEqual(data.active_ruling_id,data.rulings[1].id);
   deepStrictEqual(data.evidence,r.record_data.evidence);deepStrictEqual(data.extensions,r.record_data.extensions);
-  strictEqual(again.slice(again.lastIndexOf('---\r\n')+5),before.slice(before.lastIndexOf('---\r\n')+5));
-  ok(again.includes('custom_team: original\r\n'));ok(!/(?<!\r)\n/.test(again));
+  strictEqual(closed.slice(closed.lastIndexOf('---\r\n')+5),before.slice(before.lastIndexOf('---\r\n')+5));
+  ok(closed.includes('custom_team: original\r\n'));ok(!/(?<!\r)\n/.test(closed));
 });
 it('uses existing option IDs, supersedes rulings explicitly and retains withdrawals and holds',()=>{
   const initial=nativeSource(),first=apply(initial,'ruled',{optionId:recordId('option',4)}),second=apply(first,'ruled',{optionId:recordId('option',5)}),held=apply(second,'held'),open=apply(held,'open'),closed=apply(open,'closed');
@@ -35,7 +32,6 @@ it('uses existing option IDs, supersedes rulings explicitly and retains withdraw
 });
 it('rejects malformed records and invalid transitions without selecting between competing heads',()=>{
   throws(()=>apply(nativeSource().replace('runlist.record/v1','runlist.record/v9'),'held'),e=>e.code==='invalid-record');
-  throws(()=>apply(nativeSource(nativeFixture('flag')),'reopen'),e=>e.code==='native-state-conflict');
   throws(()=>apply(nativeSource(),'delete'),e=>e.code==='native-invalid-action');
   const raw=apply(nativeSource(),'ruled',{optionId:recordId('option',4)}),r=parsed(raw);r.record_data.rulings.push({...r.record_data.rulings[0],id:recordId('ruling',77)});
   throws(()=>apply(nativeSource(r),'closed'),e=>e.code==='invalid-record');

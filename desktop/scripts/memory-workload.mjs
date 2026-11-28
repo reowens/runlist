@@ -16,16 +16,13 @@ export function fixture(count=5000) {
     mkdirSync(path.join(root,'docs/plans'),{recursive:true});
     mkdirSync(path.join(root,'.runlist'),{recursive:true});
     writeFileSync(path.join(root,'runlist.config.mjs'),"export const root='docs';\n");
-    const flags=[];
     for(let i=0;i<count;i++) {
       const name=`docs/plans/item-${String(i).padStart(5,'0')}.md`,archived=i%10===0;
       const hub=i%50===1, type=i%10===2?'doc':'plan';
       writeFileSync(path.join(root,name),`---\ntype: ${type}\nstatus: ${archived?'archived':'active'}\n${hub?'execution_mode: coordination\nrunlist: [item-00003.md]\n':''}---\n# Corpus item ${i}\n\n`+
         'A fixture paragraph with **formatting**, [a local link](item-00003.md), and Unicode 先 🧭.\n\n'.repeat(12)+
         '## Decisions\n\n### D1 Which bin?\nDisposition: OPEN.\n\nQuestion: Which bin?\nAlternatives: Red or blue.\n\n## Work\n\n- [ ] Wait for D1.\n');
-      if(i%10===3)flags.push({event:'add',id:`F${flags.length+1}`,at:'2026-10-07T00:00:00Z',file:name,line:7,quote:`# Corpus item ${i}`,text:`Review fixture ${i}`,severity:'warn',by:{kind:'check',name:'memory-fixture'}});
     }
-    writeFileSync(path.join(root,'.runlist/flags.jsonl'),flags.map(value=>JSON.stringify(value)).join('\n')+'\n');
     const large='docs/plans/large.md';
     writeFileSync(path.join(root,large),'---\ntype: plan\nstatus: active\n---\n# Large Unicode document\n\n'+('A large Unicode narrative 先 🧭 with **formatting**. '.repeat(120)+'\n\n').repeat(320));
     return {root,large,documents:count+1,close:()=>rmSync(root,{recursive:true,force:true})};
@@ -113,9 +110,9 @@ export async function measureHelper({engine,root,cycles=10,mutable=false,large=n
     if(!paths.length)throw new Error('No documents available for the switching workload.');
     for(let cycle=1;cycle<=cycles;cycle++) {
       visibleCounts=(await request('library-refresh','library?refresh=1',undefined,cycle)).counts;
-      const flags=await request('flags-refresh','records?kind=flags&refresh=1',undefined,cycle);
+      const refreshed=await request('records-refresh','records?kind=decisions&refresh=1',undefined,cycle);
       const decisions=await request('decisions-query','records?kind=decisions&status=',undefined,cycle);
-      if(flags.unavailable||decisions.unavailable)throw new Error('Record discovery was incomplete.');
+      if(refreshed.unavailable||decisions.unavailable)throw new Error('Record discovery was incomplete.');
       await request('metadata-search','library?q=plan&limit=100',undefined,cycle);
       for(const documentPath of paths) {
         const openContext=libraryInvalidated?'after-save-invalidation':'after-refresh';
@@ -135,7 +132,7 @@ export async function measureHelper({engine,root,cycles=10,mutable=false,large=n
         }
       }
       await metrics('cycle-'+cycle);
-      onStage({stage:'cycle-complete',cycle,documents:inventory.inventoryTotal,flags:flags.total,decisions:decisions.total});
+      onStage({stage:'cycle-complete',cycle,documents:inventory.inventoryTotal,decisions:decisions.total});
     }
     let workerOperations=null;
     if(workers) {

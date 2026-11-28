@@ -359,7 +359,6 @@ async fn checkout_request(
         "lifecycle/settle",
         "native/preview",
         "native/action",
-        "flags/triage",
         "decisions/preview",
         "templates/save",
         "save",
@@ -500,7 +499,7 @@ pub fn run() {
   tauri::WebviewWindowBuilder::from_config(app,&app.config().app.windows[0])?.on_navigation(native_navigation::is_asset_url).build()?;
   app.manage(Host{helper:Mutex::new(None),closing:AtomicBool::new(false),preferences:Mutex::new(preferences),data,engine,_lock:lock});
   use tauri::menu::{Menu,MenuItem,PredefinedMenuItem,Submenu};
-  let about=PredefinedMenuItem::about(app,Some("About Runlist"),Some(tauri::menu::AboutMetadata{name:Some("Runlist".into()),version:Some(VERSION.into()),comments:Some("Local files · This computer only\nMarkdown plans, hubs, documents, decisions and flags.".into()),..Default::default()}))?;
+  let about=PredefinedMenuItem::about(app,Some("About Runlist"),Some(tauri::menu::AboutMetadata{name:Some("Runlist".into()),version:Some(VERSION.into()),comments:Some("Local files · This computer only\nMarkdown plans, hubs, documents and decisions.".into()),..Default::default()}))?;
   let quit=MenuItem::with_id(app,"quit","Quit Runlist",true,Some("CmdOrCtrl+Q"))?;
   #[cfg(target_os="macos")]
   let application=Submenu::with_items(app,"Runlist",true,&[&about,&PredefinedMenuItem::separator(app)?,&PredefinedMenuItem::hide(app,None)?,&PredefinedMenuItem::hide_others(app,None)?,&PredefinedMenuItem::show_all(app,None)?,&PredefinedMenuItem::separator(app)?,&quit])?;

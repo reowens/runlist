@@ -2,6 +2,10 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- Flags are removed: `runlist flag`, `runlist flags`, `check --flag`, `xref --check --flag`, the hud flag line, and flag records in the desktop app. Existing `.runlist/flags.jsonl` files are left on disk and no longer read.
+
 ## 0.111.0 — 2026-11-28
 
 - `runlist lists` (alias `runlist list`) shows the runlists, one row each: name, status, how many live plans it holds, age and the next plan a session can start. A runlist's plans are the ones it ranks (`runlist:` or `## Order of operations`), then the plans whose `parent_plan` names it, then the live plans in its `related_plans` that are not runlists themselves. `--json` gives `plans` and `nextPlan` per list.
