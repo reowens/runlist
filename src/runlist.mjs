@@ -757,7 +757,8 @@ function loadSprintHub(hubInput, verb, config) {
   const existingRefs = normalizeStringList(fm.runlist);
   if (existingRefs.length === 0) {
     die(`${hubRepoPath} has no \`runlist:\` array to ${verb} from.` +
-      (fm.execution_mode === 'coordination' ? ' (It is a coordination hub — order lives in the body.)' : ''));
+      (fm.execution_mode === 'coordination' ? ' (It is a coordination hub — order lives in the body.)' : '') +
+      ' To put a plan under it or take one out, use `runlist parent <plan> ' + hubRepoPath + '` or `runlist parent <plan> --clear`.');
   }
   return { hubAbs, hubRepoPath, hubDir, existingRefs, raw };
 }
@@ -937,7 +938,7 @@ export async function runRunlist(argv, config, opts = {}) {
   // so the picked target is guaranteed in a `runlist use`-able status.
   const target = children.find(c => !c.missing && !archiveStatuses.has(c.status) && isPickupable(c.status, c, config));
   if (!target) {
-    if (children.length === 0) die(`Hub ${hubRepoPath} has empty \`runlist:\` — nothing to pick up.`);
+    if (children.length === 0) die(`${hubRepoPath} has no children to pick up: no live plan names it as parent_plan, and it ranks none.`);
     // Live (non-archived, non-missing) children that exist but aren't startable.
     const parked = children.filter(c => !c.missing && !archiveStatuses.has(c.status));
     if (parked.length > 0) {

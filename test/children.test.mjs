@@ -107,6 +107,28 @@ describe('runlist children <plan>', () => {
     doesNotMatch(read(dir, 'stuck'), /status: in-session/);
   });
 
+  it('next passes over a child another session holds', () => {
+    const dir = setup();
+    plan(dir, 'lead', { status: 'active' });
+    plan(dir, 'held', { parent: 'lead.md' });
+    plan(dir, 'free', { parent: 'lead.md' });
+    const other = spawnSync('node', [BIN, 'use', 'held'], { cwd: tmpDir, encoding: 'utf8', env: { ...process.env, DOTMD_SESSION_ID: 'another-session', NO_COLOR: '1' } });
+    strictEqual(other.status, 0, other.stderr);
+    const r = run(['children', 'next', 'lead']);
+    strictEqual(r.status, 0, r.stderr);
+    match(r.stdout, /in-session: docs\/plans\/free\.md/);
+    match(read(dir, 'free'), /^status: in-session$/m);
+  });
+
+  it('points add on a plan with no runlist array at runlist parent', () => {
+    const dir = setup();
+    plan(dir, 'lead', { status: 'active' });
+    plan(dir, 'kid');
+    const r = run(['children', 'remove', 'lead', 'kid']);
+    strictEqual(r.status, 1);
+    match(r.stderr, /use `runlist parent <plan> docs\/plans\/lead\.md`/);
+  });
+
   it('`runlist help children` and `runlist help runlist` print the same page', () => {
     setup();
     const a = run(['help', 'children']);
