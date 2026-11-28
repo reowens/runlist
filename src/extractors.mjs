@@ -42,6 +42,11 @@ export function extractNextStep(body) {
   return lines[0] ?? null;
 }
 
+// An inline link: its text, then a whitespace-free destination (with Markdown
+// backslash escapes) or an angle-bracket one, and an optional title. The
+// anchor check (src/anchors.mjs) reads links by the same grammar.
+export const INLINE_LINK_PATTERN = /(?<!!)\[([^\]\n]+)\]\(\s*(<[^>\n]+>|(?:\\.|[^\s()])+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^\n)]*\)))?\s*\)/;
+
 export function extractBodyLinks(body) {
   // Every inline link contains `](`, and masking never creates one.
   if (!body || !body.includes('](')) return [];
@@ -59,7 +64,7 @@ export function extractBodyLinks(body) {
   // backslash escapes) or an angle-bracket destination, plus an optional
   // quoted/parenthesized title. Reference links, HTML links, and nested
   // unescaped parentheses remain deliberately outside this lightweight parser.
-  const regex = /(?<!!)\[([^\]\n]+)\]\(\s*(<[^>\n]+>|(?:\\.|[^\s()])+)(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^\n)]*\)))?\s*\)/g;
+  const regex = new RegExp(INLINE_LINK_PATTERN.source, 'g');
   let match;
   while ((match = regex.exec(stripped)) !== null) {
     const destination = match[2];

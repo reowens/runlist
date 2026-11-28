@@ -18,6 +18,9 @@ import {parseNativeRecord} from './native-record.mjs';
 import { readShipsFrontmatter } from './stages.mjs';
 import { buildFilingCoverage, filingFindings } from './filing.mjs';
 import { bodyLinkRoots } from './body-link.mjs';
+import { checkBodyLinkAnchors } from './anchors.mjs';
+import { checkTypedCounts } from './typed-counts.mjs';
+import { isArchivedDoc } from './validate.mjs';
 
 // `fast: true` skips every pass that produces warnings/errors — the rendered
 // index file consumes only status/title/snapshot/etc., not the validation
@@ -219,6 +222,13 @@ export function buildIndex(config, opts = {}) {
 
     const skillDriftWarnings = checkSkillDrift(config);
     warnings.push(...skillDriftWarnings);
+
+    const archived = doc => isArchivedDoc(doc, config);
+    const docsByPath = new Map(transformedDocs.map(doc => [doc.path, doc]));
+    for (const w of [...checkBodyLinkAnchors(transformedDocs, config, { roots: linkRoots, skip: archived }), ...checkTypedCounts(transformedDocs, config, { skip: archived })]) {
+      warnings.push(w);
+      docsByPath.get(w.path)?.warnings.push(w);
+    }
   }
 
   const filingCoverage = !fast && !errorsOnly ? buildFilingCoverage(transformedDocs, config) : null;

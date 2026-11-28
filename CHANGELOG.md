@@ -2,6 +2,12 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- `runlist check` warns for a body link whose `#anchor` matches no heading or `<a id>`/`<a name>` in its target, Markdown files only, naming the link's file and line, the target file and, when one is close, the nearest heading and its line. Slugs are GitHub's: lowercased, everything but letters, marks, digits, `_`, `-` and spaces dropped (so `§`, dashes and emoji go), spaces to `-`, and a repeated slug numbered `-1`, `-2`. Same-file `#anchor` links are checked; `#L12` line fragments, external URLs and archived documents are not.
+- `runlist check` warns when a heading ends in a count, `(7)`, and its section holds a different number of top-level list items and table rows, subheadings included; a year, a commit number or a clause like `28(3)` is not read as a count.
+- `runlist check --flag` puts these 2 warnings on the flags list as `warn`, at their line, and resolves them when they are fixed.
+
 ## 0.109.0 — 2026-11-27
 
 - The release script watches the publish run again when its own status request fails while the run is still going, so 1 failed request no longer stops a release for a resume.

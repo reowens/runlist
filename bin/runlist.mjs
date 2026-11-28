@@ -2885,6 +2885,9 @@ async function main() {
       if (checkTargets.length > 0) die('`--flag` runs on the whole repository; drop the path arguments.');
       const { syncCheckFlags } = await import('../src/flags.mjs');
       const findings = checkIndex.errors.filter(e => e.path).map(e => ({ file: e.path, text: e.message }));
+      // A warning that carries its own flag text (an anchor no heading has, a
+      // count its section does not hold) is flagged too, at its line.
+      for (const w of checkIndex.warnings) if (w.path && w.meta?.flag) findings.push({ file: w.path, line: w.line, text: w.meta.flag, severity: 'warn' });
       const complete = checkIndex.scanCoverage?.complete !== false && skippedCheckHooks.length === 0 && !checkIndex.errors.some(e => !e.path);
       const { added, resolved } = syncCheckFlags(config, 'runlist check', findings, { complete });
       process.stderr.write(`flags: ${added} added, ${resolved} resolved\n`);
