@@ -169,6 +169,10 @@ const DEFAULTS = {
   // names its largest `sections`. A tier set to null is off; false turns both off.
   planSize: { warnKB: 50, problemKB: 100, sections: 5 },
 
+  // `check` reads each `<doc>.md:N` line citation against git; its citations
+  // in these citing files are neither read nor rewritten. false turns it off.
+  citations: { skip: [], skipArchived: true, skipDated: true },
+
   presets: {
     stale: ['--status', 'active,ready,planned,blocked,scoping', '--stale', '--sort', 'updated', '--all'],
     actionable: ['--status', 'active,ready', '--has-next-step', '--sort', 'updated', '--all'],
@@ -393,11 +397,23 @@ function validatePlanSizeConfig(value) {
   return warnings;
 }
 
+function validateCitationConfig(value) {
+  if (value === false || value == null) return [];
+  if (typeof value !== 'object' || Array.isArray(value)) return ['Config: citations must be an object { skip, skipArchived, skipDated } or false.'];
+  const warnings = [];
+  if (value.skip != null && !(Array.isArray(value.skip) && value.skip.every(p => typeof p === 'string'))) warnings.push('Config: citations.skip must be a list of path globs.');
+  for (const key of ['skipArchived', 'skipDated']) {
+    if (value[key] != null && typeof value[key] !== 'boolean') warnings.push(`Config: citations.${key} must be true or false.`);
+  }
+  return warnings;
+}
+
 function validateConfig(userConfig, config, validStatuses, indexPath) {
   const warnings = validateStageDefinitions(config);
   warnings.push(...validateFilingConfig(config.filing));
   warnings.push(...validateYardstickConfig(config.yardstick));
   warnings.push(...validatePlanSizeConfig(config.planSize));
+  warnings.push(...validateCitationConfig(config.citations));
 
   // statuses.order must be array
   if (config.statuses && config.statuses.order !== undefined && !Array.isArray(config.statuses.order)) {
@@ -790,6 +806,7 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
     filing: config.filing,
     yardstick: config.yardstick,
     planSize: config.planSize,
+    citations: config.citations,
     presets: config.presets,
     configuredPresetNames: new Set(Object.keys(userConfig.presets ?? {})),
     journal: config.journal === true,

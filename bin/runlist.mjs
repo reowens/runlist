@@ -746,6 +746,13 @@ Options:
                          every warning prints raw.
   --errors-only          Show only errors, suppress warnings entirely
   --fix                  Auto-fix broken refs, lint issues, and regenerate index
+  --fix-citations        Rewrite a \`<doc>.md:N\` or \`#LN\` line citation whose
+                         text git places exactly at a new line of the same
+                         doc. Drifted citations are warnings either way; a
+                         citation is read against its target as of the commit
+                         that last changed the citing line. \`citations\` in
+                         config skips files ({ skip, skipArchived, skipDated })
+                         or turns the pass off (false).
   --json                 Output errors and warnings as JSON (always full detail)
   --min-docs <n>         Fail if fewer than <n> docs were scanned — a floor that
                          tells "nothing is wrong" apart from "nothing was looked
@@ -2207,7 +2214,7 @@ function changesDocuments(command, args) {
   if (command === 'prompts') return ['use', 'resume', 'next', 'archive', 'link', 'hold', 'shelve', 'unhold', 'unshelve'].includes(args[0]);
   if (command === 'runlist' || command === 'roadmap') return args.some(arg => ['next', 'add', 'remove', 'reorder'].includes(arg));
   if (command === 'yardstick') return ['mark', 'close', 'fold', 'clear'].includes(args[0]);
-  if (command === 'lint' || command === 'check') return args.includes('--fix');
+  if (command === 'lint' || command === 'check') return args.includes('--fix') || (command === 'check' && args.includes('--fix-citations'));
   // Not the transaction, claim and session tools: they are how a stuck move or
   // claim is resolved, so nothing may run ahead of them.
   if (command === 'doctor') return (args.includes('--apply') || args.includes('--yes')) && !args.some(arg => ['--transactions', '--claims', '--session'].includes(arg));
@@ -2911,6 +2918,7 @@ async function main() {
         errorCount: checkIndex.errors.length,
         warningCount: checkIndex.warnings.length,
         archivedBrokenRefCount: archivedBrokenRefCount(checkIndex.docs),
+        lineCitations: checkIndex.lineCitations ?? null,
         referenceValidation: buildReferenceValidationCoverage(checkIndex, config),
         passed: complete ? builtInPassed : null,
         ...(complete ? {} : {
@@ -2923,6 +2931,14 @@ async function main() {
       if (skippedCheckHooks.length > 0) {
         process.stdout.write(`[preview] Custom ${skippedCheckHooks.join(', ')} hook${skippedCheckHooks.length === 1 ? '' : 's'} skipped; results below cover built-in behavior only.\n`);
       }
+    };
+
+    // Line citations read git history, so they run here rather than in buildIndex.
+    const readCitations = async (checkIndex) => {
+      const { checkLineCitations, citationSummary } = await import('../src/line-citations.mjs');
+      const fixCitations = args.includes('--fix-citations');
+      const result = await checkLineCitations(checkIndex, config, { fix: fixCitations, dryRun, flag: args.includes('--flag'), scoped: checkTargets.length > 0, out: args.includes('--json') ? process.stderr : process.stdout });
+      if (result && (verbose || fixCitations)) process.stderr.write(citationSummary(result.stats));
     };
 
     if (fix && checkTargets.length > 0) {
@@ -2956,6 +2972,7 @@ async function main() {
       applyIndexFilters(freshIndex);
       applyPathScopeToIndex(freshIndex, config, checkTargets);
       applyFloor(freshIndex);
+      await readCitations(freshIndex);
       await flagCheckErrors(freshIndex);
       if (args.includes('--json')) {
         process.stdout.write(JSON.stringify(checkJson(freshIndex), null, 2) + '\n');
@@ -2973,6 +2990,7 @@ async function main() {
 
     applyPathScopeToIndex(index, config, checkTargets);
     applyFloor(index);
+    await readCitations(index);
     await flagCheckErrors(index);
 
     if (args.includes('--json')) {

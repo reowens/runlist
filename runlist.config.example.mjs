@@ -166,6 +166,15 @@ export const excludeDirs = ['evidence'];
 // `planSize = false` for both.
 // export const planSize = { warnKB: 50, problemKB: 100, sections: 5 };
 
+// Line citations. `runlist check` reads each `<doc>.md:N`, `:N-M`, `:N,M` and
+// `#LN` citation against the target as of the commit that last changed the
+// citing line, and warns when the cited text is no longer at N, naming where it
+// is now. `--fix-citations` rewrites the numbers placed in the same doc. The
+// citing files below are neither read nor rewritten: archived docs, files whose
+// name holds a date (`review-2025-03-01.md`), and `skip` globs. false turns the
+// pass off.
+// export const citations = { skip: ['docs/audit/**'], skipArchived: true, skipDated: true };
+
 // ─── Array form (also supported) ────────────────────────────────────────────
 // When using array form, define behavior in separate statuses/lifecycle/taxonomy sections.
 // export const types = {
