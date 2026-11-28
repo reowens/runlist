@@ -92,7 +92,7 @@ turns it on`):
 - Plan views such as `runlist plans`, `health`, `runlists`, `roadmap`,
   `modules` and `stale` print that line and exit successfully, as an empty
   dashboard would. With `--json` they print `{ "planning": false, … }`.
-- Plan actions such as `runlist new plan`, `new doc`, `runlist runlist next`,
+- Plan actions such as `runlist new plan`, `new doc`, `runlist children next`,
   `roadmap next`, `sync-status` and `bulk-tag` refuse with it.
 - So does a command filtered to a type other than prompts (`--type plan`), and
   a file argument outside the prompt folder (`runlist show docs/plans/x.md`).
@@ -1306,18 +1306,18 @@ and its child plans together:
 
 ```bash
 runlist new hub auth-revamp --runlist extract,rewrite,cleanup
-runlist runlist auth-revamp
-runlist runlist next auth-revamp
+runlist children auth-revamp
+runlist children next auth-revamp
 ```
 
 Mutate the structure through the CLI so the array, child `parent_plan` refs, and
 body order list remain synchronized:
 
 ```bash
-runlist runlist add auth-revamp docs/plans/existing-plan.md
-runlist runlist add auth-revamp follow-up
-runlist runlist reorder auth-revamp follow-up --before cleanup
-runlist runlist remove auth-revamp extract --clear-parent
+runlist children add auth-revamp docs/plans/existing-plan.md
+runlist children add auth-revamp follow-up
+runlist children reorder auth-revamp follow-up --before cleanup
+runlist children remove auth-revamp extract --clear-parent
 ```
 
 Archived children count as complete. Parked children (`blocked`, `partial`,

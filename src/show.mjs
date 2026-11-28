@@ -5,6 +5,7 @@ import path from 'node:path';
 import { extractFrontmatter, normalizeEol, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { buildBrief, collapseFrontmatter, cut, LIMITS, readSection, SURVEY_LIMITS } from './brief.mjs';
 import { buildIndex, parseDocFile, resolveDocArg } from './index.mjs';
+import { childLine, childrenByParent, loadIndex } from './children.mjs';
 import { resolveBodyLinkTarget } from './body-link.mjs';
 import { stripTally } from './section.mjs';
 import { holds, openQuestionRows, questionSettings } from './questions.mjs';
@@ -249,6 +250,11 @@ export function runShow(args, config) {
     const abs = resolveDocArg(t, config, { dieOnMiss: !opts.json });
     if (!abs) { cards.push({ path: t, error: 'not found' }); continue; }
     const card = showDoc(abs, config);
+    if (card.type === 'plan' && opts.targets.length === 1) {
+      const index = loadIndex(config);
+      card.children = (childrenByParent(index, config).get(card.path) ?? [])
+        .map(d => ({ path: d.path, title: d.title ?? null, status: d.status ?? null, daysSinceUpdate: d.daysSinceUpdate ?? null, nextStep: d.nextStep ?? null }));
+    }
     if (!opts.card) {
       const raw = readFileSync(abs, 'utf8');
       card.brief = buildBrief(raw, { all: opts.all, limits });
@@ -290,6 +296,11 @@ export function runShow(args, config) {
       if (n <= cap) out.push(`${r.field}: ${r.path ?? `${r.ref} (missing)`}${r.status ? `  (${r.status})` : ''}`);
     }
     for (const [field, n] of perField) if (n > cap) out.push(`${field}: +${n - cap} more (--card lists all)`);
+    if (c.children?.length) {
+      out.push(`Children (${c.children.length}):`);
+      for (const child of c.children.slice(0, cap)) out.push(childLine(child));
+      if (c.children.length > cap) out.push(`  +${c.children.length - cap} more  ·  runlist children ${shellQuote(c.path)}`);
+    }
     if (c.links.length) {
       const shown = c.links.slice(0, cap).map(l => l.path).join(', ');
       out.push(`Linked from the body: ${shown}${c.links.length > cap ? ` (+${c.links.length - cap} more)` : ''}`);

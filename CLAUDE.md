@@ -193,15 +193,15 @@ runlist new plan platform --coordination   # coordination hub: execution_mode + 
 
 Then:
 
-- `runlist runlist <hub>` — show the children + their statuses in order. The first **pickup-able** child (`active` / `planned` / `in-session`) is marked `→` (the next pickup target). Archived children are done; **parked** children (`blocked` / `partial` / `paused` / `awaiting` / `queued-after`) are skipped — the `→` advances past them, since each needs its own unstuck action before work resumes. Skipping ≠ done: a parked child never counts toward the `done/total` progress (that tracks archived only).
-- `runlist runlist next <hub>` — pick up the first pickup-able child, advancing past archived and parked children alike. If *every* remaining child is parked, the command stops with a runlist-aware error that lists them with their statuses + the unstick verbs (`runlist set active <child>`), so you resolve a blocker before continuing.
+- `runlist children <hub>` — show the children + their statuses in order. The first **pickup-able** child (`active` / `planned` / `in-session`) is marked `→` (the next pickup target). Archived children are done; **parked** children (`blocked` / `partial` / `paused` / `awaiting` / `queued-after`) are skipped — the `→` advances past them, since each needs its own unstuck action before work resumes. Skipping ≠ done: a parked child never counts toward the `done/total` progress (that tracks archived only).
+- `runlist children next <hub>` — pick up the first pickup-able child, advancing past archived and parked children alike. If *every* remaining child is parked, the command stops with a runlist-aware error that lists them with their statuses + the unstick verbs (`runlist set active <child>`), so you resolve a blocker before continuing.
 - In `runlist plans`, a hub is tagged `[RUNLIST]` rather than `[ACTIVE]` and its children fold underneath it (with `done/total` progress and the next-pickup `→` on the hub row), so a sprint reads as one runlist instead of N loose plans. A child whose hub is filtered out of the current view still renders standalone.
 
 **Mutate the runlist through the CLI — never hand-edit the `runlist:` YAML.** Three verbs keep the frontmatter array, each child's `parent_plan:` back-ref, and any body `## Order of operations` link list (incl. per-item ⬜/✅ markers) in sync:
 
-- `runlist runlist add <hub> <child...>` — append children. A bare slug (`cleanup`) scaffolds a `planned` stub `<hub>-NN-<slug>.md` next to the hub (mirrors `new plan --runlist`); a path/slug of an existing plan wires it in by a hub-relative ref and sets its `parent_plan:`. A plain plan with no `runlist:` becomes a hub. (Coordination/body-order hubs aren't handled by `add` — keep their `## Ranked queue` order by hand.)
-- `runlist runlist remove <hub> <child...>` — drop children (match by full path or short slug). `--clear-parent` also blanks each removed child's back-ref.
-- `runlist runlist reorder <hub> <child> --before|--after <other>` — move one child; or `runlist runlist reorder <hub> <c1> <c2> <c3...>` to set a full new order (a permutation of the children).
+- `runlist children add <hub> <child...>` — append children. A bare slug (`cleanup`) scaffolds a `planned` stub `<hub>-NN-<slug>.md` next to the hub (mirrors `new plan --runlist`); a path/slug of an existing plan wires it in by a hub-relative ref and sets its `parent_plan:`. A plain plan with no `runlist:` becomes a hub. (Coordination/body-order hubs aren't handled by `add` — keep their `## Ranked queue` order by hand.)
+- `runlist children remove <hub> <child...>` — drop children (match by full path or short slug). `--clear-parent` also blanks each removed child's back-ref.
+- `runlist children reorder <hub> <child> --before|--after <other>` — move one child; or `runlist children reorder <hub> <c1> <c2> <c3...>` to set a full new order (a permutation of the children).
 
 All three take `--dry-run` / `--json`.
 
@@ -215,7 +215,7 @@ Coordination hubs are held out of actionable-plan counts and aging statistics in
 
 The per-hub **`done/total` rollup** counts archived vs. resolved `related_plans:` entries. This is a progress hint: a related cluster can include peer or parent hubs, so a related link alone is not proof of ownership. `--json` also carries `doneCount`/`total`/`parkedCount`.
 
-When a hub encodes its order as **Markdown links** in a `## Ranked queue` table or `## Order of operations` list, `runlist runlists` / `runlist health` show `next → <child>` for the first pickup-able ranked plan. Archived and parked plans are skipped according to their live status. `runlist runlist <hub>` / `runlist next <hub>` walk that same order. Order encoded only in prose (backtick slugs or narrative priorities) is not inferred. `runlist check` nudges a `*-runlist` hub missing explicit hub metadata to set `execution_mode: coordination`.
+When a hub encodes its order as **Markdown links** in a `## Ranked queue` table or `## Order of operations` list, `runlist runlists` / `runlist health` show `next → <child>` for the first pickup-able ranked plan. Archived and parked plans are skipped according to their live status. `runlist children <hub>` / `runlist next <hub>` walk that same order. Order encoded only in prose (backtick slugs or narrative priorities) is not inferred. `runlist check` nudges a `*-runlist` hub missing explicit hub metadata to set `execution_mode: coordination`.
 
 #### Keeping a hub's printed statuses honest
 
@@ -233,7 +233,7 @@ runlist sync-status --adopt             # also wrap managed status words in <!--
 
 Case is preserved (`Active` stays capitalized) and nothing else in the cell is touched — the prose beside the status is why the row exists. `check --fix` and `doctor` rewrite status **tokens** too; only `--adopt` **adds** markers, since wrapping a word is a content edit to prose the user wrote. **Never hand-edit a status word in a hub table** — run `sync-status`, or change the child's status with `runlist set`.
 
-**Membership drift, both directions.** A hub's children and the plans that claim it via `parent_plan:` are two halves of one relationship, and either half can go stale alone. `runlist check` warns on the **hub** when a plan claims `parent_plan: <hub>` and the hub references it nowhere (a membership only one side records is invisible to every hub view — fold, rollup, next-pickup all read the hub's half), and on the **child** when a hub's body order (`## Ranked queue` / `## Order of operations`, the list `runlist runlist next` walks) ranks a plan carrying no `parent_plan:` at all. The membership row is never generated — same constraint as the status guard.
+**Membership drift, both directions.** A hub's children and the plans that claim it via `parent_plan:` are two halves of one relationship, and either half can go stale alone. `runlist check` warns on the **hub** when a plan claims `parent_plan: <hub>` and the hub references it nowhere (a membership only one side records is invisible to every hub view — fold, rollup, next-pickup all read the hub's half), and on the **child** when a hub's body order (`## Ranked queue` / `## Order of operations`, the list `runlist children next` walks) ranks a plan carrying no `parent_plan:` at all. The membership row is never generated — same constraint as the status guard.
 
 Two silences are deliberate: an ordinary body table is not a membership claim (rowing a plan says "related", not "this hub owns you"), and a ranked plan whose `parent_plan:` names a *different* hub is fine — aggregator hubs legitimately rank plans owned by other programs.
 

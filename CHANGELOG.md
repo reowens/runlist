@@ -2,6 +2,16 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- `runlist children <plan>` lists the live plans whose `parent_plan` names it, by status and then the most recently updated, each with its age and the start of its next step. A hub's `runlist:` array or body order list comes first, in its order, and the `parent_plan` children it does not rank follow. `runlist child` and `runlist runlist` are aliases, and `runlist children next <plan>` picks up from the same list.
+- `runlist show <plan>` lists the plan's children on its card.
+- `runlist plans --tree` prints every lead plan with its children under it, then the plans whose parent is not a live plan, then the plans with no parent.
+- `runlist parent <plan> <parent>` sets a plan's `parent_plan` with a path relative to the plan, and `--clear` empties it. It refuses a parent that is the plan itself, sits under the plan, or is not a plan.
+- `runlist new plan <slug> --parent <plan>` writes `parent_plan` on the new plan. A plan made without it prints a line saying it has no parent and how to give it one.
+- The full command list names `runlist children` and `runlist parent`; it no longer lists `runlist <hub>`, which never ran.
+- `runlist children` reads a hub's body link to a section of a plan (`plan.md#phase-2`) as that plan, and no longer calls a hub ready for archive while one of its children is missing.
+
 ## 0.110.1 — 2026-11-28
 
 - A bare name resolves to its document when a folder of the same name sits in the repo root or a docs root: `runlist show gallery` reads `docs/plans/gallery.md` past `docs/modules/gallery/`, where it failed with `EISDIR`. Every verb that takes a document resolves this way, `set`, `archive`, `split`, `tick`, `history`, `diff`, `deps`, `summary`, `use` and `question` among them, and `export` now takes a bare name too. A name that still matches more than 1 document by basename is refused in 1 line naming each.

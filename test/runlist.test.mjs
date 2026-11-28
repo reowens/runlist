@@ -97,7 +97,7 @@ title: Hub
 updated: 2026-05-26`);
     const r = run(['docs/plans/hub.md']);
     strictEqual(r.status, 0, `stderr: ${r.stderr}`);
-    match(r.stdout, /\(empty/);
+    match(r.stdout, /\(no children/);
   });
 
   it('uses markdown links under body order sections as a transient runlist', () => {

@@ -22,6 +22,7 @@ import { authorizeManagedDestination, authorizeManagedSource } from './managed-p
 import { mutateFileSet, MutationConflictError } from './atomic-mutation.mjs';
 import { pickupFactsForDoc } from './pickup.mjs';
 import { planChildParentUpdate, upsertFrontmatterField } from './parent-plan.mjs';
+import { childRow, childrenByParent, loadIndex } from './children.mjs';
 
 // A child is the runlist's NEXT PICKUP only when a session could start it right
 // now — i.e. its status is one `runlist use` accepts. The "parked" statuses
@@ -392,15 +393,24 @@ function colorStatus(status) {
   return fn(status ?? 'unknown');
 }
 
+function cutLine(text, width) {
+  const one = String(text).replace(/\s+/g, ' ').trim();
+  return one.length > width ? `${one.slice(0, width - 3)}...` : one;
+}
+
 function renderRunlist(hubRepoPath, children, opts = {}) {
   const lines = [];
   lines.push(bold(`runlist: ${hubRepoPath}`));
   if (children.length === 0) {
-    lines.push(dim('  (empty — add child plan paths to the hub plan\'s `runlist:` field, or add markdown links under `## Order of Operations`)'));
+    lines.push(dim('  (no children: no live plan names this one as its parent_plan, and it ranks none in a `runlist:` field or under `## Order of operations`. Put one under it with `runlist parent <plan> <this-plan>`)'));
     return lines.join('\n') + '\n';
   }
-  if (opts.source === 'body') {
-    lines.push(dim('  (from body links — add these paths to frontmatter `runlist:` to make the order canonical)'));
+  if (opts.source === 'body' || opts.source === 'body+parent') {
+    lines.push(dim('  (ranked from body links — add these paths to frontmatter `runlist:` to make the order canonical)'));
+  }
+  if (opts.source === 'parent' || opts.source?.endsWith('+parent')) {
+    const n = children.filter(c => c.via === 'parent_plan').length;
+    lines.push(dim(`  (${n} by parent_plan${opts.source === 'parent' ? '' : ', after the ranked ones'})`));
   }
 
   const archiveStatuses = opts.archiveStatuses ?? new Set(['archived']);
@@ -418,7 +428,9 @@ function renderRunlist(hubRepoPath, children, opts = {}) {
     if (isNext) nextPicked = true;
     const marker = isNext ? green('→') : ' ';
     const statusTag = `[${colorStatus(c.status)}]`;
-    lines.push(`  ${marker} ${idx}. ${statusTag} ${c.path}`);
+    const age = c.daysSinceUpdate == null ? '' : `  ${dim(`${c.daysSinceUpdate}d`)}`;
+    const next = c.nextStep ? `  ${dim(cutLine(c.nextStep, 70))}` : '';
+    lines.push(`  ${marker} ${idx}. ${statusTag} ${c.path}${age}${next}`);
   }
   if (!nextPicked) {
     lines.push('');
@@ -492,7 +504,7 @@ function classifyChildToken(token, hubDir, hubSlug, pos, config) {
   };
 }
 
-// `runlist runlist add <hub> <child...>` — append children to a hub's `runlist:`
+// `runlist children add <hub> <child...>` — append children to a hub's `runlist:`
 // array, scaffolding a `planned` stub for any bare-slug child that doesn't yet
 // exist (mirroring `runlist new plan --runlist`) and wiring each child's
 // `parent_plan:` back-ref. Coordination hubs (body-order, no `runlist:` array)
@@ -501,7 +513,7 @@ async function runRunlistAdd(positional, config, { dryRun, json, testHooks }) {
   const hubInput = positional[0];
   const childTokens = positional.slice(1);
   if (!hubInput || childTokens.length === 0) {
-    die('Usage: runlist runlist add <hub-plan> <child...>  (one or more child slugs or plan paths)');
+    die('Usage: runlist children add <hub-plan> <child...>  (one or more child slugs or plan paths)');
   }
 
   let hubAbs = resolveHubInput(hubInput, config);
@@ -600,7 +612,7 @@ async function runRunlistAdd(positional, config, { dryRun, json, testHooks }) {
   if (!json) {
     process.stdout.write(dim(`  runlist now has ${newRefs.length} ${newRefs.length === 1 ? 'child' : 'children'}.`) + '\n');
     if (!dryRun) {
-      process.stdout.write(dim(`  Show: runlist runlist ${hubRepoPath}   ·   pick up next: runlist runlist next ${hubRepoPath}`) + '\n');
+      process.stdout.write(dim(`  Show: runlist children ${hubRepoPath}   ·   pick up next: runlist children next ${hubRepoPath}`) + '\n');
     }
   }
 }
@@ -733,7 +745,7 @@ function planClearChildParent(childAbs, hubAbs, config) {
 // Shared front half of remove/reorder: resolve the hub, read its `runlist:`,
 // die if it isn't a sprint hub with an array to mutate.
 function loadSprintHub(hubInput, verb, config) {
-  if (!hubInput) die(`Usage: runlist runlist ${verb} <hub-plan> <child...>`);
+  if (!hubInput) die(`Usage: runlist children ${verb} <hub-plan> <child...>`);
   let hubAbs = resolveHubInput(hubInput, config);
   if (!hubAbs) die(`Hub plan not found: ${hubInput}`);
   hubAbs = authorizeManagedSource(hubAbs, config, { kind: `Runlist ${verb} hub source` }).path;
@@ -753,7 +765,7 @@ function loadSprintHub(hubInput, verb, config) {
 async function runRunlistRemove(positional, config, { dryRun, json, clearParent, testHooks }) {
   const { hubAbs, hubRepoPath, hubDir, existingRefs, raw: hubRaw } = loadSprintHub(positional[0], 'remove', config);
   const childTokens = positional.slice(1);
-  if (childTokens.length === 0) die('Usage: runlist runlist remove <hub-plan> <child...>');
+  if (childTokens.length === 0) die('Usage: runlist children remove <hub-plan> <child...>');
 
   const removeRefs = [];
   for (const token of childTokens) {
@@ -818,7 +830,7 @@ function parseReorderArgs(argv) {
 async function runRunlistReorder(argv, config, { dryRun, json, testHooks }) {
   const { hubInput, children, before, after } = parseReorderArgs(argv);
   if (!hubInput || children.length === 0) {
-    die('Usage: runlist runlist reorder <hub> <child> --before|--after <other>\n   or: runlist runlist reorder <hub> <child1> <child2> ...  (full new order)');
+    die('Usage: runlist children reorder <hub> <child> --before|--after <other>\n   or: runlist children reorder <hub> <child1> <child2> ...  (full new order)');
   }
   const { hubAbs, hubRepoPath, hubDir, existingRefs, raw: hubRaw } = loadSprintHub(hubInput, 'reorder', config);
 
@@ -880,8 +892,8 @@ export async function runRunlist(argv, config, opts = {}) {
 
   if (!hubInput) {
     die(sub === 'next'
-      ? 'Usage: runlist runlist next <hub-plan>'
-      : 'Usage: runlist runlist <hub-plan>');
+      ? 'Usage: runlist children next <hub-plan>'
+      : 'Usage: runlist children <hub-plan>');
   }
 
   const hubAbs = resolveHubInput(hubInput, config);
@@ -889,8 +901,22 @@ export async function runRunlist(argv, config, opts = {}) {
   const hubRepoPath = toRepoPath(hubAbs, config.repoRoot);
 
   const runlist = readRunlistChildren(hubAbs, config);
-  const { children, source } = runlist;
   const archiveStatuses = config.lifecycle?.archiveStatuses ?? new Set(['archived']);
+  // The hub's own list comes first, in its order; then the live plans whose
+  // parent_plan names it, by status and age, less any the list already ranks.
+  const index = loadIndex(config);
+  const byPath = new Map(index.docs.map(d => [d.path, d]));
+  const listed = runlist.children.map(c => {
+    const doc = c.path ? byPath.get(c.path) : null;
+    return doc ? { ...c, daysSinceUpdate: doc.daysSinceUpdate ?? null, nextStep: doc.nextStep ?? null } : c;
+  });
+  const listedPaths = new Set(listed.map(c => c.path).filter(Boolean));
+  const byParent = (childrenByParent(index, config).get(hubRepoPath) ?? [])
+    .filter(doc => !listedPaths.has(doc.path))
+    .map(childRow);
+  const children = [...listed, ...byParent];
+  const source = byParent.length === 0 ? runlist.source
+    : runlist.source === 'empty' ? 'parent' : `${runlist.source}+parent`;
 
   if (sub === 'show') {
     if (json) {

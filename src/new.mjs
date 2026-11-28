@@ -12,6 +12,8 @@ import { regenIndex } from './lifecycle.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter, normalizeEol } from './frontmatter.mjs';
 import { authorizeManagedDestination } from './managed-path.mjs';
 import { createFileExclusive, mutateFileSet, MutationConflictError } from './atomic-mutation.mjs';
+import { resolveDocArg } from './index.mjs';
+import { upsertFrontmatterField } from './parent-plan.mjs';
 import { assertPublishedPromptFolder, carriedOnto, carryLegacyPrompts, isHandoffsMode, planHandoffsConfig, planningRefusal, publishHandoffsConfig } from './handoffs-mode.mjs';
 import { PROMPT_DIR, rootIsWorkingFolder } from './naming.mjs';
 
@@ -526,9 +528,9 @@ ${bodyInput?.trim() ?? ''}
 
 ${steps}
 
-Pick up the next child with \`runlist runlist next ${hubSlug}\` — it targets the
+Pick up the next child with \`runlist children next ${hubSlug}\` — it targets the
 first startable child, skipping archived and parked plans.
-\`runlist runlist ${hubSlug}\` shows the sequence + status.
+\`runlist children ${hubSlug}\` shows the sequence + status.
 
 ## Version History
 
@@ -838,11 +840,13 @@ export async function runNew(argv, config, opts = {}) {
   let lite = false;          // --lite/--minimal → trimmed plan body
   let renderPreview = false;
   let audit = false;         // --audit/--findings → ranked-findings plan body
+  let parentArg = null;      // --parent <plan> → parent_plan on the new plan
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--render-preview') { renderPreview = true; continue; }
     if (argv[i] === '--status' && argv[i + 1]) { status = argv[++i]; continue; }
     if (argv[i] === '--title' && argv[i + 1]) { title = argv[++i]; continue; }
     if (argv[i] === '--runlist' && argv[i + 1]) { runlistArg = argv[++i]; continue; }
+    if (argv[i] === '--parent' && argv[i + 1]) { parentArg = argv[++i]; continue; }
     if (argv[i] === '--coordination') { coordination = true; continue; }
     if (argv[i] === '--roadmap') { roadmap = true; continue; }
     if (argv[i] === '--lite' || argv[i] === '--minimal') { lite = true; continue; }
@@ -955,6 +959,9 @@ export async function runNew(argv, config, opts = {}) {
     const usage = flag === '--runlist' ? '--runlist a,b,c' : flag;
     die(`${flag} only applies to plans. Use: runlist new plan <name> ${usage}`);
   }
+  if (parentArg !== null && typeName !== 'plan') die(`--parent only applies to plans. Use: runlist new plan <name> --parent <plan>`);
+  const parentAbs = parentArg !== null ? resolveDocArg(parentArg, config, { dieOnMiss: true }) : null;
+  const parentRepoPath = parentAbs ? toRepoPath(parentAbs, config.repoRoot) : null;
   if (planShapes.length > 1) {
     die(`${planShapes.map(([f]) => f).join(' and ')} are mutually exclusive — a plan has one body shape. Pick one.`);
   }
@@ -1167,6 +1174,7 @@ export async function runNew(argv, config, opts = {}) {
     if (isRunlistHub) fm = mergeBodyFrontmatter(fm, { runlist: runlistChildren.map(c => c.file) }, typeName);
     if (isCoordinationHub) fm = mergeBodyFrontmatter(fm, { execution_mode: 'coordination' }, typeName);
     if (isRoadmap) fm = mergeBodyFrontmatter(fm, { execution_mode: 'roadmap' }, typeName);
+    if (parentAbs) fm = upsertFrontmatterField(fm, 'parent_plan', `parent_plan: ${path.relative(path.dirname(filePath), parentAbs).split(path.sep).join('/')}`);
     let body;
     const variantBody = isRunlistHub || isCoordinationHub || isRoadmap || isLite || isAudit;
     // A repo that overrides the plan or doc template keeps the built-in promise
@@ -1217,6 +1225,10 @@ export async function runNew(argv, config, opts = {}) {
     throw err;
   }
   process.stdout.write(`${green('Created')}: ${repoPath} ${dim(`(${typeName}${hubKind})`)}\n`);
+  if (parentRepoPath) process.stdout.write(dim(`Under ${parentRepoPath}.\n`));
+  else if (typeName === 'plan' && !isRunlistHub && !isCoordinationHub && !isRoadmap) {
+    process.stdout.write(dim(`No parent. Put it under its lead plan with \`runlist parent ${repoPath} <plan>\`, or create with --parent.\n`));
+  }
   if (rootHint) process.stdout.write(dim(rootHint));
 
   // Existing children discovered before the transaction are consistently left

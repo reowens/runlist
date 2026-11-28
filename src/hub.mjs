@@ -229,7 +229,7 @@ export function applyStatusCase(sample, replacement) {
 // ish hubs use the link list. Deduped, first occurrence wins, order preserved.
 //
 // This is a hub's BODY MEMBERSHIP claim, not merely a set of links: it is the
-// order `runlist runlist <hub>` / `runlist next <hub>` walk, so a plan listed here
+// order `runlist children <hub>` / `runlist next <hub>` walk, so a plan listed here
 // is one this hub would hand a session. The membership guard leans on exactly
 // that — a plan in some other table is a pointer, a plan in this order is a claim.
 export function detectBodyRunlistRefs(body) {

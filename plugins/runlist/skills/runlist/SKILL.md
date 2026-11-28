@@ -112,23 +112,24 @@ Valid statuses are type-aware and project-specific: `runlist statuses list --typ
 - `runlist grep <term>` — "which doc discussed X?" Searches frontmatter + bodies, returns doc cards with line-numbered excerpts. Prefer it over raw grep across docs/.
 - `runlist actionable`, `runlist stale`, `runlist health`, `runlist unblocks <file>`
 - **Document model:** a hub organizes plans and supporting docs. Older docs and filenames call hubs *runlists*; this is the same document, not another level below a hub. Coordination, ordered and roadmap hubs are optional shapes. A stage describes when a plan should ship, while status describes progress; neither creates a document level. Existing `runlist` commands, fields and output labels remain unchanged.
-- `runlist runlist <hub>` / `runlist runlist next <hub>` for the plans ordered on a hub. Scaffold one with `runlist new hub <hub> --runlist a,b,c` (hub + child stubs); `runlist new hub <hub>` defaults to a prose-first coordination hub. The existing `new plan --runlist` / `--coordination` forms are equivalent. Worked example — scaffold an ordered hub, then walk it:
+- A plan's children are the live plans whose `parent_plan` names it. `runlist children <plan>` (aliases `child`, `runlist`) lists them by status then age, after any a hub ranks in `runlist:` or under `## Order of operations`; `runlist show <plan>` lists them on the card; `runlist plans --tree` shows every lead plan with its children and the plans with no parent last. File a plan with `runlist new plan <slug> --parent <plan>` or `runlist parent <plan> <parent>` (`--clear` takes it out); never hand-edit `parent_plan:`.
+- `runlist children <hub>` / `runlist children next <hub>` for the plans ordered on a hub. Scaffold one with `runlist new hub <hub> --runlist a,b,c` (hub + child stubs); `runlist new hub <hub>` defaults to a prose-first coordination hub. The existing `new plan --runlist` / `--coordination` forms are equivalent. Worked example — scaffold an ordered hub, then walk it:
   ```bash
   runlist new plan auth-revamp --runlist extract,rewrite,cleanup
   #   → hub auth-revamp.md (runlist: [...] + an ## Order of operations list)
   #   + auth-revamp-01-extract.md … -03-cleanup.md (status planned, parent_plan back-ref)
-  runlist runlist auth-revamp        # the sequence + statuses; → marks the next pickup
+  runlist children auth-revamp        # the sequence + statuses; → marks the next pickup
                                    #   (first pickup-able child; archived + parked children skipped)
-  runlist runlist next auth-revamp   # pick up the → child (planned → in-session) + print its card
+  runlist children next auth-revamp   # pick up the → child (planned → in-session) + print its card
   ```
   Mutate the runlist through the CLI — never hand-edit the `runlist:` YAML. These keep the array, each child's `parent_plan:` back-ref, and any body `## Order of operations` list in sync (all take `--dry-run`/`--json`):
   ```bash
-  runlist runlist add auth-revamp deploy          # append: bare slug → scaffolds a planned stub;
+  runlist children add auth-revamp deploy          # append: bare slug → scaffolds a planned stub;
                                                 #   an existing plan's path/slug → wires it in
-  runlist runlist remove auth-revamp cleanup      # drop a child (match by slug or path); --clear-parent
+  runlist children remove auth-revamp cleanup      # drop a child (match by slug or path); --clear-parent
                                                 #   also blanks the removed child's back-ref
-  runlist runlist reorder auth-revamp deploy --before rewrite   # move one child
-  runlist runlist reorder auth-revamp cleanup extract rewrite deploy   # or set a full new order
+  runlist children reorder auth-revamp deploy --before rewrite   # move one child
+  runlist children reorder auth-revamp cleanup extract rewrite deploy   # or set a full new order
   ```
 - `runlist sync-status` — a hub that rows its children in a table prints each child's status by hand, and `runlist check` now catches it when that word disagrees with the plan's real status (warning when runlist inferred the word from the cell, error when it sits in a `<!--s-->…<!--/s-->` marker). `runlist sync-status` rewrites the drifted rows (`[<hub>...]`, `--dry-run`, `--json`); `--adopt` also wraps managed words in markers. **Never hand-edit a status word in a hub table** — fix the row with this, or change the plan's status with `runlist set`.
 - `runlist check` also catches **membership drift** between a hub and its children: a plan claiming `parent_plan: <hub>` that the hub references nowhere warns on the hub, and a plan ranked in a hub's body order (`## Ranked queue` / `## Order of operations`) with no `parent_plan:` warns on the child. `runlist fix-membership [<hub>...] [--dry-run] [--json]` repairs only the mechanical child-side case when exactly one hub already states the relationship; it never writes hub prose, overwrites another parent, or guesses between hubs. `check --fix` and `doctor --apply` include it; bare `doctor` previews it. Orphan hub-side claims and wrong-parent conflicts remain manual.

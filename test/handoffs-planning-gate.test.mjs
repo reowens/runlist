@@ -107,7 +107,7 @@ describe('the planning gate walks the command registry', () => {
 
   it('covers the plan views and plan actions', () => {
     const names = new Set(cases.map(item => item.argv.join(' ')));
-    for (const name of ['plans', 'health', 'runlists', 'roadmap', 'roadmap next', 'runlist', 'runlist add', 'modules', 'stale', 'bulk-tag', 'sync-status']) {
+    for (const name of ['plans', 'health', 'runlists', 'roadmap', 'roadmap next', 'children', 'children add', 'parent', 'modules', 'stale', 'bulk-tag', 'sync-status']) {
       assert.ok(names.has(name), name);
     }
     assert.ok(cases.some(item => item.requirement === 'view') && cases.some(item => item.requirement === 'action'));

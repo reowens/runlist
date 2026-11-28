@@ -107,7 +107,7 @@ export function runRoadmap(index, argv, config) {
     const info = roadmaps.get(repoPath);
     if (!info) {
       die(`${repoPath} is not a roadmap hub (needs \`execution_mode: roadmap\`).\n` +
-        `See \`runlist roadmaps\` for roadmaps, or \`runlist runlist ${hubArg}\` if it's a runlist.`);
+        `See \`runlist roadmaps\` for roadmaps, or \`runlist children ${hubArg}\` if it's a runlist.`);
     }
     if (json) { process.stdout.write(JSON.stringify(roadmapJson(info), null, 2) + '\n'); return; }
     process.stdout.write('\n' + renderRoadmap(info, process.stdout.columns || 100) + '\n');
@@ -170,7 +170,7 @@ export async function runRoadmapNext(index, argv, config, opts = {}) {
       return `  ${hubLabel(c.doc)} (${c.doneCount}/${c.total} · ${state})`;
     }).join('\n');
     die(`No pickup-able plan across roadmap ${hubLabel(info.doc)} — every child runlist is done or parked:\n${lines}\n` +
-      `Unstick one (e.g. \`runlist set active <child>\`), or inspect a runlist: \`runlist runlist <hub>\`.`);
+      `Unstick one (e.g. \`runlist set active <child>\`), or inspect a runlist: \`runlist children <hub>\`.`);
   }
 
   if (!json) {
