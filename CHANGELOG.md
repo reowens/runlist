@@ -2,7 +2,7 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
-## Unreleased
+## 0.110.1 — 2026-11-28
 
 - A bare name resolves to its document when a folder of the same name sits in the repo root or a docs root: `runlist show gallery` reads `docs/plans/gallery.md` past `docs/modules/gallery/`, where it failed with `EISDIR`. Every verb that takes a document resolves this way, `set`, `archive`, `split`, `tick`, `history`, `diff`, `deps`, `summary`, `use` and `question` among them, and `export` now takes a bare name too. A name that still matches more than 1 document by basename is refused in 1 line naming each.
 
