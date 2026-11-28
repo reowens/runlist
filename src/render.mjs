@@ -333,7 +333,7 @@ export function renderBriefing(index, config) {
   // Coordination hubs (prose-first runlists) are navigation maps, not units of
   // work — so lift them out of the live-plan status breakdown into their own
   // `runlists` bucket and drop them from the actionable `>` list, mirroring
-  // `runlist plans` / `runlist runlists`. (Sprint `runlist:` hubs stay as ordinary
+  // `runlist plans` / `runlist lists`. (Sprint `runlist:` hubs stay as ordinary
   // plans here; their folding treatment is scoped to `runlist plans`.) On a repo
   // with no coordination hubs this is a no-op and the output is unchanged.
   const coordination = buildCoordinationIndex(index, config);
@@ -377,7 +377,7 @@ export function renderBriefing(index, config) {
       lines.push(`  ${liveRoadmaps.length} roadmap${liveRoadmaps.length === 1 ? '' : 's'} ${dim('· runlist roadmaps')}`);
     }
     if (liveRunlists) {
-      lines.push(`  ${liveRunlists} runlist${liveRunlists === 1 ? '' : 's'} ${dim('· runlist runlists')}`);
+      lines.push(`  ${liveRunlists} runlist${liveRunlists === 1 ? '' : 's'} ${dim('· runlist lists')}`);
     }
   }
 

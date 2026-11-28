@@ -313,7 +313,7 @@ describe('roadmap views + integration (CLI)', () => {
 
   it('runlist runlists excludes the roadmap and points at it', () => {
     setupRoadmap();
-    const r = runCmd(['runlists']);
+    const r = runCmd(['lists']);
     strictEqual(r.status, 0, r.stderr);
     match(r.stdout, /1 roadmap\s+·\s+runlist roadmaps/);
     ok(!/master-roadmap/.test(r.stdout), 'roadmap must not appear in the runlists list');

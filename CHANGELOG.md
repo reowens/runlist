@@ -4,13 +4,15 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 
 ## Unreleased
 
-- `runlist children <plan>` lists the live plans whose `parent_plan` names it, by status and then the most recently updated, each with its age and the start of its next step. A hub's `runlist:` array or body order list comes first, in its order, and the `parent_plan` children it does not rank follow. `runlist child` is an alias, `runlist runlist` no longer runs, and `runlist children next <plan>` picks up from the same list.
+- `runlist lists` (alias `runlist list`) shows the runlists, one row each: name, status, how many live plans it holds, age and the next plan a session can start. A runlist's plans are the ones it ranks (`runlist:` or `## Order of operations`), then the plans whose `parent_plan` names it, then the live plans in its `related_plans` that are not runlists themselves. `--json` gives `plans` and `nextPlan` per list.
+- `runlist lists show <list>` lists a runlist's plans, one line each with status, age and the start of its next step. `runlist lists next <list>` starts its next plan, and `add`, `remove` and `reorder` change what it holds, as `runlist runlist` did.
+- `runlist runlists` and `runlist runlist` are removed. Plain `runlist` still lists documents by status; that view no longer answers to `runlist list`.
+- `runlist children <plan>` (alias `runlist child`) lists the live plans whose `parent_plan` names the plan, by status and then the most recently updated.
 - `runlist show <plan>` lists the plan's children on its card.
 - `runlist plans --tree` prints every lead plan with its children under it, then the plans whose parent is not a live plan, then the plans with no parent.
 - `runlist parent <plan> <parent>` sets a plan's `parent_plan` with a path relative to the plan, and `--clear` empties it. It refuses a parent that is the plan itself, sits under the plan, or is not a plan.
 - `runlist new plan <slug> --parent <plan>` writes `parent_plan` on the new plan. A plan made without it prints a line saying it has no parent and how to give it one.
-- The full command list names `runlist children` and `runlist parent`; it no longer lists `runlist <hub>`, which never ran.
-- `runlist children` reads a hub's body link to a section of a plan (`plan.md#phase-2`) as that plan, and no longer calls a hub ready for archive while one of its children is missing.
+- A runlist's body link to a section of a plan (`plan.md#phase-2`) reads as that plan, and a runlist is no longer called ready for archive while one of its plans is missing.
 
 ## 0.110.1 — 2026-11-28
 

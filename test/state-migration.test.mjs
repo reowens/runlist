@@ -156,11 +156,11 @@ describe('state directory migration', () => {
     ok(existsSync(path.join(root, '.dotmd')));
     ok(!existsSync(path.join(root, '.runlist')));
 
-    const dry = spawnSync('node', [bin, '--dry-run', 'list'], { cwd: root, encoding: 'utf8' });
+    const dry = spawnSync('node', [bin, '--dry-run', 'overview'], { cwd: root, encoding: 'utf8' });
     strictEqual(dry.status, 0, dry.stderr);
     ok(existsSync(path.join(root, '.dotmd')));
 
-    const real = spawnSync('node', [bin, 'list'], { cwd: root, encoding: 'utf8' });
+    const real = spawnSync('node', [bin, 'overview'], { cwd: root, encoding: 'utf8' });
     strictEqual(real.status, 0, real.stderr);
     match(real.stderr, /migrated \.dotmd\/ → \.runlist\//);
     ok(!existsSync(path.join(root, '.dotmd')));

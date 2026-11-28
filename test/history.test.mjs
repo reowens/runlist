@@ -183,7 +183,7 @@ describe('runlist history --find', () => {
     write('docs/plans/assets/lamp/fittings.md', '---\ntype: plan\nstatus: active\n---\n# Fittings\n');
     commit('record');
     json(['history', '--find', 'Fittings']);
-    const listed = json(['list']);
+    const listed = json(['overview']);
     const paths = JSON.stringify(listed);
     ok(!paths.includes('assets/lamp/fittings.md'), 'list still skips the excluded records folder');
   });

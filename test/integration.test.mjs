@@ -171,7 +171,7 @@ export const templates = { plan: { body() { throw new Error('help must not rende
     writeDoc(docsDir, 'alpha.md', `status: active\nupdated: ${today}`, '# Alpha\n> Summary A\n');
     writeDoc(docsDir, 'beta.md', `status: planned\nupdated: ${today}`, '# Beta\n> Summary B\n');
 
-    const result = run(['list']);
+    const result = run(['overview']);
     ok(result.stdout.includes('Alpha'), 'shows Alpha');
     ok(result.stdout.includes('Beta'), 'shows Beta');
   });
@@ -350,7 +350,7 @@ export const templates = { plan: { body() { throw new Error('help must not rende
     const today = new Date().toISOString().slice(0, 10);
     writeDoc(docsDir, 'v.md', `status: active\nupdated: ${today}`, '# Verbose Doc\n');
 
-    const result = run(['list', '--verbose']);
+    const result = run(['overview', '--verbose']);
     // --verbose is also the list verbose flag; test the dedicated --verbose flag with json
     const result2 = run(['json', '--verbose']);
     ok(result2.stderr.includes('Config:'), 'shows config path');

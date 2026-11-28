@@ -193,15 +193,15 @@ runlist new plan platform --coordination   # coordination hub: execution_mode + 
 
 Then:
 
-- `runlist children <hub>` — show the children + their statuses in order. The first **pickup-able** child (`active` / `planned` / `in-session`) is marked `→` (the next pickup target). Archived children are done; **parked** children (`blocked` / `partial` / `paused` / `awaiting` / `queued-after`) are skipped — the `→` advances past them, since each needs its own unstuck action before work resumes. Skipping ≠ done: a parked child never counts toward the `done/total` progress (that tracks archived only).
-- `runlist children next <hub>` — pick up the first pickup-able child, advancing past archived and parked children alike. If *every* remaining child is parked, the command stops with a runlist-aware error that lists them with their statuses + the unstick verbs (`runlist set active <child>`), so you resolve a blocker before continuing.
+- `runlist lists show <hub>` — show the children + their statuses in order. The first **pickup-able** child (`active` / `planned` / `in-session`) is marked `→` (the next pickup target). Archived children are done; **parked** children (`blocked` / `partial` / `paused` / `awaiting` / `queued-after`) are skipped — the `→` advances past them, since each needs its own unstuck action before work resumes. Skipping ≠ done: a parked child never counts toward the `done/total` progress (that tracks archived only).
+- `runlist lists next <hub>` — pick up the first pickup-able child, advancing past archived and parked children alike. If *every* remaining child is parked, the command stops with a runlist-aware error that lists them with their statuses + the unstick verbs (`runlist set active <child>`), so you resolve a blocker before continuing.
 - In `runlist plans`, a hub is tagged `[RUNLIST]` rather than `[ACTIVE]` and its children fold underneath it (with `done/total` progress and the next-pickup `→` on the hub row), so a sprint reads as one runlist instead of N loose plans. A child whose hub is filtered out of the current view still renders standalone.
 
 **Mutate the runlist through the CLI — never hand-edit the `runlist:` YAML.** Three verbs keep the frontmatter array, each child's `parent_plan:` back-ref, and any body `## Order of operations` link list (incl. per-item ⬜/✅ markers) in sync:
 
-- `runlist children add <hub> <child...>` — append children. A bare slug (`cleanup`) scaffolds a `planned` stub `<hub>-NN-<slug>.md` next to the hub (mirrors `new plan --runlist`); a path/slug of an existing plan wires it in by a hub-relative ref and sets its `parent_plan:`. A plain plan with no `runlist:` becomes a hub. (Coordination/body-order hubs aren't handled by `add` — keep their `## Ranked queue` order by hand.)
-- `runlist children remove <hub> <child...>` — drop children (match by full path or short slug). `--clear-parent` also blanks each removed child's back-ref.
-- `runlist children reorder <hub> <child> --before|--after <other>` — move one child; or `runlist children reorder <hub> <c1> <c2> <c3...>` to set a full new order (a permutation of the children).
+- `runlist lists add <hub> <child...>` — append children. A bare slug (`cleanup`) scaffolds a `planned` stub `<hub>-NN-<slug>.md` next to the hub (mirrors `new plan --runlist`); a path/slug of an existing plan wires it in by a hub-relative ref and sets its `parent_plan:`. A plain plan with no `runlist:` becomes a hub. (Coordination/body-order hubs aren't handled by `add` — keep their `## Ranked queue` order by hand.)
+- `runlist lists remove <hub> <child...>` — drop children (match by full path or short slug). `--clear-parent` also blanks each removed child's back-ref.
+- `runlist lists reorder <hub> <child> --before|--after <other>` — move one child; or `runlist lists reorder <hub> <c1> <c2> <c3...>` to set a full new order (a permutation of the children).
 
 All three take `--dry-run` / `--json`.
 
@@ -211,11 +211,11 @@ Each child should set `parent_plan:` pointing back at the hub — `runlist docto
 
 Use `execution_mode: coordination` for a prose-first area hub that links plans and explains their scope, dependencies and priorities. Existing `*-runlist` filenames remain a fallback signal. A coordination hub can also order its plans through linked body rows; ordering is not exclusive to the `runlist:` array shape.
 
-Coordination hubs are held out of actionable-plan counts and aging statistics in `runlist plans`, `briefing` and `health`. Their existing `Runlists` section / `runlists` JSON bucket means hubs. `runlist runlists` shows that hub dashboard on its own (`--json`, `--limit N`, `--sort age|recent|related|title|status`; default `age` = most stale first).
+Coordination hubs are held out of actionable-plan counts and aging statistics in `runlist plans`, `briefing` and `health`. Their existing `Runlists` section / `runlists` JSON bucket means hubs. `runlist lists` shows that hub dashboard on its own (`--json`, `--limit N`, `--sort age|recent|related|title|status`; default `age` = most stale first).
 
 The per-hub **`done/total` rollup** counts archived vs. resolved `related_plans:` entries. This is a progress hint: a related cluster can include peer or parent hubs, so a related link alone is not proof of ownership. `--json` also carries `doneCount`/`total`/`parkedCount`.
 
-When a hub encodes its order as **Markdown links** in a `## Ranked queue` table or `## Order of operations` list, `runlist runlists` / `runlist health` show `next → <child>` for the first pickup-able ranked plan. Archived and parked plans are skipped according to their live status. `runlist children <hub>` / `runlist next <hub>` walk that same order. Order encoded only in prose (backtick slugs or narrative priorities) is not inferred. `runlist check` nudges a `*-runlist` hub missing explicit hub metadata to set `execution_mode: coordination`.
+When a hub encodes its order as **Markdown links** in a `## Ranked queue` table or `## Order of operations` list, `runlist lists` / `runlist health` show `next → <child>` for the first pickup-able ranked plan. Archived and parked plans are skipped according to their live status. `runlist lists show <hub>` / `runlist next <hub>` walk that same order. Order encoded only in prose (backtick slugs or narrative priorities) is not inferred. `runlist check` nudges a `*-runlist` hub missing explicit hub metadata to set `execution_mode: coordination`.
 
 #### Keeping a hub's printed statuses honest
 
@@ -233,7 +233,7 @@ runlist sync-status --adopt             # also wrap managed status words in <!--
 
 Case is preserved (`Active` stays capitalized) and nothing else in the cell is touched — the prose beside the status is why the row exists. `check --fix` and `doctor` rewrite status **tokens** too; only `--adopt` **adds** markers, since wrapping a word is a content edit to prose the user wrote. **Never hand-edit a status word in a hub table** — run `sync-status`, or change the child's status with `runlist set`.
 
-**Membership drift, both directions.** A hub's children and the plans that claim it via `parent_plan:` are two halves of one relationship, and either half can go stale alone. `runlist check` warns on the **hub** when a plan claims `parent_plan: <hub>` and the hub references it nowhere (a membership only one side records is invisible to every hub view — fold, rollup, next-pickup all read the hub's half), and on the **child** when a hub's body order (`## Ranked queue` / `## Order of operations`, the list `runlist children next` walks) ranks a plan carrying no `parent_plan:` at all. The membership row is never generated — same constraint as the status guard.
+**Membership drift, both directions.** A hub's children and the plans that claim it via `parent_plan:` are two halves of one relationship, and either half can go stale alone. `runlist check` warns on the **hub** when a plan claims `parent_plan: <hub>` and the hub references it nowhere (a membership only one side records is invisible to every hub view — fold, rollup, next-pickup all read the hub's half), and on the **child** when a hub's body order (`## Ranked queue` / `## Order of operations`, the list `runlist lists next` walks) ranks a plan carrying no `parent_plan:` at all. The membership row is never generated — same constraint as the status guard.
 
 Two silences are deliberate: an ordinary body table is not a membership claim (rowing a plan says "related", not "this hub owns you"), and a ranked plan whose `parent_plan:` names a *different* hub is fine — aggregator hubs legitimately rank plans owned by other programs.
 
@@ -256,7 +256,7 @@ Current source supports `export const filing = true` (or `{ categoryDepth: 3 }`)
 A roadmap is a hub with `execution_mode: roadmap` whose `related_plans:` collect other hubs, with direct plan children also supported. It rolls progress up across those children recursively: a child hub contributes its own rollup, while a direct plan child counts as one unit. Scaffold with `runlist new hub <hub> --roadmap`; the existing `runlist new plan <hub> --roadmap` form is equivalent. An ordinary area hub does not need a roadmap parent.
 
 - `runlist roadmap [<hub>]` — one roadmap: each child hub's `done/total` + that hub's next-pickup `→`, with the recursive grand total in the header. No arg shows the sole roadmap (or the dashboard when there are several).
-- `runlist roadmaps` — the dashboard over all roadmap hubs (mirrors `runlist runlists`).
+- `runlist roadmaps` — the dashboard over all roadmap hubs (mirrors `runlist lists`).
 - `runlist roadmap [<hub>] next` — walks the child hubs and direct plans in `related_plans` (priority) order and opens the FIRST startable plan found — "what do I do next across the whole roadmap?". Skips a child hub whose only candidates are parked/done, using the same pickup gate as `runlist next`.
 
 Roadmaps are held out of the active-plan count like other hubs, and displayed ahead of the CLI's existing `Runlists` section in `runlist plans` / `briefing` / `health`. That output label means hubs; it does not introduce another document level. `runlist check` nudges a coordination hub whose `related_plans:` children are themselves hubs to set `execution_mode: roadmap`. One possible arrangement:

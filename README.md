@@ -92,7 +92,7 @@ turns it on`):
 - Plan views such as `runlist plans`, `health`, `runlists`, `roadmap`,
   `modules` and `stale` print that line and exit successfully, as an empty
   dashboard would. With `--json` they print `{ "planning": false, … }`.
-- Plan actions such as `runlist new plan`, `new doc`, `runlist children next`,
+- Plan actions such as `runlist new plan`, `new doc`, `runlist lists next`,
   `roadmap next`, `sync-status` and `bulk-tag` refuse with it.
 - So does a command filtered to a type other than prompts (`--type plan`), and
   a file argument outside the prompt folder (`runlist show docs/plans/x.md`).
@@ -1306,18 +1306,18 @@ and its child plans together:
 
 ```bash
 runlist new hub auth-revamp --runlist extract,rewrite,cleanup
-runlist children auth-revamp
-runlist children next auth-revamp
+runlist lists show auth-revamp
+runlist lists next auth-revamp
 ```
 
 Mutate the structure through the CLI so the array, child `parent_plan` refs, and
 body order list remain synchronized:
 
 ```bash
-runlist children add auth-revamp docs/plans/existing-plan.md
-runlist children add auth-revamp follow-up
-runlist children reorder auth-revamp follow-up --before cleanup
-runlist children remove auth-revamp extract --clear-parent
+runlist lists add auth-revamp docs/plans/existing-plan.md
+runlist lists add auth-revamp follow-up
+runlist lists reorder auth-revamp follow-up --before cleanup
+runlist lists remove auth-revamp extract --clear-parent
 ```
 
 Archived children count as complete. Parked children (`blocked`, `partial`,
@@ -1328,7 +1328,7 @@ For a prose-first area map, create a coordination hub:
 
 ```bash
 runlist new hub platform-work
-runlist runlists
+runlist lists
 ```
 
 `runlist new hub` defaults to a coordination hub; add `--runlist a,b,c` for an

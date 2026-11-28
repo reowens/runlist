@@ -37,7 +37,7 @@ describe('watch command', () => {
       import { readFileSync, writeFileSync } from 'node:fs';
       export const root = 'docs';
 
-      if (process.argv[2] === 'list') {
+      if (process.argv[2] === 'overview') {
         const doc = new URL('./docs/test.md', import.meta.url);
         const initial = readFileSync(doc, 'utf8');
         if (initial.includes('Initial Watch State')) {
@@ -60,7 +60,7 @@ describe('watch command', () => {
     const output = await new Promise((resolve, reject) => {
       let stdout = '';
       let stderr = '';
-      const child = spawn(process.execPath, [BIN, 'watch', 'list'], {
+      const child = spawn(process.execPath, [BIN, 'watch', 'overview'], {
         cwd: tmpDir,
         env: { ...process.env, NO_COLOR: '1' },
       });
@@ -80,7 +80,7 @@ describe('watch command', () => {
     });
 
     ok(output.stderr.includes('Watching'), `stderr should mention Watching, got: ${output.stderr}`);
-    ok(output.stderr.includes('runlist list'), `stderr should show command, got: ${output.stderr}`);
+    ok(output.stderr.includes('runlist overview'), `stderr should show command, got: ${output.stderr}`);
     ok(output.stdout.includes('Initial Watch State'), `missing initial state: ${output.stdout}`);
     ok(output.stdout.includes('Final Watch State'), `missing final state after two edits: ${output.stdout}`);
   });

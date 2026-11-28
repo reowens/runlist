@@ -13,7 +13,9 @@ const BIN = path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs');
 let tmpDir;
 
 function run(args, opts = {}) {
-  return spawnSync('node', [BIN, 'children', ...args], {
+  const ops = ['next', 'add', 'remove', 'reorder'];
+  const routed = ops.includes(args[0]) ? ['lists', ...args] : ['lists', 'show', ...args];
+  return spawnSync('node', [BIN, ...routed], {
     cwd: tmpDir,
     encoding: 'utf8',
     env: { ...process.env, DOTMD_SESSION_ID: 'runlist-test-session', NO_COLOR: '1' },
@@ -891,7 +893,7 @@ next_step: pos coordination`);
 });
 
 function runRunlistsCmd(args, opts = {}) {
-  return spawnSync('node', [BIN, 'runlists', ...args], {
+  return spawnSync('node', [BIN, 'lists', ...args], {
     cwd: tmpDir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', COLUMNS: '120' }, ...opts,
   });
 }
@@ -1002,16 +1004,15 @@ updated: 2026-06-23`);
     strictEqual(hubs.get('docs/plans/billing-runlist.md').nextPickup, null);
   });
 
-  it('runlist runlists renders → <label> for a hub with a ranked queue', () => {
+  it('runlist lists renders → <plan> for a hub with a ranked queue', () => {
     setupRankedQueue();
     const r = runRunlistsCmd([]);
     strictEqual(r.status, 0, `stderr: ${r.stderr}`);
-    match(r.stdout, /founder-runlist\s+\d+d.*→ brand-conflicts/);
+    match(r.stdout, /founder-runlist .*\d+d +→ founder-brand-conflicts/);
 
     const j = runRunlistsCmd(['--json']);
-    const hub = JSON.parse(j.stdout).runlists.find(x => /founder-runlist/.test(x.path));
-    strictEqual(hub.nextPickup.path, 'docs/plans/founder-brand-conflicts.md');
-    strictEqual(hub.nextPickup.label, 'brand-conflicts');
+    const hub = JSON.parse(j.stdout).lists.find(x => /founder-runlist/.test(x.path));
+    strictEqual(hub.nextPlan, 'docs/plans/founder-brand-conflicts.md');
   });
 
   it('runlist health Runlists section shows the next pickup', () => {
@@ -1024,7 +1025,7 @@ updated: 2026-06-23`);
     strictEqual(hub.nextPickup.label, 'brand-conflicts');
   });
 
-  it('runlist runlist <hub> (singular) reads the ranked-queue table, marking the first non-archived', () => {
+  it('runlist lists show <hub> reads the ranked-queue table, marking the first non-archived', () => {
     setupRankedQueue();
     const r = run(['docs/plans/founder-runlist.md']);
     strictEqual(r.status, 0, `stderr: ${r.stderr}`);
@@ -1033,7 +1034,7 @@ updated: 2026-06-23`);
   });
 });
 
-describe('runlist runlists (dashboard)', () => {
+describe('runlist lists (dashboard)', () => {
   it('lists every coordination hub, most stale first, with --json support', () => {
     setupCoordination();
     const r = runRunlistsCmd([]);
@@ -1051,8 +1052,8 @@ describe('runlist runlists (dashboard)', () => {
     const j = runRunlistsCmd(['--json']);
     const parsed = JSON.parse(j.stdout);
     strictEqual(parsed.count, 2);
-    const master = parsed.runlists.find(x => /master-runlist/.test(x.path));
-    strictEqual(master.childCount, 2);
+    const master = parsed.lists.find(x => /master-runlist/.test(x.path));
+    strictEqual(master.plans, 1, "stripe-testing; billing-runlist is a runlist, not a plan in it");
   });
 
   it('--sort recent reverses to newest-first; --sort related ranks by cluster size', () => {
@@ -1151,7 +1152,7 @@ describe('runlist briefing (coordination-hub awareness)', () => {
     ok(!/> master-runlist /.test(r.stdout), 'coordination hub must not appear as a work item');
     ok(!/> billing-runlist /.test(r.stdout), 'slug-convention hub must not appear as a work item');
     // discoverability pointer.
-    match(r.stdout, /2 runlists · runlist runlists/);
+    match(r.stdout, /2 runlists · runlist lists/);
   });
 
   it('emits a runlists array in --json, split out of active/inSession', () => {
@@ -1188,7 +1189,7 @@ describe('runlist health (coordination-hub awareness)', () => {
     // Pipeline active counts the 2 leaves, not the 2 hubs.
     match(r.stdout, /active\s+2\s/);
     // Dedicated runlists tally with the done/total rollup over related_plans.
-    match(r.stdout, /Runlists: 2\s+· runlist runlists/);
+    match(r.stdout, /Runlists: 2\s+· runlist lists/);
     match(r.stdout, /master-runlist\s+.*0\/2/);
     // Active aging lists leaves; hubs are absent from it.
     match(r.stdout, /Active plans:[\s\S]*stripe-testing/);
@@ -1597,7 +1598,7 @@ updated: ${daysAgoDate(2)}`);
 
     const r = runCmd('plans', ['--status', 'blocked']);
     strictEqual(r.status, 0, `stderr: ${r.stderr}`);
-    match(r.stdout, /1 runlist hidden by filter\s+·\s+runlist runlists/);
+    match(r.stdout, /1 runlist hidden by filter\s+·\s+runlist lists/);
   });
 
   it('does not show the pointer when the filter matches the hub (no filter case)', () => {

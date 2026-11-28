@@ -347,7 +347,7 @@ describe('init scanning', () => {
     ok(!config.includes('ready') && !config.includes('scoping'),
       `generated staleDays must not carry default-only keys; got:\n${config}`);
 
-    const after = run(['list']);
+    const after = run(['overview']);
     ok(!/staleDays contains unknown status/.test(after.stdout + after.stderr),
       `next command must be warning-free; got:\n${after.stdout}\n${after.stderr}`);
   });

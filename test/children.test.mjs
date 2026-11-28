@@ -100,7 +100,7 @@ describe('runlist children <plan>', () => {
     plan(dir, 'lead', { status: 'active' });
     plan(dir, 'stuck', { status: 'blocked', parent: 'lead.md' });
     plan(dir, 'ready', { parent: 'lead.md' });
-    const r = run(['children', 'next', 'lead']);
+    const r = run(['lists', 'next', 'lead']);
     strictEqual(r.status, 0, r.stderr);
     match(r.stdout, /ready/);
     doesNotMatch(read(dir, 'stuck'), /status: in-session/);
@@ -113,7 +113,7 @@ describe('runlist children <plan>', () => {
     plan(dir, 'free', { parent: 'lead.md' });
     const other = spawnSync('node', [BIN, 'use', 'held'], { cwd: tmpDir, encoding: 'utf8', env: { ...process.env, DOTMD_SESSION_ID: 'another-session', NO_COLOR: '1' } });
     strictEqual(other.status, 0, other.stderr);
-    const r = run(['children', 'next', 'lead']);
+    const r = run(['lists', 'next', 'lead']);
     strictEqual(r.status, 0, r.stderr);
     match(r.stdout, /in-session: docs\/plans\/free\.md/);
     match(read(dir, 'free'), /^status: in-session$/m);
@@ -123,7 +123,7 @@ describe('runlist children <plan>', () => {
     const dir = setup();
     plan(dir, 'lead', { status: 'active' });
     plan(dir, 'kid');
-    const r = run(['children', 'remove', 'lead', 'kid']);
+    const r = run(['lists', 'remove', 'lead', 'kid']);
     strictEqual(r.status, 1);
     match(r.stderr, /use `runlist parent <plan> docs\/plans\/lead\.md`/);
   });

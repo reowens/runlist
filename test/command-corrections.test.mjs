@@ -85,7 +85,7 @@ describe('corrective command guidance', () => {
     }
     for (const [command, args] of [
       ['set', ['active', 'docs/plans/example.md']],
-      ['children', ['add', 'hub', 'example']],
+      ['lists', ['add', 'hub', 'example']],
     ]) deepStrictEqual(validateCommandArgs(command, args), args);
   });
 

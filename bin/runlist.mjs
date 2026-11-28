@@ -313,7 +313,7 @@ Populated by the \`runlist guard\` PreToolUse hook — see \`runlist help guard\
 
 View & Query:
   hud [--json]                      Session-start handoff orientation + pending-prompt triage
-  list [--verbose] [--json]         List docs grouped by status (default command)
+  (no command) [--verbose] [--json] List docs grouped by status
   briefing [--json]                 Full briefing with plan status counts + next steps
   context [--summarize] [--json]    Full briefing (LLM-oriented; use --json --compact for bounded JSON)
   agent-context [--json]            Compact bounded JSON context for agents
@@ -367,9 +367,9 @@ Lifecycle:
   use <file>                        Open a plan (mark in-session + print it) or consume a prompt
   set <status> <file>               Change a document's status (frontmatter write; archive also moves the file)
   tick <file> <line|text>           Close a checklist box (--undo reopens it; --note appends evidence); writes the working tree only
-  children <plan> [next|add|remove|reorder]  A plan's children: its parent_plan children and any hub list (alias: child; see \`runlist help children\`)
+  children <plan>                  A plan's children, by parent_plan (alias: child)
   parent <plan> <parent> | --clear  Put a plan under a parent plan, or take it out
-  runlists                          List coordination-hub runlists (the Runlists dashboard)
+  lists [show|next|add|remove|reorder] <list>  The runlists, one row each; one list's plans (alias: list; see \`runlist help lists\`)
   roadmap [<hub>] [next]            Tier-3: show a roadmap (runlists + rolled-up progress), or pick up its next action
   roadmaps                          List roadmap hubs (the Roadmaps dashboard)
   status <file> <status>            Transition document status (deprecated; prefer \`set\`)
@@ -414,7 +414,7 @@ Global Options:
   --help, -h             Show help (per-command: runlist <cmd> --help)
   --version, -v          Show version`,
 
-  list: `runlist list — list docs grouped by status
+  overview: `runlist — list docs grouped by status (run with no command)
 
 Options:
   --verbose              Show full details per doc
@@ -1258,7 +1258,7 @@ Scaffolding runlists (plans only):
                        are named by the documented \`<hub>-NN-<slug>\` convention.
   --coordination       Create a prose-first coordination hub: \`execution_mode:
                        coordination\` + a \`## Ranked queue\` skeleton (no children).
-                       Surfaces in \`runlist runlists\`, held out of the active count.
+                       Surfaces in \`runlist lists\`, held out of the active count.
   --roadmap            Create a tier-3 roadmap hub: \`execution_mode: roadmap\` + a
                        \`## Runlists\` skeleton. A roadmap composes *runlists* (not
                        leaf plans) and rolls their done/total up — see
@@ -1303,10 +1303,10 @@ Use --dry-run (-n) to preview without creating the file.`,
   watch: `runlist watch [command] — re-run a command on file changes
 
 Watches the docs root for .md file changes and re-runs the specified
-command. Defaults to 'list' if no command given.
+command. Defaults to the docs-by-status view (plain \`runlist\`) if no command given.
 
 Examples:
-  runlist watch              # re-run list on changes
+  runlist watch              # re-run the docs-by-status view on changes
   runlist watch check        # re-run check on changes
   runlist watch context      # live briefing`,
 
@@ -2026,21 +2026,42 @@ regenerated once after all item attempts.
 
 Use --dry-run (-n) to preview changes without writing anything.`,
 
-  children: `runlist children <plan> [next|add|remove|reorder] — a plan's children
+  children: `runlist children <plan> — a plan's children
 
 Alias: \`runlist child\`.
 
-A plan's children are the live plans whose \`parent_plan\` names it, listed by
-status and then the most recently updated. A hub may also rank children in a
-\`runlist:\` array or under a body heading such as \`## Order of operations\`;
-those come first, in that order, and the parent_plan children follow.
+Lists the live plans whose \`parent_plan\` names the plan, by status and then
+the most recently updated, each with its age and the start of its next step.
+A plan that ranks plans in a \`runlist:\` array or under \`## Order of
+operations\` shows those first, in that order. To start, add, remove or reorder
+a list's plans, use \`runlist lists\`; to move a plan under a parent,
+\`runlist parent <plan> <parent>\`.
+
+  runlist children <plan>          The plan's children, one line each.
+  runlist children <plan> --json   The same rows as JSON.`,
+
+  lists: `runlist lists [show|next|add|remove|reorder] — the runlists
+
+Alias: \`runlist list\`.
+
+Lists every runlist, one row each: its name, status, how many live plans it
+holds, its age and the next plan a session can start. A runlist is a plan with
+\`execution_mode: coordination\`, a \`*-runlist\` slug, or a \`runlist:\` array.
+Its plans are the ones it ranks (\`runlist:\` or \`## Order of operations\`),
+then the plans whose \`parent_plan\` names it, then the live plans in its
+\`related_plans\` that are not runlists themselves.
+
+  runlist lists                  Every runlist, most stale first.
+  runlist lists --sort recent    Order by recency instead (age|recent|related|title|status).
+  runlist lists --limit N        Cap the list at N.
+  runlist lists --json           Structured rows (path, status, plans, nextPlan, …).
 
 A "runlist" is just a plan with a \`runlist:\` array of child plan paths in its
 frontmatter — there is no separate doc type. The hub plan can have any status;
 the order of the children comes from the array.
 
 Usage:
-  runlist children <hub>          Show children + their statuses, in order. The
+  runlist lists show <list>       Show its plans + their statuses, in order. The
                                first pickup-able child (active / planned /
                                in-session) is marked \`→\`. Archived (done) and
                                parked children (blocked / partial / paused /
@@ -2048,12 +2069,12 @@ Usage:
                                advances to the first child you can actually
                                start. Parked ≠ done: they don't count toward
                                done/total.
-  runlist children next <hub>     Open the first pickup-able child (marks it
+  runlist lists next <list>       Open the first pickup-able child (marks it
                                in-session + prints it), advancing past archived
                                and parked children. If every remaining child is
                                parked, stops and lists them + the unstick verbs
                                so you resolve a blocker first.
-  runlist children add <hub> <child...>
+  runlist lists add <list> <plan...>
                                Append children to the hub's \`runlist:\` array
                                (no more hand-editing the YAML). Each child can be:
                                  • a bare slug (\`cleanup\`) → scaffolds a
@@ -2064,13 +2085,13 @@ Usage:
                                    back at the hub.
                                A plain plan gains a \`runlist:\` (becomes a hub).
                                Coordination hubs (body-order) aren't handled here.
-  runlist children remove <hub> <child...>
+  runlist lists remove <list> <plan...>
                                Drop children from the \`runlist:\` array. Children
                                match by full path or short slug (\`cleanup\` finds
                                \`<hub>-03-cleanup.md\`). \`--clear-parent\` also blanks
                                each removed child's \`parent_plan:\` back-ref.
-  runlist children reorder <hub> <child> --before|--after <other>
-  runlist children reorder <hub> <c1> <c2> <c3...>
+  runlist lists reorder <list> <plan> --before|--after <other>
+  runlist lists reorder <list> <p1> <p2> <p3...>
                                Move one child relative to another, or pass every
                                child to set a full new order.
                                All three mutators take \`--dry-run\` / \`--json\` and
@@ -2105,27 +2126,10 @@ when the hub is \`planned\`) still render on their own.
 Larger, prose-first "coordination" runlists (a domain map pointing at many
 plans, marked \`execution_mode: coordination\` or named \`*-runlist\`) aren't
 folded — they're lifted into a separate \`Runlists\` section in \`runlist plans\`
-and out of the active count. \`runlist runlists\` shows that dashboard on its own.
-For these, \`runlist\`/\`runlist next\` also read order from the body when there's
+and out of the active count. \`runlist lists\` shows them on their own.
+For these, \`runlist lists show\`/\`runlist lists next\` also read order from the body when there's
 no \`runlist:\` array — a \`## Ranked queue\` table or \`## Order of operations\`
 list of markdown links (the first \`.md\` link per row/item, in order).`,
-
-  runlists: `runlist runlists — the coordination-hub dashboard
-
-Lists every *coordination runlist*: a prose-first plan that sits above a
-cluster of others (a domain map), detected by \`execution_mode: coordination\`
-or a \`*-runlist\` / \`runlist\` slug. Each row shows the hub, its age, the rough
-size of its \`related_plans:\` cluster, a \`next → <child>\` when the hub's body
-encodes order as markdown links (\`## Ranked queue\` table / \`## Order of
-operations\` list), and a one-line descriptor.
-
-This is the standalone form of the \`Runlists\` section that \`runlist plans\`
-pins beneath the leaf-plan triage list.
-
-  runlist runlists               All runlists (a small bounded set), most stale first.
-  runlist runlists --sort recent Order by recency instead (age|recent|related|title|status).
-  runlist runlists --limit N     Cap the list at N.
-  runlist runlists --json        Structured rows (path, status, childCount, nextPickup, …).`,
 
   'bulk-tag': `runlist bulk-tag [files...] — fill in type/status frontmatter on pre-existing markdown
 
@@ -2168,7 +2172,7 @@ function splitGlobalArgs(args) {
     break;
   }
 
-  const command = canonicalCommand(commandIndex === -1 ? 'list' : args[commandIndex]);
+  const command = canonicalCommand(commandIndex === -1 ? 'overview' : args[commandIndex]);
   const rest = [];
   let explicitConfig = null;
   let rootArg = null;
@@ -2237,7 +2241,7 @@ const DOCUMENT_CHANGES = new Set(['parent', 'use', 'next', 'archive', 'set', 'ti
 function changesDocuments(command, args) {
   if (DOCUMENT_CHANGES.has(command)) return true;
   if (command === 'prompts') return ['use', 'resume', 'next', 'archive', 'link', 'hold', 'shelve', 'unhold', 'unshelve'].includes(args[0]);
-  if (command === 'children' || command === 'roadmap') return args.some(arg => ['next', 'add', 'remove', 'reorder'].includes(arg));
+  if (command === 'lists' || command === 'roadmap') return args.some(arg => ['next', 'add', 'remove', 'reorder'].includes(arg));
   if (command === 'yardstick') return ['mark', 'close', 'fold', 'clear'].includes(args[0]);
   if (command === 'split') return args.includes('--apply');
   if (command === 'lint' || command === 'check') return args.includes('--fix') || (command === 'check' && args.includes('--fix-citations'));
@@ -2682,10 +2686,16 @@ async function main() {
     runQuery(index, [...defaults, ...extras], config, { preset: 'plans', type: typeArg, root: rootArg });
     return;
   }
-  // `runlist runlists` (plural) — the coordination-hub dashboard (the `Runlists`
-  // section of `runlist plans`, standalone). Distinct from `runlist children <hub>`
-  // (singular), which walks one hub's children.
-  if (command === 'runlists') {
+  // `runlist lists` (alias `list`) — every runlist, one row each; `show`,
+  // `next`, `add`, `remove` and `reorder` act on one list's plans.
+  if (command === 'lists') {
+    const sub = restArgs.find(a => !a.startsWith('-'));
+    if (['show', 'next', 'add', 'remove', 'reorder'].includes(sub)) {
+      const { runRunlist } = await import('../src/runlist.mjs');
+      const rest = sub === 'show' ? restArgs.filter(a => a !== 'show') : restArgs;
+      await runRunlist(rest, config, { dryRun, related: true });
+      return;
+    }
     const { buildIndex } = await import('../src/index.mjs');
     const { runRunlists } = await import('../src/query.mjs');
     const index = buildIndex(config, listIndexOptions(restArgs));
@@ -2805,7 +2815,13 @@ async function main() {
     if (config.mode === 'handoffs') die(`\`runlist ${command}\` was removed. Handoffs: \`runlist baton <slug> @<file>\` saves one, \`runlist use <name>\` resumes one, \`runlist prompts\` lists them.`);
     die(`\`runlist ${command}\` was removed — use the ownership-aware lifecycle verbs:\n  runlist use <file>          # atomically claim + mark in-session + print the plan\n  runlist set <status> <file> # transition and release ownership when leaving in-session\n  runlist archive <file>      # close out atomically`);
   }
-  if (command === 'children') { const { runRunlist } = await import('../src/runlist.mjs'); await runRunlist(restArgs, config, { dryRun }); return; }
+  if (command === 'children') {
+    const sub = restArgs.find(a => !a.startsWith('-'));
+    if (['next', 'add', 'remove', 'reorder'].includes(sub)) die(`\`runlist children\` only lists a plan's children. To ${sub} a list's plans: runlist lists ${sub} <list> ...`);
+    const { runRunlist } = await import('../src/runlist.mjs');
+    await runRunlist(restArgs, config, { dryRun });
+    return;
+  }
   if (command === 'parent') { const { runParent } = await import('../src/children.mjs'); await runParent(restArgs, config, { dryRun }); return; }
   if (command === 'handoff' && config.mode === 'handoffs') die('`runlist handoff` was removed. Handoffs: `runlist baton <slug> @<file>` saves one, `runlist use <name>` resumes one, `runlist prompts` lists them.');
   if (command === 'handoff') { die('`runlist handoff` was removed in 0.31.0. Use `runlist prompts new <name>` to create a saved prompt instead. The .dotmd/handoffs/ sidecar mechanism no longer exists; see CHANGELOG.'); }
@@ -2885,7 +2901,7 @@ async function main() {
     return;
   }
 
-  if (command === 'list') {
+  if (command === 'overview') {
     if (args.includes('--json')) {
       process.stdout.write(`${JSON.stringify(index, null, 2)}\n`);
     } else if (args.includes('--verbose')) {

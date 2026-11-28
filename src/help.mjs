@@ -5,7 +5,7 @@ export function unsupportedCommandHelp(command) {
     case 'edit':
       return 'Edit document text and ordinary frontmatter with your file editor.\n'
         + 'Change lifecycle status with `runlist set <status> <file>`.\n'
-        + 'For ordered membership commands, read `runlist children --help`.';
+        + 'For ordered membership commands, read `runlist lists --help`.';
     case 'claims':
       return 'Inspect ownership with `runlist doctor --claims` (read-only).\n'
         + 'Do not add --apply or --force merely to inspect another session\'s claim.';
@@ -15,7 +15,7 @@ export function unsupportedCommandHelp(command) {
         + 'A briefing across every document type: `runlist context`.';
     case 'link':
       return 'Inspect references with `runlist xref <file>`. Edit ordinary reference fields with your file editor.\n'
-        + 'For ordered plan membership, use `runlist children add <hub> <child>`.\n'
+        + 'For ordered plan membership, use `runlist lists add <hub> <child>`.\n'
         + 'Inspect saved prompts with `runlist prompts show <name>`; `runlist use` consumes them.';
     default:
       return null;

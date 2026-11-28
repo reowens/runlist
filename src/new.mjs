@@ -528,9 +528,9 @@ ${bodyInput?.trim() ?? ''}
 
 ${steps}
 
-Pick up the next child with \`runlist children next ${hubSlug}\` — it targets the
+Pick up the next child with \`runlist lists next ${hubSlug}\` — it targets the
 first startable child, skipping archived and parked plans.
-\`runlist children ${hubSlug}\` shows the sequence + status.
+\`runlist lists show ${hubSlug}\` shows the sequence + status.
 
 ## Version History
 
@@ -539,7 +539,7 @@ first startable child, skipping archived and parked plans.
 }
 
 // Body for a coordination hub: prose-first domain map with a ranked-queue table.
-// Mirrors the `execution_mode: coordination` shape `runlist runlists` reads.
+// Mirrors the `execution_mode: coordination` shape `runlist lists` reads.
 function coordinationHubBody(title, bodyInput, today) {
   return `
 # ${title}

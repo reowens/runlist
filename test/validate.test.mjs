@@ -535,7 +535,7 @@ describe('reference path resolution', () => {
       strictEqual(e._suggested, undefined);
     }
 
-    for (const args of [['json'], ['agent-context'], ['list', '--json'], ['check']]) {
+    for (const args of [['json'], ['agent-context'], ['overview', '--json'], ['check']]) {
       ok(run(args).stdout.includes('Did you mean'), `${args.join(' ')} should print the suggestion`);
     }
   });

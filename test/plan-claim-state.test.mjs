@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { deepStrictEqual, ok, strictEqual } from 'node:assert';
+import { deepStrictEqual, match, ok, strictEqual } from 'node:assert';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import os from 'node:os';
@@ -245,7 +245,7 @@ describe('runlist plans', () => {
     ok(out.split('\n').find(line => /→ one\s+\d+d/.test(line)).endsWith(LABELS.none), out);
     ok(rowFor(out, 'sprint').endsWith('[RUNLIST]'), out);
     ok(rowFor(out, 'area').endsWith(LABELS.none), out);
-    ok(rowFor(ok0(run(['runlists'])), 'area').endsWith('[IN-SESSION]'), 'the runlists dashboard is unchanged');
+    match(rowFor(ok0(run(['lists'])), 'area'), /\[in-session\]/, 'the lists dashboard shows the hub\'s status');
   });
 
   it('keeps long rows inside the width', async () => {

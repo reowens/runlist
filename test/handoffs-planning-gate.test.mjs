@@ -75,7 +75,7 @@ const WORKS_WITHOUT_PLANNING = new Map(Object.entries({
   'prompts new': 'saves a prompt', 'prompts hold': 'removed, worded for handoffs', 'prompts unhold': 'removed, worded for handoffs',
   // Reads and changes over the documents the scan finds, which here are the
   // prompts alone; a --type other than prompt meets the gate in the dispatcher.
-  list: 'prompts only', json: 'prompts only', briefing: 'ends with the planning-off line', context: 'ends with the planning-off line',
+  overview: 'prompts only', json: 'prompts only', briefing: 'ends with the planning-off line', context: 'ends with the planning-off line',
   'agent-context': 'worded for handoffs', query: 'prompts only', grep: 'prompts only', show: 'prompts only',
   diff: 'prompts only', summary: 'prompts only', flags: 'flags log', flag: 'flags log', 'flag add': 'flags log',
   'flag accept': 'flags log', 'flag reject': 'flags log', 'flag resolve': 'flags log', 'flag show': 'flags log', 'flag sync': 'flags log',
@@ -107,7 +107,7 @@ describe('the planning gate walks the command registry', () => {
 
   it('covers the plan views and plan actions', () => {
     const names = new Set(cases.map(item => item.argv.join(' ')));
-    for (const name of ['plans', 'health', 'runlists', 'roadmap', 'roadmap next', 'children', 'children add', 'parent', 'modules', 'stale', 'bulk-tag', 'sync-status']) {
+    for (const name of ['plans', 'health', 'lists', 'roadmap', 'roadmap next', 'children', 'lists add', 'lists next', 'parent', 'modules', 'stale', 'bulk-tag', 'sync-status']) {
       assert.ok(names.has(name), name);
     }
     assert.ok(cases.some(item => item.requirement === 'view') && cases.some(item => item.requirement === 'action'));
@@ -140,7 +140,7 @@ describe('the planning gate walks the command registry', () => {
 
 describe('reads filtered to a type other than prompts, and files outside the prompt folder', () => {
   it('a --type other than prompt says planning is off for a read and refuses an action', () => {
-    for (const args of [['query', '--type', 'plan'], ['list', '--type', 'doc'], ['stats', '--type', 'plan']]) {
+    for (const args of [['query', '--type', 'plan'], ['overview', '--type', 'doc'], ['stats', '--type', 'plan']]) {
       const result = cli(handoffs, args);
       assert.equal(result.status, 0, args.join(' '));
       assert.equal(result.stdout, `${PLANNING_OFF}\n`, args.join(' '));
@@ -180,7 +180,7 @@ describe('reads filtered to a type other than prompts, and files outside the pro
 
   it('both help spellings print the same text, the planning-off line for a planning command', () => {
     // `help statuses` is its own topic (the status vocabulary), as in every mode.
-    for (const name of ['plans', 'init', 'children', 'health', 'new', 'baton', 'set', 'status', 'prompts', 'archive', 'briefing', 'hud', 'use', 'check']) {
+    for (const name of ['plans', 'init', 'lists', 'health', 'new', 'baton', 'set', 'status', 'prompts', 'archive', 'briefing', 'hud', 'use', 'check']) {
       const spelled = cli(handoffs, ['help', name]);
       const flagged = cli(handoffs, [name, '--help']);
       assert.equal(spelled.status, 0, name);

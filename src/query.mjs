@@ -8,7 +8,8 @@ import { getGitLastModifiedBatch } from './git.mjs';
 import { extractFrontmatter } from './frontmatter.mjs';
 import { summarizeDocBody } from './ai.mjs';
 import { bold, dim, yellow, red, green, blue, magenta, cyan, brightYellow } from './color.mjs';
-import { buildRunlistIndex, buildCoordinationIndex, buildRoadmapIndex, isRoadmapHub, hubLabel } from './runlist.mjs';
+import { buildRunlistIndex, buildCoordinationIndex, buildRoadmapIndex, isRoadmapHub, hubLabel, listPlans, nextPlan } from './runlist.mjs';
+import { childrenByParent } from './children.mjs';
 import { availableSessionId, planClaimState } from './pickup.mjs';
 
 const STATUS_COLORS = {
@@ -162,7 +163,7 @@ function runlistSorter(sort, coordination, config) {
   return (a, b) => cmpAge(a, b, -1) || byLabel(a, b); // 'age' (default): most stale first
 }
 
-// `runlist runlists` — the dedicated coordination-hub dashboard: the `Runlists`
+// `runlist lists` — the dedicated coordination-hub dashboard: the `Runlists`
 // section from `runlist plans`, on its own, showing every hub (no leaf list, no
 // cap by default — runlists are a small bounded set). `--limit N` caps it,
 // `--sort age|recent|related|title|status` orders it (default `age`, most stale
@@ -189,23 +190,26 @@ export function runRunlists(index, argv, config) {
   const roadmapCount = index.docs
     .filter(d => isRoadmapHub(d) && !archived.has(d.status) && !isArchivedPath(d.path, config)).length;
 
+  // Each list's plans are read the way `runlist lists show` reads them, so the
+  // count and the next plan here match what show and next act on.
+  const kids = childrenByParent(index, config);
+  const rows = hubs.map(d => {
+    const { children } = listPlans(path.join(config.repoRoot, d.path), config, { index, kids, related: true });
+    const next = nextPlan(children, config);
+    return { doc: d, plans: children.filter(c => !c.missing).length, next };
+  });
+
   if (json) {
-    const runlists = hubs.map(d => {
-      const info = coordination.get(d.path);
-      return {
-        path: d.path,
-        status: d.status,
-        title: d.title,
-        childCount: info?.childCount ?? 0,
-        total: info?.total ?? 0,
-        doneCount: info?.doneCount ?? 0,
-        parkedCount: info?.parkedCount ?? 0,
-        nextPickup: info?.nextPickup ?? null,
-        updated: d.updated,
-        nextStep: d.nextStep ?? null,
-      };
-    });
-    process.stdout.write(JSON.stringify({ count: runlists.length, runlists }, null, 2) + '\n');
+    const lists = rows.map(({ doc: d, plans, next }) => ({
+      path: d.path,
+      status: d.status,
+      title: d.title,
+      plans,
+      nextPlan: next?.path ?? null,
+      updated: d.updated,
+      daysSinceUpdate: d.daysSinceUpdate ?? null,
+    }));
+    process.stdout.write(JSON.stringify({ count: lists.length, lists }, null, 2) + '\n');
     return;
   }
 
@@ -219,13 +223,20 @@ export function runRunlists(index, argv, config) {
     return;
   }
 
-  const maxWidth = process.stdout.columns || 100;
-  const shown = hubs.slice(0, limit);
-  renderCoordinationSection(shown, coordination, maxWidth, hubs.length);
+  const shown = rows.slice(0, limit);
+  const name = d => d.path.replace(/^docs\/plans\//, '').replace(/\.md$/, '');
+  const width = Math.max(...shown.map(r => name(r.doc).length));
+  process.stdout.write(bold(`Runlists (${hubs.length})`) + '\n');
+  for (const { doc: d, plans, next } of shown) {
+    const age = d.daysSinceUpdate == null ? '' : `${d.daysSinceUpdate}d`;
+    const count = `${plans} ${plans === 1 ? 'plan' : 'plans'}`;
+    const nextText = next ? `→ ${path.basename(next.path, '.md')}` : dim('nothing to pick up');
+    process.stdout.write(`  ${name(d).padEnd(width)}  ${`[${d.status ?? 'no status'}]`.padEnd(14)} ${count.padStart(9)}  ${age.padStart(5)}  ${nextText}\n`);
+  }
   const hidden = hubs.length - shown.length;
-  if (hidden > 0) process.stdout.write(dim(`  ${hidden} more  ·  runlist runlists --limit ${hubs.length}\n`));
+  if (hidden > 0) process.stdout.write(dim(`  ${hidden} more  ·  runlist lists --limit ${hubs.length}\n`));
+  process.stdout.write(dim('  One list: runlist lists show <list>   ·   start its next plan: runlist lists next <list>\n'));
   if (roadmapPointer) process.stdout.write(roadmapPointer);
-  process.stdout.write('\n');
 }
 
 // When a query returns nothing AND a value-shaped filter (currently --module)
@@ -712,7 +723,7 @@ function renderPlansOutput(docs, filters, config, opts = {}) {
     // Runlist nav stays discoverable under a narrowing filter. The Runlists
     // section respects the active filter (a coordination hub shows only when its
     // own status matches), so `--status blocked` legitimately hides an `active`
-    // hub. Rather than silently dropping the map, point at `runlist runlists` when
+    // hub. Rather than silently dropping the map, point at `runlist lists` when
     // a filter hid live hubs — honest count, filter respected, map never lost.
     if (coordination?.size && activeFilters.length) {
       const archiveStatuses = config.lifecycle?.archiveStatuses ?? new Set(['archived']);
@@ -722,7 +733,7 @@ function renderPlansOutput(docs, filters, config, opts = {}) {
         && !archiveStatuses.has(v.doc.status)
         && !isArchivedPath(v.doc.path, config)).length;
       if (filterHidden > 0) {
-        process.stdout.write(dim(`  ${filterHidden} runlist${filterHidden === 1 ? '' : 's'} hidden by filter  ·  runlist runlists\n`));
+        process.stdout.write(dim(`  ${filterHidden} runlist${filterHidden === 1 ? '' : 's'} hidden by filter  ·  runlist lists\n`));
       }
     }
 

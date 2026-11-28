@@ -9,7 +9,7 @@ export function watchCliPath(moduleUrl = import.meta.url) {
 }
 
 export function runWatch(argv, config) {
-  const subCommand = argv.length > 0 ? argv : ['list'];
+  const subCommand = argv.length > 0 ? argv : [];
   const cliPath = watchCliPath();
 
   let refreshTimer;

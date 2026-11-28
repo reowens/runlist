@@ -78,7 +78,7 @@ const definitions = [
   ]),
   command('app', mutates('authenticated revision-checked document edits and private editor state'), 'setup', [form('[document] [--port <port>]', { args: positionals(0, 1), options: [value('--port')] })]),
 
-  command('list', none, 'read', [form('', { options: [flag('--json'), flag('--verbose')] })]),
+  command('overview', none, 'read', [form('', { options: [flag('--json'), flag('--verbose')] })], { visibility: 'internal' }),
   command('json', none, 'read', [form('')]),
   command('coverage', none, 'read', [form('', { options: [flag('--json')] })], VIEW),
   command('yardstick', mutates('explicit owner assessments and existing archive workflow; show is read-only'), 'mutate', [
@@ -102,7 +102,14 @@ const definitions = [
     form('[terms...]', { args: positionals(0, Infinity), options: [...QUERY_OPTIONS, flag('--tree')] }),
     form('status [terms...]', { subcommands: ['status'], args: positionals(0, Infinity), options: QUERY_OPTIONS }),
   ], VIEW),
-  command('runlists', none, 'read', [form('', { options: [flag('--json'), value('--limit'), value('--sort')] })], VIEW),
+  command('lists', mutates('managed hubs/children and managed scaffold destinations'), 'workflow', [
+    form('', { options: [flag('--json'), value('--limit'), value('--sort')] }),
+    form('show <list>', { subcommands: ['show'], args: positionals(1, 1), options: [flag('--json')] }),
+    form('next <list>', { planning: 'action', subcommands: ['next'], args: positionals(1, 1), options: [flag('--json'), flag('--full'), flag('--no-index'), flag('--show-files')] }),
+    form('add <list> <plan...>', { planning: 'action', subcommands: ['add'], args: positionals(2, Infinity), options: [flag('--json')] }),
+    form('remove <list> <plan...>', { planning: 'action', subcommands: ['remove'], args: positionals(2, Infinity), options: [flag('--json'), flag('--clear-parent')] }),
+    form('reorder <list> <plan...>', { planning: 'action', subcommands: ['reorder'], args: positionals(2, Infinity), options: [flag('--json'), value('--before'), value('--after')] }),
+  ], { ...VIEW, aliases: ['list'] }),
   command('roadmaps', none, 'read', [form('', { options: [flag('--json')] })], VIEW),
   command('diff', none, 'read', [form('[file]', { args: positionals(0, 1), options: [flag('--stat'), value('--since'), flag('--summarize'), value('--model')] })]),
   command('summary', none, 'read', [form('<file>', { args: positionals(1, 1), options: [value('--model'), value('--max-tokens'), flag('--json')] })]),
@@ -168,12 +175,8 @@ const definitions = [
   command('use', mutates('managed source when starting/consuming; docs remain read-only'), 'workflow', [form('[file]', { args: positionals(0, 1), options: [flag('--json'), flag('--full'), flag('--no-index'), flag('--show-files'), flag('--force'), flag('--no-claim')] })]),
   command('next', mutates('managed prompt source and same-root archive destination'), 'workflow', [form('', { options: [flag('--json'), flag('--no-index'), flag('--show-files'), flag('--force'), flag('--no-claim')] })]),
   command('baton', mutates('managed plan/prompt sources and managed prompt destination'), 'workflow', [form('[plan|slug] <@<file>|->', { args: positionals(0, 2), options: [value('--status'), value('--note'), value('--body', '--message'), value('--parent'), flag('--template'), flag('--force'), flag('--replace'), flag('--done'), value('--next-step'), value('--current-state'), flag('--subagent'), flag('--json')] })]),
-  command('children', mutates('managed hubs/children and managed scaffold destinations'), 'workflow', [
-    form('<hub>', { args: positionals(1, 1), options: [flag('--json')] }),
-    form('next <hub>', { planning: 'action', subcommands: ['next'], args: positionals(1, 1), options: [flag('--json'), flag('--full'), flag('--no-index'), flag('--show-files')] }),
-    form('add <hub> <child...>', { planning: 'action', subcommands: ['add'], args: positionals(2, Infinity), options: [flag('--json')] }),
-    form('remove <hub> <child...>', { planning: 'action', subcommands: ['remove'], args: positionals(2, Infinity), options: [flag('--json'), flag('--clear-parent')] }),
-    form('reorder <hub> <child...>', { planning: 'action', subcommands: ['reorder'], args: positionals(2, Infinity), options: [flag('--json'), value('--before'), value('--after')] }),
+  command('children', none, 'read', [
+    form('<plan>', { args: positionals(1, 1), options: [flag('--json')] }),
   ], { ...VIEW, aliases: ['child'] }),
   command('parent', mutates('managed source'), 'workflow', [form('<plan> [parent]', { planning: 'action', args: positionals(1, 2), options: [flag('--clear'), flag('--json')] })]),
 

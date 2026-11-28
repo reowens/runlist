@@ -275,7 +275,7 @@ describe('handoffs-only hints and wording', () => {
   it('plan views say planning is off and plan verbs refuse', () => {
     ok(['baton', 'exporter', draft()]);
     const off = 'Planning is off in this project; `runlist setup` turns it on (your prompts stay where they are).\n';
-    for (const command of ['plans', 'health', 'runlists', 'modules']) assert.equal(ok([command]).stdout, off, command);
+    for (const command of ['plans', 'health', 'lists', 'modules']) assert.equal(ok([command]).stdout, off, command);
     assert.deepEqual(JSON.parse(ok(['plans', '--json']).stdout), { planning: false, message: off.trim() });
     assert.ok(ok(['briefing']).stdout.endsWith(off));
     assert.equal(JSON.parse(ok(['agent-context']).stdout).planning, false);

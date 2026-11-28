@@ -45,14 +45,14 @@ after(() => { rmSync(tmpDir, { recursive: true, force: true }); });
 
 describe('global flags before the command', () => {
   it('resolves the command when --config precedes it', () => {
-    const r = run(['--config', configPath, 'list']);
+    const r = run(['--config', configPath, 'overview']);
     strictEqual(r.status, 0);
     ok(!/Unknown command/.test(r.stdout + r.stderr), 'should not treat --config as the command');
     ok(/Index/.test(r.stdout), 'list output rendered');
   });
 
   it('still works when --config follows the command (documented contract preserved)', () => {
-    const r = run(['list', '--config', configPath]);
+    const r = run(['overview', '--config', configPath]);
     strictEqual(r.status, 0);
     ok(/Index/.test(r.stdout));
   });

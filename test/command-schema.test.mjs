@@ -45,7 +45,7 @@ describe('command schema', () => {
     ok(COMPLETION_COMMANDS.includes('prompt'));
     ok(!COMPLETION_COMMANDS.includes('pickup'));
     ok(!PUBLIC_COMMANDS.includes('self-check'));
-    ok(commandCompletionWords('children').includes('reorder'));
+    ok(commandCompletionWords('lists').includes('reorder'));
     ok(commandCompletionWords('index').includes('--print'));
     ok(commandOwnsOption('bulk-tag', '--type'));
     strictEqual(commandOwnsOption('health', '--type'), false);
