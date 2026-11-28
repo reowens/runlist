@@ -284,7 +284,7 @@ function resolveRunlistRefs(refs, hubAbsPath, config) {
   const hubDir = path.dirname(hubAbsPath);
   const out = [];
   for (const ref of refs) {
-    const abs = resolveRefPath(ref, hubDir, config.repoRoot);
+    const abs = resolveRefPath(ref.split('#')[0], hubDir, config.repoRoot);
     if (!abs) {
       out.push({ ref, path: null, status: null, title: null, missing: true });
       continue;
@@ -425,9 +425,12 @@ function renderRunlist(hubRepoPath, children, opts = {}) {
     // No pickup-able child. Distinguish "done — ready to archive" from "stuck —
     // a parked child needs unsticking" so the agent knows which it is.
     const parked = children.filter(c => !c.missing && !archiveStatuses.has(c.status));
-    lines.push(dim(parked.length === 0
-      ? '  All children archived. Hub is ready for archive.'
-      : `  No pickup-able child — ${parked.length} parked. Unstick one (e.g. \`runlist set active <child>\`) to continue.`));
+    const missing = children.filter(c => c.missing).length;
+    lines.push(dim(parked.length > 0
+      ? `  No pickup-able child — ${parked.length} parked. Unstick one (e.g. \`runlist set active <child>\`) to continue.`
+      : missing > 0
+        ? `  No pickup-able child — ${missing} missing. Fix or remove the missing ${missing === 1 ? 'link' : 'links'} before reading this hub as done.`
+        : '  All children archived. Hub is ready for archive.'));
   }
   return lines.join('\n') + '\n';
 }

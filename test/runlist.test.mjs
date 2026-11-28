@@ -127,6 +127,41 @@ updated: 2026-05-26`);
     match(r.stdout, /→\s+2\. \[active\] docs\/plans\/two\.md/);
   });
 
+  it('reads a body link to a section of a plan as that plan', () => {
+    const plans = setupProject();
+    writeDoc(plans, 'hub.md', `type: plan
+status: active
+title: Hub
+updated: 2026-05-26`, `# Hub
+
+## Order of operations
+
+- [One's walk](one.md#the-walk)
+`);
+    writeDoc(plans, 'one.md', `type: plan
+status: active
+title: One
+updated: 2026-05-26`);
+    const r = run(['docs/plans/hub.md']);
+    strictEqual(r.status, 0, `stderr: ${r.stderr}`);
+    match(r.stdout, /→\s+1\. \[active\] docs\/plans\/one\.md/);
+    ok(!/missing/.test(r.stdout), r.stdout);
+  });
+
+  it('never calls a hub ready for archive while a child is missing', () => {
+    const plans = setupProject();
+    writeDoc(plans, 'hub.md', `type: plan
+status: active
+title: Hub
+updated: 2026-05-26
+runlist:
+  - gone.md`);
+    const r = run(['docs/plans/hub.md']);
+    strictEqual(r.status, 0, `stderr: ${r.stderr}`);
+    ok(!/ready for archive/.test(r.stdout), r.stdout);
+    match(r.stdout, /1 missing/);
+  });
+
   it('flags missing refs without erroring out the show command', () => {
     const plans = setupProject();
     writeDoc(plans, 'hub.md', `type: plan
