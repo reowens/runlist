@@ -28,7 +28,7 @@ describe('removed product surfaces', () => {
     }
   });
 
-  it('ships no command, config, keyword, or dependency claim', async () => {
+  it('ships no command, config, keyword, or dependency claim', async (t) => {
     const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
     const lock = JSON.parse(readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
     const help = spawnSync('node', [bin, 'help', 'all'], { cwd: root, encoding: 'utf8' });
@@ -39,6 +39,7 @@ describe('removed product surfaces', () => {
     const readme = readFileSync(path.join(root, 'README.md'), 'utf8');
     const claude = readFileSync(path.join(root, 'CLAUDE.md'), 'utf8');
     const repo = mkdtempSync(path.join(os.tmpdir(), 'dotmd-removed-config-'));
+    t.after(() => rmSync(repo, { recursive: true, force: true }));
     mkdirSync(path.join(repo, '.git'));
     mkdirSync(path.join(repo, 'docs'));
     const configPath = path.join(repo, 'dotmd.config.mjs');
@@ -69,7 +70,6 @@ describe('removed product surfaces', () => {
     ok(!/\bnotion\b/i.test(readme), 'README still advertises the removed integration');
     ok(!/\bnotion\b/i.test(claude), 'CLAUDE.md still advertises the removed integration');
     ok(!existsSync(path.join(root, 'src', 'notion.mjs')));
-    rmSync(repo, { recursive: true, force: true });
   });
 
   it('installs a packed artifact with no removed surface or runtime dependencies', () => {
