@@ -8,10 +8,12 @@ import { resolveConfig } from '../src/config.mjs';
 import { updateFrontmatter, writeFrontmatter } from '../src/lifecycle.mjs';
 
 let tmpDir;
+const temporary = [];
 process.env.DOTMD_SESSION_ID ||= 'lifecycle-test-session';
 
 function setupProject(opts = {}) {
   tmpDir = mkdtempSync(path.join(os.tmpdir(), 'dotmd-life-'));
+  temporary.push(tmpDir);
 
   // Init git repo so git mv works
   spawnSync('git', ['init'], { cwd: tmpDir });
@@ -42,6 +44,7 @@ function writeDoc(docsDir, filename, frontmatter, body = '') {
 
 afterEach(() => {
   if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
+  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 describe('updateFrontmatter', () => {
@@ -410,9 +413,10 @@ describe('archive path boundary', () => {
     ok(!result.stdout.includes('archived/archived/plan.md'), 'must not double-nest');
   });
 
-  it('allows archiving when repo lives under a directory named like archiveDir', () => {
+  it('allows archiving when repo lives under a directory named like archiveDir', (t) => {
     // Create a temp dir whose path contains /archived/ (simulating a repo under an 'archived' parent)
     const parentDir = mkdtempSync(path.join(os.tmpdir(), 'dotmd-'));
+    t.after(() => rmSync(parentDir, { recursive: true, force: true }));
     const archivedParent = path.join(parentDir, 'archived', 'myproject');
     mkdirSync(archivedParent, { recursive: true });
     tmpDir = archivedParent;
@@ -440,10 +444,6 @@ describe('archive path boundary', () => {
 
     strictEqual(result.status, 0, `archive should succeed, stderr: ${result.stderr}`);
     ok(result.stdout.includes('docs/archived/plan.md'), `expected correct archive path, got: ${result.stdout}`);
-
-    // Clean up parent
-    rmSync(parentDir, { recursive: true, force: true });
-    tmpDir = null;
   });
 });
 

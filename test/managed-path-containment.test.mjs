@@ -225,9 +225,10 @@ describe('managed mutation CLI boundaries', () => {
     strictEqual(existsSync(path.join(outside, 'escaped.md')), false);
   });
 
-  it('rejects an index destination outside the repository', () => {
+  it('rejects an index destination outside the repository', (t) => {
     const repo = setupCli("export const root = 'docs';\nexport const index = { path: '../outside-index.md' };");
     const index = path.join(repo, '..', 'outside-index.md');
+    t.after(() => rmSync(index, { force: true }));
     writeFileSync(index, '<!-- GENERATED:dotmd:start -->\n<!-- GENERATED:dotmd:end -->\n');
     const result = run(repo, ['index']);
     strictEqual(result.status, 1);

@@ -15,6 +15,7 @@ import { runBaton } from '../src/baton.mjs';
 
 const bin = path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs');
 let tmp;
+const temporary = [];
 
 function facts(overrides = {}) {
   return {
@@ -27,6 +28,7 @@ function facts(overrides = {}) {
 
 function setup(configExtra = '') {
   tmp = mkdtempSync(path.join(os.tmpdir(), 'dotmd-own-'));
+  temporary.push(tmp);
   spawnSync('git', ['init', '-q'], { cwd: tmp });
   spawnSync('git', ['config', 'user.email', 't@t.test'], { cwd: tmp });
   spawnSync('git', ['config', 'user.name', 'T'], { cwd: tmp });
@@ -70,7 +72,7 @@ function ownershipFile() {
   return path.join(dir, files[0]);
 }
 
-afterEach(() => { if (tmp) rmSync(tmp, { recursive: true, force: true }); tmp = null; });
+afterEach(() => { for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true }); tmp = null; });
 
 describe('pure pickup classifier', () => {
   it('distinguishes every default parked status from terminal and physical archive states', () => {

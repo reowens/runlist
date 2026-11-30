@@ -8,7 +8,8 @@ import { movedLinkProblems } from '../src/split.mjs';
 
 const BIN = path.resolve(import.meta.dirname, '..', 'bin', 'runlist.mjs');
 let tmpDir;
-afterEach(() => { if (tmpDir) rmSync(tmpDir, { recursive: true, force: true }); tmpDir = null; });
+const temporary = [];
+afterEach(() => { for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true }); tmpDir = null; });
 
 const git = (...args) => { const r = spawnSync('git', args, { cwd: tmpDir, encoding: 'utf8' }); if (r.status !== 0) throw new Error(r.stderr); return r.stdout; };
 const write = (rel, text) => { mkdirSync(path.dirname(path.join(tmpDir, rel)), { recursive: true }); writeFileSync(path.join(tmpDir, rel), text); };
@@ -52,6 +53,7 @@ Turn the heap weekly.
 
 function setup(garden = GARDEN) {
   tmpDir = mkdtempSync(path.join(os.tmpdir(), 'runlist-split-'));
+  temporary.push(tmpDir);
   git('init', '-q');
   write('runlist.config.mjs', "export const root = 'docs';\n");
   write('docs/plans/garden.md', garden);
@@ -114,6 +116,7 @@ describe('runlist split', () => {
 
   it('stops before writing when a moved link no longer reaches its file', () => {
     tmpDir = mkdtempSync(path.join(os.tmpdir(), 'runlist-split-'));
+    temporary.push(tmpDir);
     write('docs/ref/fork.md', '# Fork\n');
     const sourceAbs = path.join(tmpDir, 'docs/plans/garden.md');
     const destAbs = path.join(tmpDir, 'docs/plans/assets/garden/compost.md');

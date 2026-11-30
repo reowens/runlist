@@ -7,10 +7,12 @@ import { spawnSync } from 'node:child_process';
 import { migrateOnePrompt } from '../src/migrate-prompts.mjs';
 
 let tmpDir;
+const temporary = [];
 const bin = path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs');
 
 function setupProject() {
   tmpDir = mkdtempSync(path.join(os.tmpdir(), 'dotmd-mprom-'));
+  temporary.push(tmpDir);
   spawnSync('git', ['init'], { cwd: tmpDir });
   spawnSync('git', ['config', 'user.email', 't@t.com'], { cwd: tmpDir });
   spawnSync('git', ['config', 'user.name', 'T'], { cwd: tmpDir });
@@ -34,7 +36,7 @@ function runCli(args) {
   });
 }
 
-afterEach(() => { if (tmpDir) rmSync(tmpDir, { recursive: true, force: true }); });
+afterEach(() => { for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 describe('migrateOnePrompt (pure)', () => {
   it('adds frontmatter to bare markdown', () => {

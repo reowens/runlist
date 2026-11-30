@@ -43,9 +43,11 @@ const gitModulePath = pathToFileURL(path.resolve(import.meta.dirname, '..', 'src
 const bin = path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs');
 let tmpDir;
 const activeChildren = new Set();
+const temporary = [];
 
 function setup() {
   tmpDir = mkdtempSync(path.join(os.tmpdir(), 'dotmd-atomic-'));
+  temporary.push(tmpDir);
   return tmpDir;
 }
 
@@ -98,6 +100,7 @@ afterEach(() => {
   for (const proc of activeChildren) proc.kill('SIGKILL');
   activeChildren.clear();
   if (tmpDir) rmSync(tmpDir, { recursive: true, force: true });
+  for (const dir of temporary.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 describe('atomic mutation substrate', () => {
