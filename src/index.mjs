@@ -7,7 +7,7 @@ import { asString, normalizeStringList, normalizeBlockers, mergeUniqueStrings, t
 import { findLexicalDocsRoot } from './managed-path.mjs';
 import { managesFile, outsideHandoffs, outsideHandoffsLine } from './handoffs-scope.mjs';
 import { openParseCache, fileStamp, stampSize } from './parse-cache.mjs';
-import { validateDoc, validatePlanShape, validateAwaitingQuestions, validatePlanSize, validateDocShape, checkBidirectionalReferences, checkGitStaleness, checkRunlistBackPointers, checkCoordinationHubExecutionMode, checkRoadmapHubExecutionMode, computeDaysSinceUpdate, computeIsStale, computeChecklistCompletionRate, enrichRefErrorSuggestions, refSuggestionEnricher, liveTypeDirsForRoots, shapeChecksReadSource } from './validate.mjs';
+import { validateDoc, validatePlanShape, validateAwaitingQuestions, validatePlanSize, validateDocShape, validateCheckboxMarks, checkBidirectionalReferences, checkGitStaleness, checkRunlistBackPointers, checkCoordinationHubExecutionMode, checkRoadmapHubExecutionMode, computeDaysSinceUpdate, computeIsStale, computeChecklistCompletionRate, enrichRefErrorSuggestions, refSuggestionEnricher, liveTypeDirsForRoots, shapeChecksReadSource } from './validate.mjs';
 import { checkIndex } from './index-file.mjs';
 import { checkClaudeCommands } from './claude-commands.mjs';
 import { checkGlossaryConfig } from './glossary-check.mjs';
@@ -529,6 +529,7 @@ export function parseDocFile(filePath, config, opts = {}) {
     validateAwaitingQuestions(doc, rawSource, config);
     validatePlanSize(doc, rawSource, config);
     validateDocShape(doc, body, parsedFrontmatter, config);
+    validateCheckboxMarks(doc, body, config, bodyLineOffset);
   }
   return doc;
 }

@@ -39,7 +39,7 @@ import { die, toRepoPath, warn } from './util.mjs';
 // ruling or a hold (config `split.rulings`, `split.holds`). Without --apply it
 // prints what it would do.
 
-const OPEN_BOX = /^\s*(?:>\s*)*(?:[-*+]|\d{1,9}[.)])\s+\[[ ~]\]/;
+const OPEN_BOX = /^\s*(?:>\s*)*(?:[-*+]|\d{1,9}[.)])\s+\[[^\]\nxX]\]/;
 const THEMATIC_BREAK = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 const ATX_PREFIX = /^( {0,3})(#{1,6})(?=[ \t]|$)/;
 const COUNT_TAIL = /\s\((\d{1,3})\)([ \t]*#*[ \t]*)$/;

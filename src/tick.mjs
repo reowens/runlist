@@ -15,7 +15,7 @@ import { green, dim } from './color.mjs';
 // agree. It writes the working tree only; committing is the caller's business.
 
 const USAGE = 'Usage: runlist tick <file-or-slug> <line|text> [--undo] [--note "<text>"]';
-const MARK_RE = /^(\s*[-*]\s+\[)[ xX~](\])/;
+const MARK_RE = /^(\s*[-*]\s+\[)[^\]\n](\])/;
 const LIST_LIMIT = 20;
 
 function boxesOf(text) {

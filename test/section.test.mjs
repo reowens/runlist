@@ -217,11 +217,11 @@ describe('detectMarker', () => {
 describe('phaseMarkerConflict', () => {
   const phase = (heading, body) => walkSections(`## Phases\n\n### ${heading}\n\n${body}\n`).find(isPhaseHeading);
 
-  it('keeps partial boxes unfinished and stops at the next subsection', () => {
-    const body = '- [x] Done\n* [~] Partial\n  - [~] Nested partial\n- [ ] Open\n- [-] Unsupported\n#### Evidence\n- [x] Separate box\n- [~] Separate partial';
-    deepStrictEqual(phaseTally(phase('Phase 1 ✅', body)), { checked: 1, unchecked: 3, total: 4 });
+  it('keeps boxes with any other mark unfinished and stops at the next subsection', () => {
+    const body = '- [x] Done\n* [~] Partial\n  - [~] Nested partial\n- [ ] Open\n- [-] Other mark\n#### Evidence\n- [x] Separate box\n- [~] Separate partial';
+    deepStrictEqual(phaseTally(phase('Phase 1 ✅', body)), { checked: 1, unchecked: 4, total: 5 });
     deepStrictEqual(phaseMarkerConflict(phase('Phase 1 ✅', body)), {
-      declared: 'shipped', implied: 'in progress', checked: 1, unchecked: 3, total: 4,
+      declared: 'shipped', implied: 'in progress', checked: 1, unchecked: 4, total: 5,
     });
     strictEqual(phaseMarkerConflict(phase('Phase 1 ⬜', '- [x] Done\n- [~] Partial')), null);
     strictEqual(phaseMarkerConflict(phase('Phase 1 🟨', '- [~] Partial')), null);
@@ -414,13 +414,13 @@ describe('matchSections', () => {
 });
 
 describe('walkChecklist', () => {
-  it('reads boxes outside fences; [ ] and [~] are open, [x] is done', () => {
+  it('reads boxes outside fences; [x] is done and any other mark is open', () => {
     const boxes = walkChecklist(['- [x] Sand', '* [ ] Prime', '  - [~] Paint', '~~~', '- [ ] fenced', '~~~', '- [X]', '- [] not a box'].join('\n'));
     deepStrictEqual(boxes, [
-      { line: 1, open: false, text: 'Sand' },
-      { line: 2, open: true, text: 'Prime' },
-      { line: 3, open: true, text: 'Paint' },
-      { line: 7, open: false, text: '' },
+      { line: 1, mark: 'x', open: false, odd: false, text: 'Sand' },
+      { line: 2, mark: ' ', open: true, odd: false, text: 'Prime' },
+      { line: 3, mark: '~', open: true, odd: true, text: 'Paint' },
+      { line: 7, mark: 'X', open: false, odd: false, text: '' },
     ]);
   });
 });

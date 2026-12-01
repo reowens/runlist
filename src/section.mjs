@@ -123,14 +123,44 @@ export function matchSections(sections, query) {
   return rankSections(sections, query).flat();
 }
 
-// Checklist boxes outside code fences, with body-relative 1-indexed lines.
-// `[ ]` and `[~]` are open, as in phaseTally and the index's checklist counts.
-const BOX_RE = /^\s*[-*]\s+\[([ xX~])\](?:\s+(.*?))?\s*$/;
+// A box is `[ ]` (open) or `[x]` (done). Any other 1-character mark, such as
+// `[~]` or `[/]`, is still a box and counts as open, so no work is hidden, and
+// carries `odd` so `runlist check` can warn on it.
+const BOX_RE = /^\s*[-*]\s+\[([^\]\n])\](?:\s+(.*?))?\s*$/;
+export function boxMark(line) {
+  const m = line.match(BOX_RE);
+  if (!m) return null;
+  const mark = m[1];
+  return { mark, open: mark !== 'x' && mark !== 'X', odd: !' xX'.includes(mark), text: m[2] ?? '' };
+}
+
+// Lines outside code fences and HTML comments: a box in either is not work.
+function eachLiveLine(lines, visit) {
+  let inComment = false;
+  eachUnfencedLine(lines, (line, i) => {
+    let rest = line, live = '';
+    while (rest) {
+      if (inComment) {
+        const end = rest.indexOf('-->');
+        if (end < 0) { rest = ''; break; }
+        inComment = false; rest = rest.slice(end + 3);
+      } else {
+        const start = rest.indexOf('<!--');
+        if (start < 0) { live += rest; break; }
+        live += rest.slice(0, start); inComment = true; rest = rest.slice(start + 4);
+      }
+    }
+    if (live === line) visit(line, i);
+  });
+}
+
+// Checklist boxes outside code fences and comments, with body-relative
+// 1-indexed lines, as in phaseTally and the index's checklist counts.
 export function walkChecklist(body) {
   const boxes = [];
-  eachUnfencedLine(body.split('\n'), (line, i) => {
-    const m = line.match(BOX_RE);
-    if (m) boxes.push({ line: i + 1, open: m[1].toLowerCase() !== 'x', text: m[2] ?? '' });
+  eachLiveLine(body.split('\n'), (line, i) => {
+    const box = boxMark(line);
+    if (box) boxes.push({ line: i + 1, ...box });
   });
   return boxes;
 }
@@ -260,12 +290,12 @@ export function isPhaseHeading(section) {
 // the next heading of any level so a sub-section's checklist is never counted
 // as the parent phase's evidence.
 export function phaseTally(section) {
-  let checked = 0, unchecked = 0;
-  for (const line of String(section?.body ?? '').split('\n')) {
-    if (/^#{1,6}\s/.test(line)) break;
-    if (/^\s*[-*]\s*\[x\]/i.test(line)) checked++;
-    else if (/^\s*[-*]\s*\[[ ~]\]/.test(line)) unchecked++;
-  }
+  let checked = 0, unchecked = 0, stop = false;
+  eachLiveLine(String(section?.body ?? '').split('\n'), (line) => {
+    if (stop || /^#{1,6}\s/.test(line)) { stop = true; return; }
+    const box = boxMark(line);
+    if (box) box.open ? unchecked++ : checked++;
+  });
   return { checked, unchecked, total: checked + unchecked };
 }
 

@@ -95,9 +95,9 @@ describe('extractNextStep', () => {
 });
 
 describe('extractChecklistCounts', () => {
-  it('counts partial rows as open without changing completed or unsupported rows', () => {
-    const body = '- [x] Done\n- [~] Partial\n  * [~] Nested partial\n* [ ] Open\n- [X] Done too\n- [-] Unsupported\n';
-    deepStrictEqual(extractChecklistCounts(body), { completed: 2, open: 3, total: 5 });
+  it('counts any mark other than [x] as open, so no box drops out of the count', () => {
+    const body = '- [x] Done\n- [~] Partial\n  * [~] Nested partial\n* [ ] Open\n- [X] Done too\n- [-] Other mark\n';
+    deepStrictEqual(extractChecklistCounts(body), { completed: 2, open: 4, total: 6 });
     deepStrictEqual(extractChecklistCounts('- [~] Only partial'), { completed: 0, open: 1, total: 1 });
   });
 

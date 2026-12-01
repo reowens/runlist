@@ -3,7 +3,7 @@ import { asString, isArchivedPath, resolveRefPath, suggestCandidates } from './u
 import { statusMetadataFor } from './status-metadata.mjs';
 import { getGitLastModified, getGitLastModifiedBatch, getGitLastSubstantiveModifiedBatch } from './git.mjs';
 import { toRepoPath } from './util.mjs';
-import { detectMarker, isPhaseHeading, phaseMarkerConflict, walkSections } from './section.mjs';
+import { detectMarker, isPhaseHeading, phaseMarkerConflict, walkChecklist, walkSections } from './section.mjs';
 import { bodyLinkRoots, resolveBodyLinkTargetWithin } from './body-link.mjs';
 import { getStageDefinitions, readPlanStage } from './stages.mjs';
 import { assessmentIssues } from './yardstick.mjs';
@@ -797,6 +797,20 @@ export function shapeChecksReadSource(doc, config) {
 // author knows what to split or archive. Reported only; a plan is never cut
 // for size. Closed plans are skipped, and a status that silences warnings
 // silences only the warning tier.
+// A box is `[ ]` or `[x]`. Any other mark counts as open, and a live document
+// is warned once, naming its lines, so a half-done item is split into a ticked
+// box and an open one. Archived and terminal documents keep theirs as record.
+export function validateCheckboxMarks(doc, body, config, bodyLineOffset = 0) {
+  if (typeof body !== 'string' || !body) return;
+  if (config.lifecycle.terminalStatuses.has(doc.status) || config.lifecycle.archiveStatuses.has(doc.status)) return;
+  if (doc.path.split('/').includes(config.archiveDir)) return;
+  const odd = walkChecklist(body).filter(box => box.odd);
+  if (!odd.length) return;
+  const at = odd.slice(0, 5).map(box => `${box.line + bodyLineOffset} [${box.mark}]`).join(', ');
+  const more = odd.length > 5 ? ` and ${odd.length - 5} more` : '';
+  doc.warnings.push({ path: doc.path, level: 'warning', message: `${odd.length} checkbox${odd.length === 1 ? '' : 'es'} marked other than [ ] or [x], counted open (line ${at}${more}): split a half-done item into a ticked box and an open one.` });
+}
+
 export function validatePlanSize(doc, raw, config) {
   if (doc.type !== 'plan' || raw == null || !config.planSize) return;
   if (config.lifecycle.terminalStatuses.has(doc.status) || config.lifecycle.archiveStatuses.has(doc.status)) return;
