@@ -2,7 +2,7 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
-## Unreleased
+## 0.112.0 — 2026-12-01
 
 - Flags are removed: `runlist flag`, `runlist flags`, `check --flag`, `xref --check --flag`, the hud flag line, and flag records in the desktop app. Existing `.runlist/flags.jsonl` files are left on disk and no longer read.
 - A checkbox is `[ ]` or `[x]`. Any other 1-character mark, such as `[~]`, `[/]` or `[-]`, still counts as an open box, and `runlist check` warns on it in a live document with its lines; archived documents are not warned.
