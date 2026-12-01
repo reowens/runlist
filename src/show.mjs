@@ -224,7 +224,8 @@ function renderBrief(card, brief) {
     for (const b of brief.open) {
       if (b.phase !== group && (b.phase || group)) out.push(`  ${b.phase ? cut(b.phase) : '(not in a phase)'}`);
       group = b.phase;
-      out.push(`${group ? '    ' : '  '}${pad(b.line, width)}  ${cut(b.text)}`);
+      const tag = b.state === 'started' || b.state === 'blocked' ? `${b.state}: ` : '';
+      out.push(`${group ? '    ' : '  '}${pad(b.line, width)}  ${cut(tag + b.text)}`);
     }
     if (brief.openOmitted) out.push(`  (+${brief.openOmitted} more: add --all)`);
   }

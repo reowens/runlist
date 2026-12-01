@@ -1538,7 +1538,22 @@ list at eight entries; JSON retains the full lists.
 
 Phase headings show checklist progress as `[done/total]`; `→` marks the active
 phase. Contradictory phase markers are identified, and open boxes are grouped by
-phase. Headings and boxes inside code fences are ignored. Read the outline first,
+phase. Headings and boxes inside code fences or HTML comments are ignored.
+
+A box carries 1 of 6 marks, and every mark but open and done needs a tail:
+
+| Mark | Meaning | Tail | Counts as |
+|---|---|---|---|
+| `[ ]` | open | none | open |
+| `[x]` | done | none | done |
+| `[~]` | started | text leads with `Partway <date>:` and where it stopped | open |
+| `[!]` | blocked | `blocked: plan:`, `decision:`, `external:` or `deploy:` and what | open |
+| `[-]` | closed, nothing owed | the reason | out of the count |
+| `[>]` | moved to another plan | `moved:` and a link to the plan that owns it | out of the count |
+
+`runlist check` warns on a missing tail, a `moved:` link that does not resolve
+and any other mark, which counts as open. `runlist blockers` lists the blocked
+boxes in live documents, grouped by blocker. Read the outline first,
 then one section at a time. Section reads stop at 500 lines or 60 KB and print
 the continuation command with `--from` when needed.
 

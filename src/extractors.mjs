@@ -89,7 +89,7 @@ export function extractBodyLinks(body) {
 // Boxes inside a code fence are examples, not work, so they are not counted;
 // `runlist show` lists the open ones by the same rule (walkChecklist).
 export function extractChecklistCounts(body) {
-  const boxes = walkChecklist(body);
+  const boxes = walkChecklist(body).filter(b => b.counted);
   const open = boxes.filter(b => b.open).length;
   return {
     completed: boxes.length - open,

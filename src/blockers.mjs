@@ -1,0 +1,50 @@
+import path from 'node:path';
+import { readFileSync } from 'node:fs';
+import { extractFrontmatter, normalizeEol } from './frontmatter.mjs';
+import { walkChecklist } from './section.mjs';
+import { BLOCKED_RE } from './validate.mjs';
+import { buildIndex } from './index.mjs';
+import { isArchivedPath } from './util.mjs';
+import { dim, bold } from './color.mjs';
+
+// Every `[!]` box in a live document, grouped by what blocks it, the blocker
+// with the most boxes first: the one to clear to free the most work.
+export function collectBlockers(config) {
+  const index = buildIndex(config, { fast: true });
+  const groups = new Map();
+  for (const doc of index.docs) {
+    if (isArchivedPath(doc.path, config)) continue;
+    if (config.lifecycle.terminalStatuses.has(doc.status) || config.lifecycle.archiveStatuses.has(doc.status)) continue;
+    let raw;
+    try { raw = normalizeEol(readFileSync(path.join(config.repoRoot, doc.path), 'utf8')); } catch { continue; }
+    if (!raw.includes('[!]')) continue;
+    const { body, bodyLineOffset } = extractFrontmatter(raw);
+    for (const box of walkChecklist(body)) {
+      if (box.mark !== '!') continue;
+      const m = box.text.match(BLOCKED_RE);
+      const key = m ? `${m[1]}: ${m[2].trim()}` : '(no blocker named)';
+      if (!groups.has(key)) groups.set(key, { blocker: key, kind: m?.[1] ?? null, boxes: [] });
+      groups.get(key).boxes.push({ path: doc.path, line: box.line + bodyLineOffset, text: box.text });
+    }
+  }
+  return [...groups.values()].sort((a, b) => b.boxes.length - a.boxes.length || a.blocker.localeCompare(b.blocker));
+}
+
+export function runBlockers(args, config) {
+  const blockers = collectBlockers(config);
+  const count = blockers.reduce((n, g) => n + g.boxes.length, 0);
+  if (args.includes('--json')) {
+    process.stdout.write(`${JSON.stringify({ count, blockers }, null, 2)}\n`);
+    return;
+  }
+  if (!count) {
+    process.stdout.write('No blocked boxes: no live document has a [!] box.\n');
+    return;
+  }
+  const out = [bold(`Blockers (${blockers.length}, holding ${count} box${count === 1 ? '' : 'es'})`)];
+  for (const g of blockers) {
+    out.push(`  ${g.blocker}  ${dim(`${g.boxes.length} box${g.boxes.length === 1 ? '' : 'es'}`)}`);
+    for (const b of g.boxes) out.push(`    ${b.path}:${b.line}  ${b.text.length > 100 ? `${b.text.slice(0, 99)}…` : b.text}`);
+  }
+  process.stdout.write(`${out.join('\n')}\n`);
+}

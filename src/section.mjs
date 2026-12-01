@@ -123,15 +123,20 @@ export function matchSections(sections, query) {
   return rankSections(sections, query).flat();
 }
 
-// A box is `[ ]` (open) or `[x]` (done). Any other 1-character mark, such as
-// `[~]` or `[/]`, is still a box and counts as open, so no work is hidden, and
-// carries `odd` so `runlist check` can warn on it.
+// A box carries 1 of 6 marks. `[ ]` open, `[x]` done, `[~]` started and `[!]`
+// blocked count toward the plan's boxes, the last 2 as open; `[-]` closed with
+// nothing owed and `[>]` moved to another plan leave the count. Any other
+// 1-character mark is still a box and counts as open, so no work is hidden,
+// and carries `odd` so `runlist check` can warn on it.
+export const BOX_STATES = { ' ': 'open', x: 'done', X: 'done', '~': 'started', '!': 'blocked', '-': 'closed', '>': 'moved' };
 const BOX_RE = /^\s*[-*]\s+\[([^\]\n])\](?:\s+(.*?))?\s*$/;
 export function boxMark(line) {
   const m = line.match(BOX_RE);
   if (!m) return null;
   const mark = m[1];
-  return { mark, open: mark !== 'x' && mark !== 'X', odd: !' xX'.includes(mark), text: m[2] ?? '' };
+  const state = BOX_STATES[mark] ?? 'open';
+  const counted = state !== 'closed' && state !== 'moved';
+  return { mark, state, open: counted && state !== 'done', counted, odd: !(mark in BOX_STATES), text: m[2] ?? '' };
 }
 
 // Lines outside code fences and HTML comments: a box in either is not work.
@@ -294,7 +299,7 @@ export function phaseTally(section) {
   eachLiveLine(String(section?.body ?? '').split('\n'), (line) => {
     if (stop || /^#{1,6}\s/.test(line)) { stop = true; return; }
     const box = boxMark(line);
-    if (box) box.open ? unchecked++ : checked++;
+    if (box?.counted) box.open ? unchecked++ : checked++;
   });
   return { checked, unchecked, total: checked + unchecked };
 }

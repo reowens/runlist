@@ -42,7 +42,7 @@ describe('buildBrief', () => {
     deepStrictEqual(b.boxes, { open: 3, done: 2 });
     deepStrictEqual(b.open, [
       { line: 9, text: 'Buy hinges', phase: null },
-      { line: 20, text: 'Rafters', phase: 'Phase 2 — Roof ⬜' },
+      { line: 20, text: 'Rafters', state: 'started', phase: 'Phase 2 — Roof ⬜' },
       { line: 21, text: 'Felt', phase: 'Phase 2 — Roof ⬜' },
     ]);
     strictEqual(b.openOmitted, 0);

@@ -367,6 +367,7 @@ Lifecycle:
   use <file>                        Open a plan (mark in-session + print it) or consume a prompt
   set <status> <file>               Change a document's status (frontmatter write; archive also moves the file)
   tick <file> <line|text>           Close a checklist box (--undo reopens it; --note appends evidence); writes the working tree only
+  blockers                         Blocked [!] boxes in live documents, grouped by blocker
   children <plan>                  A plan's children, by parent_plan (alias: child)
   parent <plan> <parent> | --clear  Put a plan under a parent plan, or take it out
   lists [show|next|add|remove|reorder] <list>  The runlists, one row each; one list's plans (alias: list; see \`runlist help lists\`)
@@ -2022,6 +2023,15 @@ regenerated once after all item attempts.
 
 Use --dry-run (-n) to preview changes without writing anything.`,
 
+  blockers: `runlist blockers — what blocks work, and how much
+
+Lists every [!] box in a live document, grouped by its \`blocked:\` tail
+(\`plan:\`, \`decision:\`, \`external:\` or \`deploy:\` and what), the blocker
+holding the most boxes first. A [!] box with no tail is listed under
+"(no blocker named)"; \`runlist check\` warns on it.
+
+  runlist blockers          One line per blocker, its boxes under it.
+  runlist blockers --json   The same groups as JSON.`,
   children: `runlist children <plan> — a plan's children
 
 Alias: \`runlist child\`.
@@ -2809,6 +2819,7 @@ async function main() {
     if (config.mode === 'handoffs') die(`\`runlist ${command}\` was removed. Handoffs: \`runlist baton <slug> @<file>\` saves one, \`runlist use <name>\` resumes one, \`runlist prompts\` lists them.`);
     die(`\`runlist ${command}\` was removed — use the ownership-aware lifecycle verbs:\n  runlist use <file>          # atomically claim + mark in-session + print the plan\n  runlist set <status> <file> # transition and release ownership when leaving in-session\n  runlist archive <file>      # close out atomically`);
   }
+  if (command === 'blockers') { const { runBlockers } = await import('../src/blockers.mjs'); runBlockers(restArgs, config); return; }
   if (command === 'children') {
     const sub = restArgs.find(a => !a.startsWith('-'));
     if (['next', 'add', 'remove', 'reorder'].includes(sub)) die(`\`runlist children\` only lists a plan's children. To ${sub} a list's plans: runlist lists ${sub} <list> ...`);

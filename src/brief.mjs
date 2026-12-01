@@ -118,7 +118,7 @@ export function buildBrief(raw, { all = false, limits = LIMITS } = {}) {
   const { shown, omitted } = boundOutline(headings, limits.outline);
   const boxes = walkChecklist(body).map(b => ({ ...b, line: b.line + bodyLineOffset }));
   const open = boxes.filter(b => b.open)
-    .map(({ line, text: t }) => ({ line, text: t, phase: phaseAt(headings, line)?.heading ?? null }));
+    .map(({ line, text: t, state }) => ({ line, text: t, ...(state === 'started' || state === 'blocked' ? { state } : {}), phase: phaseAt(headings, line)?.heading ?? null }));
   const active = headings.find(h => h.phase?.active) ?? null;
   const listed = all ? open : open.slice(0, limits.boxes);
   return {
@@ -128,7 +128,7 @@ export function buildBrief(raw, { all = false, limits = LIMITS } = {}) {
     outline: shown,
     outlineOmitted: omitted,
     activePhase: active ? { line: active.line, heading: active.heading } : null,
-    boxes: { open: open.length, done: boxes.length - open.length },
+    boxes: { open: open.length, done: boxes.filter(b => b.counted && !b.open).length },
     open: listed,
     openOmitted: open.length - listed.length,
   };

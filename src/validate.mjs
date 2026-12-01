@@ -797,18 +797,46 @@ export function shapeChecksReadSource(doc, config) {
 // author knows what to split or archive. Reported only; a plan is never cut
 // for size. Closed plans are skipped, and a status that silences warnings
 // silences only the warning tier.
-// A box is `[ ]` or `[x]`. Any other mark counts as open, and a live document
-// is warned once, naming its lines, so a half-done item is split into a ticked
-// box and an open one. Archived and terminal documents keep theirs as record.
+// A box's mark needs its tail (section.mjs BOX_STATES): `[~]` leads with
+// `Partway <date>:`, `[!]` names `blocked: <plan|decision|external|deploy>: ...`,
+// `[-]` gives its reason and `[>]` links the plan that owns it now. A live
+// document is warned once per problem kind, naming its lines; archived and
+// terminal documents keep their marks as record.
+export const PARTWAY_RE = /^(?:\*\*)?Partway \d{4}-\d{2}-\d{2}:/;
+export const BLOCKED_RE = /\bblocked: (plan|decision|external|deploy): *([^;]+?)(?:;|\*\*|$)/;
+const MOVED_RE = /\bmoved: *\[[^\]]*\]\(([^)\s#]+)(?:#[^)]*)?\)/;
 export function validateCheckboxMarks(doc, body, config, bodyLineOffset = 0) {
   if (typeof body !== 'string' || !body) return;
   if (config.lifecycle.terminalStatuses.has(doc.status) || config.lifecycle.archiveStatuses.has(doc.status)) return;
   if (doc.path.split('/').includes(config.archiveDir)) return;
-  const odd = walkChecklist(body).filter(box => box.odd);
-  if (!odd.length) return;
-  const at = odd.slice(0, 5).map(box => `${box.line + bodyLineOffset} [${box.mark}]`).join(', ');
-  const more = odd.length > 5 ? ` and ${odd.length - 5} more` : '';
-  doc.warnings.push({ path: doc.path, level: 'warning', message: `${odd.length} checkbox${odd.length === 1 ? '' : 'es'} marked other than [ ] or [x], counted open (line ${at}${more}): split a half-done item into a ticked box and an open one.` });
+  const docDir = path.dirname(path.join(config.repoRoot, doc.path));
+  const problems = new Map();
+  const add = (kind, box) => { if (!problems.has(kind)) problems.set(kind, []); problems.get(kind).push(box); };
+  for (const box of walkChecklist(body)) {
+    if (box.odd) add('other', box);
+    else if (box.mark === '~' && !PARTWAY_RE.test(box.text)) add('~', box);
+    else if (box.mark === '!' && !BLOCKED_RE.test(box.text)) add('!', box);
+    else if (box.mark === '-' && box.text.trim().length < 3) add('-', box);
+    else if (box.mark === '>') {
+      const m = box.text.match(MOVED_RE);
+      if (!m) add('>', box);
+      else if (!resolveRefPath(decodeURI(m[1]), docDir, config.repoRoot)) add('>gone', box);
+    }
+  }
+  const SAY = {
+    other: ['marked other than [ ], [x], [~], [!], [-] or [>], counted open', 'use one of the 6 marks'],
+    '~': ['marked [~] without a Partway <date>: lead', 'start its text with **Partway YYYY-MM-DD:** and where it stopped'],
+    '!': ['marked [!] without a blocker', 'add blocked: plan:, decision:, external: or deploy: and what'],
+    '-': ['marked [-] without a reason', 'say why nothing is owed'],
+    '>': ['marked [>] without a moved: link', 'add moved: [the owning plan](its-path.md#section)'],
+    '>gone': ['marked [>] whose moved: link does not resolve', 'point it at the plan that owns the work'],
+  };
+  for (const [kind, boxes] of problems) {
+    const at = boxes.slice(0, 5).map(box => `${box.line + bodyLineOffset} [${box.mark}]`).join(', ');
+    const more = boxes.length > 5 ? ` and ${boxes.length - 5} more` : '';
+    const [what, fix] = SAY[kind];
+    doc.warnings.push({ path: doc.path, level: 'warning', message: `${boxes.length} checkbox${boxes.length === 1 ? '' : 'es'} ${what} (line ${at}${more}): ${fix}.` });
+  }
 }
 
 export function validatePlanSize(doc, raw, config) {
