@@ -2,7 +2,7 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
-## Unreleased
+## 0.115.0 — 2026-12-01
 
 - `runlist baton` with no name, in a session that claimed a plan, says the handoff is named after that plan and how to name it for other work instead (`runlist baton <slug> @<draft-file>`). `--json` carries `namedFrom`: `owned-plan`, `plan` or `slug`.
 
