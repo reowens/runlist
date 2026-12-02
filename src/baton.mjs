@@ -587,6 +587,7 @@ export async function runBaton(argv, config, opts = {}) {
     claimRelease: planPath ? { wouldRelease: wouldReleaseClaim, released: !dryRun && wouldReleaseClaim } : null,
     handoffDone: !pendingHandoff,
     savedPrompt: createdSlug,
+    namedFrom: !planPath ? 'slug' : planArg ? 'plan' : 'owned-plan',
     handoffsSetup: handoffsCreated,
   };
 
@@ -599,6 +600,11 @@ export async function runBaton(argv, config, opts = {}) {
   if (!handoffsLine && !dryRun && (planPath || replacement)) process.stderr.write(unconfiguredPromptHint(config));
   process.stderr.write(`\n${prefix}${green(verdict)}: ${createdSlug} (the next session's hud surfaces it — nothing to paste into chat)\n`);
   if (archivedPromptRepoPath) process.stderr.write(dim(`${prefix}Previous handoff preserved: ${archivedPromptRepoPath}\n`));
+  // A session that resumed a plan-linked prompt owns that plan, and a bare
+  // baton takes its name from it even when the work moved to another topic.
+  if (operationResult.namedFrom === 'owned-plan') {
+    process.stderr.write(dim(`${prefix}Named after ${repoPath}, the plan this session claimed. Work on another topic? Save it under a name for that work: runlist baton <slug> @<draft-file>\n`));
+  }
   if (planGuard) {
     process.stderr.write(dim(`${repoPath} left at \`${oldStatus}\` — it was not in-session, so there was no claim to release.\n`));
     process.stderr.write(dim(`Meant to change it? runlist set <status> ${repoPath}\n`));

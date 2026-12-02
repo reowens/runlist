@@ -546,6 +546,17 @@ syncBuiltinESMExports();
     strictEqual(r.status, 0, r.stderr);
     ok(existsSync(path.join(docsDir, 'prompts', 'resume-solo.md')));
     ok(readFileSync(path.join(plansDir, 'solo.md'), 'utf8').includes('status: active'), 'flipped to active');
+    match(r.stderr, /Named after docs\/plans\/solo\.md, the plan this session claimed\. Work on another topic\?/);
+  });
+
+  it('says where a handoff name came from only when it came from the claimed plan', () => {
+    writePlan('named', { status: 'in-session' });
+    const explicit = run(['baton', 'docs/plans/named.md', '--message', 'resume named', '--json']);
+    strictEqual(explicit.status, 0, explicit.stderr);
+    strictEqual(JSON.parse(explicit.stdout).namedFrom, 'plan');
+    const slug = run(['baton', 'library-talk', '--message', 'library']);
+    strictEqual(slug.status, 0, slug.stderr);
+    ok(!/Named after/.test(slug.stderr), slug.stderr);
   });
 
   it('stamps the created resume prompt with a `plan:` link back to its plan', () => {
