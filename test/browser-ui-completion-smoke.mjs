@@ -20,7 +20,7 @@ writeFileSync(path.join(root,'.gitignore'),'.runlist/\n');
 execFileSync('git',['init','--quiet'],{cwd:root});execFileSync('git',['add','.'],{cwd:root});execFileSync('git',['-c','user.name=UI Audit','-c','user.email=audit@example.test','-c','commit.gpgsign=false','commit','--quiet','-m','Audit fixture'],{cwd:root});
 const app=await startApp({config:await resolveConfig(root),port:0,initialPath:'docs/plans/plan-1.md',actor:owner});
 const browser=await chromium.launch({headless:true,executablePath:process.env.RUNLIST_CHROME_EXECUTABLE});
-const context=await browser.newContext({viewport:{width:1280,height:850},colorScheme:'dark'});
+const context=await browser.newContext({viewport:{width:1280,height:850},colorScheme:'dark',permissions:['clipboard-read','clipboard-write']});
 const page=await context.newPage();page.setDefaultTimeout(7000);
 const results=[],pageErrors=[];page.on('pageerror',e=>pageErrors.push(e.message));
 const save=()=>writeFileSync(path.join(artifacts,'results.json'),JSON.stringify({scope:'Shared desktop UI rendered in Chromium; isolated local fixture; no installed native-app verification',results,pageErrors},null,2));
