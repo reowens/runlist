@@ -2,6 +2,10 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- `runlist baton` with no name, in a session that claimed a plan, says the handoff is named after that plan and how to name it for other work instead (`runlist baton <slug> @<draft-file>`). `--json` carries `namedFrom`: `owned-plan`, `plan` or `slug`.
+
 ## 0.114.0 — 2026-12-01
 
 - A plan over `planSize.problemKB` (100 KB) is a warning, no longer an error, so `runlist check` does not fail for size. The message suggests consolidating the plan or splitting it into child plans (`runlist split --to child`) or a history record (`runlist split --to record`), and still lists its largest sections. A status that silences warnings still shows it.
