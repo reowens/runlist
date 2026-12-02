@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { resolveConfig } from '../src/config.mjs';
-import { readPromptHeader, runPrompts } from '../src/prompts.mjs';
+import { promptRowLines, readPromptHeader, runPrompts } from '../src/prompts.mjs';
 import { SESSION_ID_VARIABLES } from '../src/util.mjs';
 
 const bin = path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs');
@@ -1017,5 +1017,42 @@ describe('readPromptHeader', () => {
     const head = '---\ntitle: caf\u00e9 \u2014 \u{1F600}\n---\n';
     const body = 'a'.repeat(16 * 1024 - Buffer.byteLength(head) - 1) + '\u00e9\u00e9\n';
     strictEqual(header('utf8.md', head + body), head);
+  });
+});
+
+describe('promptRowLines', () => {
+  const rows = [
+    { slug: 'resume-widget-factory', label: '[PENDING] · 7d old', target: 'docs/plans/nested/widget-factory.md', change: 'changed since save', note: null },
+    { slug: 'resume-lamp', label: '[PENDING] \x1b[2m[+1 subagent]\x1b[22m · 2d old', target: undefined, change: 'unknown', note: '    children: 2-2d old' },
+  ];
+  const maxSlug = 21;
+
+  it('keeps one line per prompt when piped or when every row fits', () => {
+    const wide = [
+      '  resume-widget-factory [PENDING] · 7d old · docs/plans/nested/widget-factory.md: changed since save',
+      `  resume-lamp           ${rows[1].label}`,
+      '    children: 2-2d old',
+    ];
+    strictEqual(promptRowLines(rows, { maxSlug }).join('\n'), wide.join('\n'));
+    strictEqual(promptRowLines(rows, { maxSlug, columns: wide[0].length }).join('\n'), wide.join('\n'));
+  });
+
+  it('moves the plan to its own line on a narrow terminal', () => {
+    strictEqual(promptRowLines(rows, { maxSlug, columns: 4 + rows[0].target.length + 2 + rows[0].change.length }).join('\n'), [
+      '  resume-widget-factory [PENDING] · 7d old',
+      '    docs/plans/nested/widget-factory.md: changed since save',
+      `  resume-lamp           ${rows[1].label}`,
+      '    children: 2-2d old',
+    ].join('\n'));
+  });
+
+  it('shortens the path from the left and never exceeds the width', () => {
+    for (const columns of [60, 50, 46, 42, 36]) {
+      const lines = promptRowLines(rows, { maxSlug, columns });
+      match(lines.find(line => line.includes('.md')), /widget-factory\.md: changed since save$|…[^/]*\.md: changed since save$/);
+      for (const line of lines) ok(line.replace(/\x1b\[\d+m/g, '').length <= columns, `${columns}: ${line}`);
+    }
+    strictEqual(promptRowLines(rows, { maxSlug, columns: 36 }).slice(0, 2).join('\n'), '  resume-widget-factory\n    [PENDING] · 7d old');
+    match(promptRowLines(rows, { maxSlug, columns: 50 })[1], /^ {4}…\/widget-factory\.md: changed since save$/);
   });
 });

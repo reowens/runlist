@@ -1,5 +1,6 @@
 import { readFileSync, existsSync, openSync, readSync, closeSync } from 'node:fs';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { agentSessionSource, asString, toRepoPath, die, resolveDocPath, resolveRefPath, isArchivedPath } from './util.mjs';
 import { buildIndex, collectDocFiles, parseDocFile, resolveDocArg } from './index.mjs';
@@ -244,13 +245,13 @@ function renderPromptQueueList(index, config) {
     const age = ages.length === children.length ? `${Math.min(...ages)}-${Math.max(...ages)}d old` : 'age unknown';
     return `${age}${states.size ? `; targets: ${[...states].map(([state, count]) => `${count} ${state}`).join(', ')}` : ''}`;
   };
-  for (const { doc: p, children } of visible) {
-    const slug = path.basename(p.path, '.md').padEnd(maxSlug);
-    const status = `[${(p.status ?? 'unknown').toUpperCase()}]`;
+  const rows = visible.map(({ doc: p, children }) => {
+    const { age, target, change } = freshness.get(p);
     const badge = children.length ? ` ${dim(childCount(children))}` : '';
-    process.stdout.write(`  ${slug} ${status}${badge} · ${freshness.get(p).text}\n`);
-    if (children.length) process.stdout.write(dim(`    children: ${childFreshness(children)}\n`));
-  }
+    const note = children.length ? dim(`    children: ${childFreshness(children)}`) : null;
+    return { slug: path.basename(p.path, '.md'), label: `[${(p.status ?? 'unknown').toUpperCase()}]${badge} · ${ageText(age)}`, target, change, note };
+  });
+  for (const line of promptRowLines(rows, { maxSlug, columns: process.stdout.columns })) process.stdout.write(`${line}\n`);
   if (standalone.length) {
     const children = standalone.map(group => group.doc);
     process.stdout.write(`  ${childCount(children)} · ${childFreshness(children)}\n`);
@@ -258,6 +259,39 @@ function renderPromptQueueList(index, config) {
   if (standalone.length || visible.some(group => group.children.length)) {
     process.stdout.write(dim('\nUse `rl prompts --verbose` to expand subagent prompts.\n'));
   }
+}
+
+const ageText = age => age === null ? 'age unknown' : `${age}d old`;
+const visibleWidth = text => stripVTControlCharacters(text).length;
+
+// Shortens a path from the left, so its file name and the state after it stay
+// readable.
+function fitPath(target, room) {
+  if (target.length <= room) return target;
+  const name = `…/${path.posix.basename(target)}`;
+  if (name.length <= room) return name;
+  return `…${target.slice(-Math.max(1, room - 1))}`;
+}
+
+const targetLine = (prefix, target, change, columns) =>
+  `${prefix}${fitPath(target, columns - visibleWidth(prefix) - change.length - 2)}: ${change}`;
+
+// One line per prompt. On a terminal too narrow for the longest row, every
+// prompt's plan moves to its own indented line. Piped output has no `columns`
+// and keeps one line per prompt.
+export function promptRowLines(rows, { maxSlug, columns } = {}) {
+  const head = ({ slug, label }, pad) => `  ${slug.padEnd(pad)} ${label}`;
+  const inline = rows.map(row => `${head(row, maxSlug)}${row.target ? ` · ${row.target}: ${row.change}` : ''}`);
+  const tooWide = lines => columns > 0 && lines.some(line => visibleWidth(line) > columns);
+  const stacked = tooWide(inline);
+  const pad = stacked && tooWide(rows.map(row => head(row, maxSlug))) ? 0 : maxSlug;
+  return rows.flatMap((row, i) => [
+    ...(!stacked ? [inline[i]]
+      : tooWide([head(row, pad)]) ? [`  ${row.slug}`, `    ${row.label}`]
+        : [head(row, pad)]),
+    ...(stacked && row.target ? [dim(targetLine('    ', row.target, row.change, columns))] : []),
+    ...(row.note ? [row.note] : []),
+  ]);
 }
 
 function promptFreshness(prompts, config) {
@@ -274,7 +308,7 @@ function promptFreshness(prompts, config) {
     const time = doc.created ? new Date(doc.created).getTime() : NaN;
     const age = Number.isFinite(time) && time <= now ? Math.floor((now - time) / 86_400_000) : null;
     const target = targets[i]?.replace(/\s/g, ' ');
-    return [doc, { age, target, change: changes[i], text: `${age === null ? 'age unknown' : `${age}d old`}${target ? ` · ${target}: ${changes[i]}` : ''}` }];
+    return [doc, { age, target, change: changes[i], text: `${ageText(age)}${target ? ` · ${target}: ${changes[i]}` : ''}` }];
   }));
 }
 
@@ -346,7 +380,15 @@ function renderPromptsVerbose(index, config, { hasStatusFlag, includeArchived })
     const status = (p.status ?? 'unknown').toUpperCase();
     const arrow = target ? `  ${dim('→')} ${target}` : `  ${dim('→ (no target plan)')}`;
     const indent = child ? '    - ' : '  ';
-    process.stdout.write(`${indent}${green(slug)}  [${status}] · ${freshness.get(p).text}\n${child ? '    ' : ''}${arrow}\n`);
+    const { age, target: linked, change, text } = freshness.get(p);
+    const head = `${indent}${green(slug)}  [${status}] · `;
+    const columns = process.stdout.columns;
+    if (linked && columns > 0 && visibleWidth(head + text) > columns) {
+      const prefix = `${child ? '    ' : ''}  ${dim('→')} `;
+      process.stdout.write(`${head}${ageText(age)}\n${targetLine(prefix, linked, change, columns)}\n`);
+      return;
+    }
+    process.stdout.write(`${head}${text}\n${child ? '    ' : ''}${arrow}\n`);
   };
   for (const {doc,children} of groupPrompts(prompts)) {
     render(doc, false);

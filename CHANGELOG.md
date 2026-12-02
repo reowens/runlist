@@ -2,6 +2,10 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- `runlist prompts` in a terminal too narrow for its rows puts each prompt's plan on its own indented line, shortened from the left to fit, instead of letting it wrap. `--verbose` does the same for a row that does not fit. Piped output is unchanged.
+
 ## 0.115.0 — 2026-12-01
 
 - `runlist baton` with no name, in a session that claimed a plan, says the handoff is named after that plan and how to name it for other work instead (`runlist baton <slug> @<draft-file>`). `--json` carries `namedFrom`: `owned-plan`, `plan` or `slug`.
