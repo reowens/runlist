@@ -792,11 +792,10 @@ export function shapeChecksReadSource(doc, config) {
   return false;
 }
 
-// A plan too large for an agent to read: a warning over `planSize.warnKB`, a
-// problem over `planSize.problemKB`, with the largest sections named so the
-// author knows what to split or archive. Reported only; a plan is never cut
-// for size. Closed plans are skipped, and a status that silences warnings
-// silences only the warning tier.
+// A plan too large for an agent to read: a warning over `planSize.warnKB`, and
+// one over `planSize.problemKB` that a silencing status does not hide, with the
+// largest sections named so the author knows what to consolidate or split.
+// Never an error, and a plan is never cut for size. Closed plans are skipped.
 // A box's mark needs its tail (section.mjs BOX_STATES): `[~]` leads with
 // `Partway <date>:`, `[!]` names `blocked: <plan|decision|external|deploy>: ...`,
 // `[-]` gives its reason and `[>]` links the plan that owns it now. A live
@@ -855,15 +854,14 @@ export function validatePlanSize(doc, raw, config) {
   const largest = sectionSizes(raw, { splitOver }).slice(0, count)
     .map(({ heading, level, line, bytes: size }) => ({ heading, level, line, bytes: size }));
   const named = largest.map(s => `\`${'#'.repeat(s.level)} ${s.heading.trim()}\` (line ${s.line}, ${formatSize(s.bytes)})`);
-  const issue = {
+  doc.warnings.push({
     path: doc.path,
-    level: tier === 'problem' ? 'error' : 'warning',
-    message: `Plan is ${formatSize(bytes)}, over the ${limitKB} KB ${tier} limit (\`planSize.${tier === 'problem' ? 'problemKB' : 'warnKB'}\`). `
-      + (named.length ? `Largest sections: ${named.join('; ')}. ` : 'It has no headings to split on. ')
-      + 'Split or archive what an agent no longer needs to read.',
+    level: 'warning',
+    message: `Plan is ${formatSize(bytes)}, over the ${limitKB} KB limit (\`planSize.${tier === 'problem' ? 'problemKB' : 'warnKB'}\`). `
+      + 'Consider consolidating it, or splitting it into child plans (`runlist split --to child`) or a history record (`runlist split --to record`). '
+      + (named.length ? `Largest sections: ${named.join('; ')}.` : 'It has no headings to split on.'),
     meta: { kind: 'plan-size', tier, bytes, limitBytes: limitKB * KB, sections: largest },
-  };
-  (tier === 'problem' ? doc.errors : doc.warnings).push(issue);
+  });
 }
 
 // Doc-shape lint: soft warnings on convention drift. Doc-only.

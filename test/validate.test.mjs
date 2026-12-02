@@ -1030,7 +1030,7 @@ describe('plan size', () => {
 
   it('groups thousands in sizes over 999 KB', async () => {
     const [issue] = sizeIssues(await check(sizedPlan(1100)));
-    ok(issue.message.startsWith('Plan is 1,100 KB, over the 100 KB problem limit'), issue.message);
+    ok(issue.message.startsWith('Plan is 1,100 KB, over the 100 KB limit'), issue.message);
     ok(issue.message.includes('(line 10, 550 KB)'), issue.message);
   });
 
@@ -1042,21 +1042,23 @@ describe('plan size', () => {
     const [issue] = sizeIssues(doc);
     strictEqual(issue.level, 'warning');
     strictEqual(issue.meta.tier, 'warning');
-    ok(issue.message.includes('over the 50 KB warning limit'), issue.message);
+    ok(issue.message.includes('over the 50 KB limit'), issue.message);
     deepStrictEqual(issue.meta.sections.map(s => [s.heading, s.line]),
       [['Wicks', 10], ['Glass', lineOf('## Glass')], ['Oil', lineOf('## Oil')], ['Lantern', 8]]);
     ok(issue.meta.sections[0].bytes > issue.meta.sections[1].bytes);
     ok(issue.message.includes('`## Wicks` (line 10, 35 KB)'), issue.message);
   });
 
-  it('reports a problem over 100 KB as an error', async () => {
+  it('warns over 100 KB, never an error, and suggests consolidating or splitting', async () => {
     const doc = await check(sizedPlan(130));
-    strictEqual(doc.warnings.length, 0);
+    strictEqual(doc.errors.length, 0);
     const [issue] = sizeIssues(doc);
-    strictEqual(issue.level, 'error');
+    strictEqual(issue.level, 'warning');
     strictEqual(issue.meta.tier, 'problem');
     strictEqual(issue.meta.limitBytes, 100 * KB);
-    ok(issue.message.includes('over the 100 KB problem limit'), issue.message);
+    ok(issue.message.includes('over the 100 KB limit'), issue.message);
+    ok(issue.message.includes('Consider consolidating it, or splitting it into child plans'), issue.message);
+    ok(issue.message.includes('a history record (`runlist split --to record`)'), issue.message);
   });
 
   it('skips archived plans', async () => {
@@ -1072,7 +1074,7 @@ describe('plan size', () => {
     validatePlanSize(small, sizedPlan(10), config);
     const [warning] = sizeIssues(small);
     strictEqual(warning.meta.tier, 'warning');
-    ok(warning.message.includes('over the 5 KB warning limit'), warning.message);
+    ok(warning.message.includes('over the 5 KB limit'), warning.message);
     deepStrictEqual(warning.meta.sections.map(s => s.heading), ['Wicks']);
     const large = { type: 'plan', status: 'active', path: 'docs/lantern.md', warnings: [], errors: [] };
     validatePlanSize(large, sizedPlan(30), config);
@@ -1088,17 +1090,16 @@ describe('plan size', () => {
     deepStrictEqual(sizeIssues(off), []);
   });
 
-  it('shows in check and in doctor remaining issues, and a problem fails check', () => {
+  it('shows in check --verbose and does not fail check', () => {
     const dir = setupProject();
     writeFileSync(path.join(dir, 'lantern.md'), sizedPlan(130));
     const checked = run(['check', '--dry-run', '--json']);
     const report = JSON.parse(checked.stdout);
-    const issue = report.errors.find(i => i.meta?.kind === 'plan-size');
+    const issue = report.warnings.find(i => i.meta?.kind === 'plan-size');
     ok(issue, checked.stdout);
     strictEqual(issue.path, 'docs/lantern.md');
-    strictEqual(checked.status, 1);
-    const doctor = run(['doctor', '--dry-run']);
-    const remaining = doctor.stdout.slice(doctor.stdout.indexOf('Remaining issues'));
-    ok(remaining.includes('docs/lantern.md: Plan is'), doctor.stdout + doctor.stderr);
+    ok(!report.errors.some(i => i.meta?.kind === 'plan-size'), checked.stdout);
+    const verbose = run(['check', '--dry-run', '--verbose']);
+    ok(verbose.stdout.includes('docs/lantern.md: Plan is'), verbose.stdout + verbose.stderr);
   });
 });

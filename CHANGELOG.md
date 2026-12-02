@@ -4,6 +4,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 
 ## Unreleased
 
+- A plan over `planSize.problemKB` (100 KB) is a warning, no longer an error, so `runlist check` does not fail for size. The message suggests consolidating the plan or splitting it into child plans (`runlist split --to child`) or a history record (`runlist split --to record`), and still lists its largest sections. A status that silences warnings still shows it.
 - `runlist show <file> --from <line>` reads the file from that line without `--section`, under the same 500-line and 60 KB caps, and prints the command that continues it.
 - `runlist show` prints the open-box count above the outline (`Open boxes: N of M, listed after the outline`), so a read cut by `| head` still sees it.
 

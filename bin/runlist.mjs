@@ -739,8 +739,9 @@ pointer to \`runlist doctor\` (auto-fix) or \`runlist check --verbose\`
 (per-doc detail). Errors are always shown in full.
 With \`filing\` enabled in config, reports missing/multiple/uncategorized plan
 homes from status-bearing subject rows. These are warnings, never auto-filed.
-A live plan over \`planSize.warnKB\` (default 50) is a warning and over
-\`planSize.problemKB\` (default 100) an error, listing its largest sections.
+A live plan over \`planSize.warnKB\` (default 50) or \`planSize.problemKB\`
+(default 100) is a warning that lists its largest sections and suggests
+consolidating it or splitting it into child plans or a history record.
 
 Options:
   --verbose              Show every warning per-doc (with category collapse
