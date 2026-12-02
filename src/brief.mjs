@@ -184,6 +184,22 @@ export function sectionSizes(raw, { splitOver = Infinity } = {}) {
  * `limits.sectionBytes`. `next` is the first line not printed when cut.
  * Returns { found: false, headings } when nothing matches.
  */
+// The file from line `from` on, under the same caps as a section read.
+export function readFrom(raw, from, { limits = LIMITS } = {}) {
+  const lines = fileLines(normalizeEol(raw));
+  const total = lines.length;
+  if (from > total) return { past: true, from, total };
+  const rows = [];
+  let bytes = 0;
+  for (let n = from; n <= total; n++) {
+    bytes += Buffer.byteLength(lines[n - 1]) + 1;
+    if (rows.length >= limits.sectionLines || (rows.length && bytes > limits.sectionBytes)) break;
+    rows.push({ line: n, text: lines[n - 1] });
+  }
+  const to = rows.length ? rows[rows.length - 1].line : from - 1;
+  return { from, to, total, next: to < total ? to + 1 : null, rows };
+}
+
 export function readSection(raw, query, { from = null, limits = LIMITS } = {}) {
   const text = normalizeEol(raw);
   const { body, bodyLineOffset } = extractFrontmatter(text);

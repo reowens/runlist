@@ -72,7 +72,7 @@ describe('runlist show', () => {
 
     const text = run(['show', 'porch']);
     strictEqual(text.status, 0, text.stderr);
-    match(text.stdout, /^Porch {2}\(active\)\ndocs\/plans\/porch\.md\nOne section: runlist show docs\/plans\/porch\.md --section "<heading>"\n\nOutline: 16 lines, 1 KB \(line, heading\)\n {3}7 {2}# Porch\n {3}9 {2}## Steps\n  15 {2}## Notes\n/);
+    match(text.stdout, /^Porch {2}\(active\)\ndocs\/plans\/porch\.md\nOne section: runlist show docs\/plans\/porch\.md --section "<heading>"\n\nOpen boxes: 1 of 2, listed after the outline\nOutline: 16 lines, 1 KB \(line, heading\)\n {3}7 {2}# Porch\n {3}9 {2}## Steps\n  15 {2}## Notes\n/);
     match(text.stdout, /Open boxes: 1 of 2 \(line, text\)\n  11 {2}Set joists\n/);
     match(text.stdout, /Other fields: type, owner, updated \(--frontmatter prints them\)/);
     strictEqual(/Checklist:/.test(text.stdout), false);
@@ -105,7 +105,20 @@ describe('runlist show', () => {
     match(miss.stderr, /No heading in docs\/plans\/porch\.md matches "roof"\. Headings:\n {2}5 {2}# Porch\n {2}6 {2}## Steps\n/);
 
     strictEqual(run(['show', 'porch', 'porch', '--section', 'steps']).status, 1);
-    strictEqual(run(['show', 'porch', '--from', '3']).status, 1);
+    strictEqual(run(['show', 'porch', 'porch', '--from', '3']).status, 1);
+  });
+
+  it('reads the file from a line with --from alone, and refuses a line past the end', () => {
+    setup();
+    write('docs/plans/porch.md', '---\ntype: plan\nstatus: active\n---\n# Porch\n## Steps\n- [ ] Set joists\n## Notes\nTreat the wood.\n');
+    const r = run(['show', 'porch', '--from', '8']);
+    strictEqual(r.status, 0, r.stderr);
+    match(r.stdout, /^docs\/plans\/porch\.md lines 8 to 9 of 9:\n8\t## Notes\n9\tTreat the wood\.\n$/);
+    const json = JSON.parse(run(['show', 'porch', '--from', '8', '--json']).stdout);
+    deepStrictEqual([json.from, json.to, json.total, json.next], [8, 9, 9, null]);
+    const past = run(['show', 'porch', '--from', '40']);
+    strictEqual(past.status, 1);
+    match(past.stderr, /has 9 lines; --from 40 is past its end/);
   });
 
   it('reads a section by its leading number or a heading copied from the outline, and lists candidates when more than one matches', () => {
@@ -151,7 +164,7 @@ describe('runlist show', () => {
     strictEqual(res.status, 0, res.stderr);
     match(res.stdout, /\n {3}7 {2}### Phase 1 — Frame ✅ {2}\[1\/2\] {2}\(marked shipped; 1 open\)\n→ 10 {2}### Phase 2 — Boards ⬜ {2}\[0\/1\]\n/);
     match(res.stdout, /Open boxes: 2 of 3 \(line, text\)\n {2}Phase 1 — Frame ✅\n {5}9 {2}Blocking\n {2}Phase 2 — Boards ⬜\n {4}11 {2}Lay boards\n/);
-    match(res.stdout, /^Deck {2}\(active\)\ndocs\/plans\/deck\.md\nNext: runlist show docs\/plans\/deck\.md --section "Phase 2 — Boards"\n\nOutline:/);
+    match(res.stdout, /^Deck {2}\(active\)\ndocs\/plans\/deck\.md\nNext: runlist show docs\/plans\/deck\.md --section "Phase 2 — Boards"\n\nOpen boxes: 2 of 3, listed after the outline\nOutline:/);
     const [card] = JSON.parse(run(['show', 'deck', '--json']).stdout);
     deepStrictEqual(card.brief.activePhase, { line: 10, heading: 'Phase 2 — Boards ⬜' });
   });

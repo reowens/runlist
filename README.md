@@ -1524,6 +1524,7 @@ detail.
 runlist show docs/plans/shelf.md          # card, outline and open boxes with line numbers
 runlist show shelf --section "Phase 2"    # one section (-s is the short form)
 runlist show shelf -s "Phase 2" --from 80 # continue at a source line
+runlist show shelf --from 400             # the file from line 400, same caps
 runlist show shelf --all                 # every open box (default: first 30)
 runlist show shelf --card                # card only
 runlist show shelf --frontmatter         # frontmatter, with long values collapsed

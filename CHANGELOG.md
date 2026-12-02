@@ -2,6 +2,11 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- `runlist show <file> --from <line>` reads the file from that line without `--section`, under the same 500-line and 60 KB caps, and prints the command that continues it.
+- `runlist show` prints the open-box count above the outline (`Open boxes: N of M, listed after the outline`), so a read cut by `| head` still sees it.
+
 ## 0.113.0 — 2026-12-01
 
 - A box carries 1 of 6 marks, each non-done mark with a required tail: `[ ]` open, `[x]` done, `[~]` started (its text leads with `Partway <date>:` and where it stopped), `[!]` blocked (`blocked: plan:`, `decision:`, `external:` or `deploy:` and what), `[-]` closed with nothing owed (its reason) and `[>]` moved to another plan (`moved:` and a link to the plan that owns it). Started and blocked boxes count as open; closed and moved boxes leave the count. `runlist check` warns on a missing tail, a `moved:` link that does not resolve and any other mark; `runlist show` labels started and blocked boxes.

@@ -3,7 +3,7 @@ import { createGateReader, gateSummary, gateLines } from './gates.mjs';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { extractFrontmatter, normalizeEol, parseSimpleFrontmatter } from './frontmatter.mjs';
-import { buildBrief, collapseFrontmatter, cut, LIMITS, readSection, SURVEY_LIMITS } from './brief.mjs';
+import { buildBrief, collapseFrontmatter, cut, LIMITS, readFrom, readSection, SURVEY_LIMITS } from './brief.mjs';
 import { buildIndex, parseDocFile, resolveDocArg } from './index.mjs';
 import { childLine, childrenByParent, loadIndex } from './children.mjs';
 import { resolveBodyLinkTarget } from './body-link.mjs';
@@ -115,7 +115,6 @@ function parseShowArgs(args) {
     else opts.targets.push(a);
   }
   if (opts.from != null) {
-    if (opts.section == null) die('--from continues a --section read; name the section too');
     const n = Number(opts.from);
     if (!Number.isInteger(n) || n < 1) die(`--from takes a line number, got: ${opts.from}`);
     opts.from = n;
@@ -124,6 +123,29 @@ function parseShowArgs(args) {
 }
 
 const pad = (n, width) => String(n).padStart(width);
+
+function runFrom(target, opts, config) {
+  const abs = resolveDocArg(target, config);
+  const rel = toRepoPath(abs, config.repoRoot);
+  const r = readFrom(readFileSync(abs, 'utf8'), opts.from);
+  const again = from => `runlist show ${shellQuote(rel)} --from ${from}`;
+  if (opts.json) {
+    const out = r.past ? { path: rel, error: 'past the end', from: r.from, total: r.total } : { path: rel, ...r, ...(r.next ? { continue: again(r.next) } : {}) };
+    process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
+    if (r.past) process.exitCode = 1;
+    return;
+  }
+  if (r.past) {
+    process.stderr.write(`${rel} has ${r.total} lines; --from ${r.from} is past its end.\n`);
+    process.exitCode = 1;
+    return;
+  }
+  const width = String(r.to).length;
+  const out = [`${rel} lines ${r.from} to ${r.to} of ${r.total}:`];
+  for (const row of r.rows) out.push(`${pad(row.line, width)}\t${row.text}`);
+  if (r.next) out.push(`(cut at line ${r.to}; the file runs to ${r.total}. Next: ${again(r.next)})`);
+  process.stdout.write(out.join('\n') + '\n');
+}
 
 function runSection(target, opts, config) {
   const abs = resolveDocArg(target, config);
@@ -208,7 +230,9 @@ function renderBrief(card, brief) {
   const out = [];
   const width = String(brief.lines).length;
   const kb = Math.max(1, Math.round(brief.bytes / 1024));
-  out.push('', `Outline: ${brief.lines.toLocaleString('en-US')} lines, ${kb} KB (line, heading)`);
+  const boxTotal = brief.boxes.open + brief.boxes.done;
+  if (boxTotal) out.push('', `Open boxes: ${brief.boxes.open} of ${boxTotal}, listed after the outline`);
+  out.push(...(boxTotal ? [] : ['']), `Outline: ${brief.lines.toLocaleString('en-US')} lines, ${kb} KB (line, heading)`);
   if (!brief.outline.length) out.push('  (no headings)');
   for (const h of brief.outline) {
     const gutter = h.phase?.active ? '→ ' : '  ';
@@ -239,10 +263,15 @@ function renderBrief(card, brief) {
 
 export function runShow(args, config) {
   const opts = parseShowArgs(args);
-  if (!opts.targets.length) die('Usage: runlist show <file...> [--section "<heading>" [--from <line>]] [--all] [--card] [--frontmatter] [--json]');
+  if (!opts.targets.length) die('Usage: runlist show <file...> [--section "<heading>"] [--from <line>] [--all] [--card] [--frontmatter] [--json]');
   if (opts.section != null) {
     if (opts.targets.length > 1) die('--section reads one file; name one');
     runSection(opts.targets[0], opts, config);
+    return;
+  }
+  if (opts.from != null) {
+    if (opts.targets.length > 1) die('--from reads one file; name one');
+    runFrom(opts.targets[0], opts, config);
     return;
   }
   const limits = opts.targets.length > 1 ? SURVEY_LIMITS : LIMITS;

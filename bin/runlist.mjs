@@ -1903,7 +1903,9 @@ Metadata and lifecycle changes continue through the CLI. Ctrl+C stops the app.
   runlist show <file> --section "<heading>"
                                 that section, every line numbered, to the next
                                 heading at the same or a higher level
-      --from <line>             continue a section read that was cut
+      --from <line>             continue a section read that was cut; without
+                                --section, the file from that line, under the
+                                same caps
       --all                     every open box, not the first 30
       --card                    the card only
       --frontmatter             the frontmatter as written, long values collapsed
@@ -1915,7 +1917,8 @@ heading matches case-insensitively: exact first, then as a prefix, then as a
 substring; other matches are named. A section read stops at 500 lines or
 60 KB and prints the command that continues it. Headings and boxes inside code
 fences are ignored. Several files at once get a shorter outline each.
-There is no --lines option; continue with --section "<heading>" --from <line>.
+There is no --lines option; continue with --section "<heading>" --from <line>,
+or read on from any line with --from <line> alone.
 
 A phase heading shows its own boxes as [done/total], → marks the active phase
 (the one \`use\` would point at), and a marker its boxes contradict is named
