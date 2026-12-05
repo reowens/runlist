@@ -8,7 +8,7 @@ AI-assisted development workflows where documents need to remain current and
 safe to mutate.
 
 - Zero runtime dependencies
-- Node.js 20 or newer
+- Node.js 22 or newer
 - Runtime support for Linux, macOS, and Windows
 - Type-aware lifecycle rules for plans, docs, and saved prompts
 

@@ -323,7 +323,7 @@ describe('Codex plugin distribution', () => {
   });
 
   it('ships the Codex plugin files in the npm tarball', () => {
-    const packed = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['pack', '--dry-run', '--json'], {
+    const packed = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['pack', '--dry-run', '--json', '--silent'], {
       cwd: root, encoding: 'utf8', shell: process.platform === 'win32',
     });
     strictEqual(packed.status, 0, packed.stderr);

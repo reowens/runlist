@@ -24,10 +24,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: ['22.12.0', '26.13.0']
+        node: ['22.12.0', '26.14.0']
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6.1.0
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  # v6.5.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: ${{ matrix.node }}
       - name: Require an explicit immutable provider selection
@@ -41,8 +41,8 @@ jobs:
       - run: npm ci --prefix desktop --ignore-scripts
       - name: Pinned Cargo for bundle notices
         run: |
-          rustup toolchain install 1.99.1 --profile minimal
-          rustup override set 1.99.1
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup override set 1.100.1
       - name: Prepare the pinned packaged engine without a window
         run: npm --prefix desktop run prepare:bundle
       - name: Fresh native consumer, required actual provider and packaged helper

@@ -31,4 +31,5 @@ step bundle-tests npm --prefix desktop run test:bundle
 export RUNLIST_PACKAGE_REPORT=/output/linux-packages.json
 step installer-tests npm --prefix desktop run test:linux-packages
 mkdir /output/installers
-find desktop/src-tauri/target/release/bundle -type f \( -name '*.deb' -o -name '*.AppImage' \) -exec cp '{}' /output/installers/ \;
+bundle=desktop/src-tauri/target/release/bundle
+cp -- "$bundle"/deb/*.deb "$bundle"/appimage/*.AppImage /output/installers/
