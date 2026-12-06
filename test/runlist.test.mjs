@@ -1366,7 +1366,7 @@ updated: 2026-05-26`);
     match(r.stderr + r.stdout, /already in the runlist/);
   });
 
-  it('promotes a plain plan (no runlist) into a hub', () => {
+  it('promotes a plain plan using the canonical hub field', () => {
     const plans = setupProject();
     writeDoc(plans, 'plain.md', `type: plan
 status: active
@@ -1376,7 +1376,7 @@ updated: 2026-05-26`);
     const r = run(['add', 'docs/plans/plain.md', 'alpha', 'beta']);
     strictEqual(r.status, 0, `stderr: ${r.stderr}`);
     const hub = readFileSync(path.join(plans, 'plain.md'), 'utf8');
-    match(hub, /runlist:\n  - plain-01-alpha\.md\n  - plain-02-beta\.md/);
+    match(hub, /hub:\n  - plain-01-alpha\.md\n  - plain-02-beta\.md/);
     ok(existsSync(path.join(plans, 'plain-01-alpha.md')));
     ok(existsSync(path.join(plans, 'plain-02-beta.md')));
   });

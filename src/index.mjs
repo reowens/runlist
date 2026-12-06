@@ -1,4 +1,5 @@
 import { referenceValues } from './reference-values.mjs';
+import { hubOrderConflict } from './hub.mjs';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
@@ -461,6 +462,7 @@ export function parseDocFile(filePath, config, opts = {}) {
   const refFields = {};
   const refFieldDirections = {};
   for (const field of [...(config.referenceFields.bidirectional || []), ...(config.referenceFields.unidirectional || [])]) {
+    if (field === 'hub' && !Object.hasOwn(parsedFrontmatter, field)) continue;
     const { paths, directions } = referenceValues(parsedFrontmatter[field]);
     refFields[field] = paths;
     refFieldDirections[field] = directions;
@@ -516,6 +518,9 @@ export function parseDocFile(filePath, config, opts = {}) {
 
   for (const w of fmWarnings) {
     doc.warnings.push({ path: relativePath, level: 'warning', message: w.message });
+  }
+  if ((!doc.type || doc.type === 'plan') && hubOrderConflict(parsedFrontmatter)) {
+    doc.errors.push({ path: relativePath, level: 'error', message: 'Conflicting hub: and runlist: membership. Reconcile the ordered lists before migrating.' });
   }
 
   if (!fast) {

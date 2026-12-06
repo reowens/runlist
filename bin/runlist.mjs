@@ -1073,6 +1073,9 @@ Modes:
                          history; a "Migrated to v0.21 template" entry
                          in their Version History would be misleading).
   --migrate-template --json  Machine-readable result.
+  --migrate-hubs [path] Preview moving live plans' ordered runlist: fields
+                         to hub:. Use --apply to write. Conflicting fields
+                         are reported before any files are changed.
   --frontmatter-fix [path]  Repair only that document when supplied; otherwise auto-fix the long-frontmatter warnings that
                          \`runlist check\` flags: \`current_state\` >1500 chars
                          or \`next_step\` >800 chars. Truncates the
@@ -1085,9 +1088,8 @@ Modes:
   --project              Report CLI/project version skew, generated command
                          drift, and detectable deprecated command mentions.
 
---apply (or --yes) opts into writes for the default auto-fix pass.
-Sub-modes (--statuses, --migrate-*, --frontmatter-fix, --project) keep their
-existing contracts: they write by default and honor --dry-run.`,
+--apply (or --yes) opts into writes for the default auto-fix pass and
+--migrate-hubs. Other repair sub-modes write by default and honor --dry-run.`,
 
   'sync-status': `runlist sync-status — rewrite hub rows whose printed status drifted
 
@@ -1239,7 +1241,7 @@ Examples:
 
 Hubs and decisions:
   runlist new hub <slug>                     # coordination hub (a plan)
-  runlist new hub <slug> --runlist a,b,c     # sprint hub plus child plans
+  runlist new hub <slug> --hub a,b,c         # ordered hub plus child plans
   runlist new hub <slug> --roadmap           # roadmap hub
   runlist new decision <plan> --question "<question>" [--answers "<…>"] @record.md
                        Adds a numbered question at the end of the plan's
@@ -1252,11 +1254,11 @@ Hubs and decisions:
                        --answers is added to its end. Decision records a plan
                        already holds stay as written; none is written.
 
-Scaffolding runlists (plans only):
-  --runlist <a,b,c>    Create a sprint runlist hub plus one child plan per slug.
-                       The hub carries \`runlist: [<hub>-01-a.md, <hub>-02-b.md, …]\`
-                       and an \`## Order of operations\` list; each child is a
-                       \`planned\` stub with a \`parent_plan:\` back-ref. Children
+Scaffolding hubs (plans only):
+  --hub <a,b,c>        Create an ordered hub with hub: and one child per slug.
+  --runlist <a,b,c>    Legacy spelling. Create the same hub using runlist:.
+                       Both add an \`## Order of operations\` list; each child is
+                       a \`planned\` stub with a \`parent_plan:\` back-ref. Children
                        are named by the documented \`<hub>-NN-<slug>\` convention.
   --coordination       Create a prose-first coordination hub: \`execution_mode:
                        coordination\` + a \`## Ranked queue\` skeleton (no children).
@@ -1265,9 +1267,9 @@ Scaffolding runlists (plans only):
                        \`## Runlists\` skeleton. A roadmap composes *runlists* (not
                        leaf plans) and rolls their done/total up — see
                        \`runlist roadmap\`. Wire child runlists via \`related_plans:\`.
-  (\`--runlist\`, \`--coordination\`, \`--roadmap\` are mutually exclusive.)
+  (\`--hub\` / \`--runlist\`, \`--coordination\`, \`--roadmap\` are mutually exclusive.)
 
-  runlist new plan auth-revamp --runlist extract,rewrite,cleanup
+  runlist new plan auth-revamp --hub extract,rewrite,cleanup
   runlist new plan platform --coordination
   runlist new plan q3 --roadmap
 
@@ -2256,8 +2258,9 @@ function changesDocuments(command, args) {
   if (command === 'split') return args.includes('--apply');
   if (command === 'lint' || command === 'check') return args.includes('--fix') || (command === 'check' && args.includes('--fix-citations'));
   // Not the transaction, claim and session tools: they are how a stuck move or
-  // claim is resolved, so nothing may run ahead of them.
-  if (command === 'doctor') return (args.includes('--apply') || args.includes('--yes')) && !args.some(arg => ['--transactions', '--claims', '--session'].includes(arg));
+  // claim is resolved, so nothing may run ahead of them. Hub migration also
+  // needs to preflight its full batch before any document changes.
+  if (command === 'doctor') return (args.includes('--apply') || args.includes('--yes')) && !args.some(arg => ['--transactions', '--claims', '--session', '--migrate-hubs'].includes(arg));
   return false;
 }
 
@@ -2389,7 +2392,8 @@ async function main() {
     || args.includes('--project') || args.includes('--prompts')
   );
   const doctorExplicitApply = args.includes('--apply') || args.includes('--yes');
-  const effectiveDryRun = dryRun || (command === 'doctor' && !doctorSubMode && !doctorExplicitApply);
+  const doctorPreview = command === 'doctor' && (!doctorSubMode || args.includes('--migrate-hubs')) && !doctorExplicitApply;
+  const effectiveDryRun = dryRun || doctorPreview;
   const passiveMachineContext = command === 'agent-context' || command === 'config' || command === 'setup'
     || (command === 'context' && args.includes('--json') && args.includes('--compact'));
   // Git/frontmatter drift is validation work, not index construction. Keep the
@@ -2858,18 +2862,11 @@ async function main() {
     return;
   }
   if (command === 'doctor') {
-    // 0.37.0 (F4): the default auto-fix loop previews by default; --apply
-    // (alias --yes) writes. Explicit --dry-run still works and wins over
-    // --apply (safety prevails). The F4 flip applies ONLY to the default
-    // auto-fix path — sub-modes (--statuses, --migrate-template,
-    // --migrate-prompts) keep their existing "write unless --dry-run"
-    // contract because they're explicit one-shots the user opted into.
-    const doctorDryRun = doctorSubMode ? dryRun : (dryRun || !doctorExplicitApply);
     const filtered = restArgs.filter(a => a !== '--apply' && a !== '--yes');
     const { runDoctor } = await import('../src/doctor.mjs');
     // Awaited because --claims releases through `runSet`, which is async; the
     // other modes return undefined and are unaffected.
-    await runDoctor(filtered, config, { dryRun: doctorDryRun });
+    await runDoctor(filtered, config, { dryRun: effectiveDryRun });
     return;
   }
   if (command === 'statuses') { const { runStatuses } = await import('../src/statuses.mjs'); await runStatuses(restArgs, config, { dryRun, type: typeArg }); return; }

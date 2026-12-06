@@ -1,7 +1,7 @@
 import { createGateReader, gateSummary } from './gates.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { extractFrontmatter, parseSimpleFrontmatter, replaceFrontmatter } from './frontmatter.mjs';
+import { extractFrontmatter, parseSimpleFrontmatter, replaceFrontmatter, rewriteFrontmatterField } from './frontmatter.mjs';
 import { extractFirstHeading } from './extractors.mjs';
 import {
   asString,
@@ -14,7 +14,7 @@ import {
   toSlug,
   warn,
 } from './util.mjs';
-import { detectBodyRunlistRefs, isCoordinationHub, isRoadmapHub } from './hub.mjs';
+import { detectBodyRunlistRefs, hubOrderConflict, hubOrderField, isCoordinationHub, isRoadmapHub } from './hub.mjs';
 import { buildIndex, resolveDocArg } from './index.mjs';
 import { runlistChildContent, slugify, titleize } from './new.mjs';
 import { bold, cyan, dim, green, red, yellow } from './color.mjs';
@@ -62,7 +62,7 @@ export function buildRunlistIndex(index, config) {
   const hubs = new Map();
   const childToHub = new Map();
   for (const hub of index.docs) {
-    const refs = hub.refFields?.runlist ?? [];
+    const refs = hub.refFields?.[hubOrderField(hub.refFields)] ?? [];
     if (refs.length === 0) continue;
     const hubDir = path.dirname(path.join(config.repoRoot, hub.path));
 
@@ -278,7 +278,7 @@ function resolveHubInput(input, config) {
   return resolveDocArg(input, config, { dieOnMiss: false });
 }
 
-// Read a hub plan's `runlist:` and resolve each entry to a repo-relative path
+// Resolve a hub plan's ordered entries to repo-relative paths
 // plus its current status. Missing files are reported with `missing: true`;
 // callers decide how to render them. Pure: no IO beyond file reads.
 function resolveRunlistRefs(refs, hubAbsPath, config) {
@@ -359,11 +359,16 @@ function resolveHubNextPickup(hubDoc, hubDir, resolveRef, archiveStatuses, confi
   return null;
 }
 
+function readOrderedRefs(fm, displayPath) {
+  if (hubOrderConflict(fm)) die(`${displayPath}: conflicting hub: and runlist: membership. Reconcile the ordered lists first.`);
+  return normalizeStringList(fm[hubOrderField(fm)]);
+}
+
 function readRunlistChildren(hubAbsPath, config) {
   const raw = readFileSync(hubAbsPath, 'utf8');
   const { frontmatter: fmRaw, body } = extractFrontmatter(raw);
   const fm = parseSimpleFrontmatter(fmRaw);
-  const refs = normalizeStringList(fm.runlist);
+  const refs = readOrderedRefs(fm, toRepoPath(hubAbsPath, config.repoRoot));
 
   if (refs.length > 0) {
     return { children: resolveRunlistRefs(refs, hubAbsPath, config), source: 'frontmatter' };
@@ -530,7 +535,7 @@ async function runRunlistAdd(positional, config, { dryRun, json, testHooks }) {
   const { frontmatter: hubFmRaw } = extractFrontmatter(hubRaw);
   if (hubFmRaw == null) die(`Hub ${hubRepoPath} has no frontmatter.`);
   const hubFm = parseSimpleFrontmatter(hubFmRaw);
-  const existingRefs = normalizeStringList(hubFm.runlist);
+  const existingRefs = readOrderedRefs(hubFm, hubRepoPath);
   const isCoord = hubFm.execution_mode === 'coordination';
 
   // Coordination hubs keep their order in the body (`## Ranked queue` /
@@ -672,7 +677,7 @@ function syncOrderList(body, orderedRefs, titleFor) {
   return body.slice(0, headingEnd) + newLines.join('\n') + body.slice(sectionEnd);
 }
 
-// Authoritative hub write: set `runlist:` to `newRefs`, bump `updated:`, and
+// Authoritative hub write: set the ordered field to `newRefs`, bump `updated:`, and
 // resync the body order list. Shared by add/remove/reorder so all three keep
 // the frontmatter array and the body link list consistent.
 function hubRunlistUpdate(hubAbs, newRefs, config, today, expectedRaw, added = []) {
@@ -684,7 +689,14 @@ function hubRunlistUpdate(hubAbs, newRefs, config, today, expectedRaw, added = [
   const titleFor = (ref) => titles.get(ref.split('/').pop()) ?? titleize(path.basename(ref, '.md'));
   return { path: hubAbs, expectedContent: expectedRaw, render: raw => {
     const { frontmatter: fmRaw, body } = extractFrontmatter(raw);
-    let newFm = upsertFrontmatterField(fmRaw, 'runlist', serializeBlockArray('runlist', newRefs));
+    const fm = parseSimpleFrontmatter(fmRaw);
+    const field = hubOrderField(fm) ?? 'hub';
+    let newFm = rewriteFrontmatterField(fmRaw, field, serializeBlockArray(field, newRefs));
+    // If both keys were already present and agreed, preserve that agreement
+    // until the explicit migration removes the legacy field.
+    if (field === 'hub' && Object.hasOwn(fm, 'runlist')) {
+      newFm = rewriteFrontmatterField(newFm, 'runlist', serializeBlockArray('runlist', newRefs));
+    }
     newFm = upsertFrontmatterField(newFm, 'updated', `updated: ${today}`);
     const newBody = syncOrderList(body, newRefs, titleFor);
     return `---\n${newFm}\n---\n${newBody}`;
@@ -756,9 +768,9 @@ function loadSprintHub(hubInput, verb, config) {
   const raw = readFileSync(hubAbs, 'utf8');
   const { frontmatter: fmRaw } = extractFrontmatter(raw);
   const fm = fmRaw == null ? {} : parseSimpleFrontmatter(fmRaw);
-  const existingRefs = normalizeStringList(fm.runlist);
+  const existingRefs = readOrderedRefs(fm, hubRepoPath);
   if (existingRefs.length === 0) {
-    die(`${hubRepoPath} has no \`runlist:\` array to ${verb} from.` +
+    die(`${hubRepoPath} has no \`runlist:\` array or \`hub:\` array to ${verb} from.` +
       (fm.execution_mode === 'coordination' ? ' (It is a coordination hub — order lives in the body.)' : '') +
       ' To put a plan under it or take one out, use `runlist parent <plan> ' + hubRepoPath + '` or `runlist parent <plan> --clear`.');
   }

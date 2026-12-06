@@ -1,4 +1,6 @@
-// Hub primitives: what counts as a hub, and how to read a hub's body tables.
+import { normalizeStringList } from './util.mjs';
+
+// Hub primitives: what counts as a hub, and how to read a hub's order.
 //
 // This module is deliberately a LEAF — it imports nothing from runlist. The hub
 // predicates used to live in `runlist.mjs`, but `runlist.mjs` imports
@@ -12,7 +14,7 @@
 // plans — a "runlist" in the platform sense (master-runlist, ai-runlist, …)
 // rather than a strictly-ordered frontmatter `runlist:` sprint. The signal is
 // already in frontmatter (`execution_mode: coordination`), with the
-// `*-runlist` / `runlist` naming convention as a fallback for the few hubs that
+// `*-hub` / `*-runlist` / `runlist` naming convention as a fallback for hubs that
 // predate the field. These plans aren't units of executable work — they're
 // navigation maps — so the triage view tags them and lifts them out of the
 // leaf-plan flow rather than treating them as one more active plan.
@@ -29,8 +31,12 @@ export function isCoordinationHub(doc) {
   // for hubs that predate the field, so a plan ABOUT runlists that declares
   // `implementation` stays a plan. Same rule as the slug nudge in validate.mjs.
   if (doc.executionMode) return false;
-  const base = (doc.path.split('/').pop() || '').replace(/\.md$/, '');
-  return base === 'runlist' || base.endsWith('-runlist');
+  return hasImplicitHubName(doc.path);
+}
+
+export function hasImplicitHubName(documentPath) {
+  const base = (documentPath.split('/').pop() || '').replace(/\.md$/, '');
+  return base === 'runlist' || base.endsWith('-runlist') || base.endsWith('-hub');
 }
 
 // A *roadmap* is the tier-3 hub: a coordination hub whose children are themselves
@@ -45,9 +51,25 @@ export function isRoadmapHub(doc) {
   return doc.executionMode === 'roadmap';
 }
 
-// A *sprint hub* declares its ordered children in frontmatter (`runlist:`).
+// Prefer the new spelling whenever the document declares it, including when
+// its list is empty. Callers that write check for conflicting dual keys.
+export function hubOrderField(fields) {
+  if (fields?.hub !== undefined) return 'hub';
+  if (fields?.runlist !== undefined) return 'runlist';
+  return null;
+}
+
+export function hubOrderConflict(fields) {
+  if (fields.hub === undefined || fields.runlist === undefined) return false;
+  const canonical = normalizeStringList(fields.hub);
+  const legacy = normalizeStringList(fields.runlist);
+  return canonical.length !== legacy.length || canonical.some((ref, i) => ref !== legacy[i]);
+}
+
+// A *sprint hub* declares its ordered children in frontmatter.
 export function isSprintHub(doc) {
-  return (doc?.refFields?.runlist ?? []).length > 0;
+  const fields = doc?.refFields;
+  return (fields?.[hubOrderField(fields)] ?? []).length > 0;
 }
 
 // Every shape of hub: a frontmatter sprint, a coordination map, or a roadmap.

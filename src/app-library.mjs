@@ -6,7 +6,7 @@ import { collectDocFiles } from './index.mjs';
 import { authorizeManagedSource } from './managed-path.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { extractFirstHeading } from './extractors.mjs';
-import { isHubDoc, detectBodyRunlistRefs } from './hub.mjs';
+import { isHubDoc, detectBodyRunlistRefs, hubOrderField } from './hub.mjs';
 import { normalizeStringList } from './util.mjs';
 import { getStageDefinitions, readPlanStage, readShipsFrontmatter } from './stages.mjs';
 import { referenceValues } from './reference-values.mjs';
@@ -26,7 +26,8 @@ async function readHeader(fd,size) {
   return {source,bytesRead:length};
 }
 export function libraryKind(fm,documentPath) {
-  return isHubDoc({type:fm.type,path:documentPath,executionMode:fm.execution_mode,refFields:{runlist:list(fm.runlist)}}) ? 'hub' : fm.type==='plan' ? 'plan' : 'document';
+  const field = hubOrderField(fm);
+  return isHubDoc({type:fm.type,path:documentPath,executionMode:fm.execution_mode,refFields:{hub:list(fm[field])}}) ? 'hub' : fm.type==='plan' ? 'plan' : 'document';
 }
 export function matchesLibraryStage(row, stage) {
   return !stage || row.kind==='plan' && (stage==='@unset'?row.stage===null&&!row.stageInvalid:stage==='@invalid'?row.stageInvalid:row.stage===(stage.startsWith('word:')?stage.slice(5):stage));
@@ -119,7 +120,7 @@ export function createDocumentLibrary(config,{refreshMs=15_000}={}) {
     return candidates.map(p=>byPath.get(p)).find(Boolean)??null;
   }
   function relations(documentPath,fm,body) {
-    const parentRefs=normalizeStringList(fm.parent_plan),members=[...new Set([...normalizeStringList(fm.runlist),...(libraryKind(fm,documentPath)==='hub'?detectBodyRunlistRefs(body):[])])];
+    const parentRefs=normalizeStringList(fm.parent_plan),members=[...new Set([...normalizeStringList(fm[hubOrderField(fm)]),...(libraryKind(fm,documentPath)==='hub'?detectBodyRunlistRefs(body):[])])];
     const groups=[['Parent hub',parentRefs],['Hub members',members],['Related plans',normalizeStringList(fm.related_plans)],['Related documents',normalizeStringList(fm.related_docs)]];
     const result=groups.flatMap(([label,refs])=>refs.map(ref=>({label,ref,target:resolve(ref,documentPath)})));
     // Parent back-pointers are membership evidence, not arbitrary body links.

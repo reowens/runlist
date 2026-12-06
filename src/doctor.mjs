@@ -15,6 +15,7 @@ import { checkClaudeCommands, removeGeneratedSlashCommands } from './claude-comm
 import { checkSkillDrift } from './skill-drift.mjs';
 import { runMigrateTemplate } from './migrate-template.mjs';
 import { runMigratePrompts } from './migrate-prompts.mjs';
+import { runMigrateHubs } from './migrate-hubs.mjs';
 import { runFrontmatterFix } from './frontmatter-fix.mjs';
 import { normalizeEol } from './frontmatter.mjs';
 import { die, isArchivedPath, runlistVersion, relTime, toRepoPath } from './util.mjs';
@@ -283,6 +284,10 @@ export function runDoctor(argv, config, opts = {}) {
   }
   if (argv.includes('--migrate-prompts')) {
     runMigratePrompts(argv, config, opts);
+    return;
+  }
+  if (argv.includes('--migrate-hubs')) {
+    runMigrateHubs(config, { ...opts, files: argv.filter(arg => !arg.startsWith('-')), json: argv.includes('--json') });
     return;
   }
   if (argv.includes('--frontmatter-fix')) {

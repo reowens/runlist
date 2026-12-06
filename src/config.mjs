@@ -144,7 +144,7 @@ const DEFAULTS = {
     // resolver work without config. Override by setting `referenceFields`
     // in your config — your value fully replaces (no per-field merge).
     bidirectional: ['related_plans', 'related_docs'],
-    unidirectional: ['parent_plan', 'runlist'],
+    unidirectional: ['parent_plan', 'hub', 'runlist'],
   },
 
   templates: {},
@@ -631,6 +631,17 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
   config.referenceFields.unidirectional = [...new Set([
     ...(config.referenceFields.unidirectional ?? []), 'yardstick_into',
   ])];
+  // Existing configurations may explicitly list only the old ordered key.
+  // Keep both spellings visible to validation and the reference rewriter.
+  const referenceFields = [
+    ...(config.referenceFields.bidirectional ?? []),
+    ...config.referenceFields.unidirectional,
+  ];
+  if (referenceFields.includes('runlist') && !referenceFields.includes('hub')) {
+    config.referenceFields.unidirectional.push('hub');
+  } else if (referenceFields.includes('hub') && !referenceFields.includes('runlist')) {
+    config.referenceFields.unidirectional.push('runlist');
+  }
 
   const dependencyField = config.dependencyField;
   if (typeof dependencyField !== 'string' || !/^[A-Za-z_][\w-]*$/.test(dependencyField)) throw new Error('dependencyField must be a frontmatter key.');

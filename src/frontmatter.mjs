@@ -39,6 +39,31 @@ export function replaceFrontmatter(raw, newFrontmatter) {
   return `---\n${newFrontmatter}\n---\n${body}`;
 }
 
+// Rewrite one top-level field using the same value boundaries as the parser.
+// Empty-valued keys can have list entries separated by comments and blank lines.
+export function rewriteFrontmatterField(frontmatter, key, replacement) {
+  const lines = frontmatter.split('\n');
+  const prefix = `${key}:`;
+  const start = lines.findIndex(line => line.startsWith(prefix));
+  if (start < 0) return replacement === null ? frontmatter : [frontmatter.trimEnd(), replacement].filter(Boolean).join('\n');
+
+  const value = lines[start].slice(prefix.length).trim();
+  lines.splice(start, 1);
+  const block = value.match(/^([>|])([-+])?$/);
+  if (block) {
+    let { consumed } = collectBlockScalar(lines, start, block[1], block[2]);
+    while (consumed > 0 && !lines[start + consumed - 1].trim()) consumed--;
+    lines.splice(start, consumed);
+  } else if (!value) {
+    for (let i = start; i < lines.length && !/^[A-Za-z0-9_-]+:/.test(lines[i]);) {
+      if (/^\s*-\s+/.test(lines[i])) lines.splice(i, 1);
+      else i++;
+    }
+  }
+  if (replacement !== null) lines.splice(start, 0, replacement);
+  return lines.join('\n');
+}
+
 // Parses our YAML subset. Optional `warnings` array receives non-fatal
 // structural issues (e.g. duplicate keys) — caller decides whether to surface
 // them. Default behavior is unchanged: keep first occurrence of a duplicate

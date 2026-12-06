@@ -10,6 +10,7 @@ import { assessmentIssues } from './yardstick.mjs';
 import { RETIRED_PROMPT_STATUSES } from './naming.mjs';
 import { sectionSizes } from './brief.mjs';
 import { namesQuestion, openBoxes, openQuestionRows, questionSettings } from './questions.mjs';
+import { hasImplicitHubName, hubOrderField, isSprintHub } from './hub.mjs';
 
 const NOW = new Date();
 
@@ -489,8 +490,9 @@ export function checkRunlistBackPointers(docs, config) {
 
   for (const hub of docs) {
     if (skipDoc(hub)) continue;
-    const runlistRefs = hub.refFields?.runlist ?? [];
-    const runlistDirs = hub.refFieldDirections?.runlist ?? [];
+    const orderField = hubOrderField(hub.refFields);
+    const runlistRefs = hub.refFields?.[orderField] ?? [];
+    const runlistDirs = hub.refFieldDirections?.[orderField] ?? [];
     if (runlistRefs.length === 0) continue;
     const hubDir = path.dirname(path.join(config.repoRoot, hub.path));
 
@@ -547,7 +549,7 @@ export function checkCoordinationHubExecutionMode(docs, config) {
     // `execution_mode: implementation`, nagged to call itself a coordination hub.)
     if (doc.executionMode) continue;
     const base = (doc.path.split('/').pop() || '').replace(/\.md$/, '');
-    if (base !== 'runlist' && !base.endsWith('-runlist')) continue;
+    if (!hasImplicitHubName(doc.path)) continue;
     warnings.push({
       path: doc.path,
       level: 'warning',
@@ -579,10 +581,9 @@ export function checkRoadmapHubExecutionMode(docs, config) {
   const looksLikeHub = (d) => {
     if (!d) return false;
     if (d.executionMode === 'coordination' || d.executionMode === 'roadmap') return true;
-    if (Array.isArray(d.refFields?.runlist) && d.refFields.runlist.length > 0) return true;
+    if (isSprintHub(d)) return true;
     if (d.executionMode) return false;
-    const b = (d.path.split('/').pop() || '').replace(/\.md$/, '');
-    return b === 'runlist' || b.endsWith('-runlist');
+    return hasImplicitHubName(d.path);
   };
   for (const doc of docs) {
     if (doc.type && doc.type !== 'plan') continue;

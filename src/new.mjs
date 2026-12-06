@@ -10,6 +10,7 @@ import { green, dim, bold } from './color.mjs';
 import { isInteractive, promptText } from './prompt.mjs';
 import { regenIndex } from './lifecycle.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter, normalizeEol } from './frontmatter.mjs';
+import { hubOrderConflict } from './hub.mjs';
 import { authorizeManagedDestination } from './managed-path.mjs';
 import { createFileExclusive, mutateFileSet, MutationConflictError } from './atomic-mutation.mjs';
 import { resolveDocArg } from './index.mjs';
@@ -845,7 +846,8 @@ export async function runNew(argv, config, opts = {}) {
   let bodyFlag = null;
   let bodyFlagName = null; // tracks which spelling the caller used, for error attribution
   let showFiles = opts.showFiles ?? false;
-  let runlistArg = null;     // --runlist a,b,c  → sprint hub + child stubs
+  let runlistArg = null;     // --hub / --runlist a,b,c → ordered hub + child stubs
+  let runlistFlag = null;
   let coordination = false;  // --coordination   → coordination hub skeleton
   let roadmap = false;       // --roadmap        → roadmap hub skeleton
   let lite = false;          // --lite/--minimal → trimmed plan body
@@ -856,7 +858,13 @@ export async function runNew(argv, config, opts = {}) {
     if (argv[i] === '--render-preview') { renderPreview = true; continue; }
     if (argv[i] === '--status' && argv[i + 1]) { status = argv[++i]; continue; }
     if (argv[i] === '--title' && argv[i + 1]) { title = argv[++i]; continue; }
-    if (argv[i] === '--runlist' && argv[i + 1]) { runlistArg = argv[++i]; continue; }
+    if (argv[i] === '--hub' || argv[i] === '--runlist') {
+      if (!argv[i + 1] || argv[i + 1].startsWith('--')) die(`Missing child list for ${argv[i]}.`);
+      if (runlistFlag && runlistFlag !== argv[i]) die('Pass only one of --hub and --runlist.');
+      runlistFlag = argv[i];
+      runlistArg = argv[++i];
+      continue;
+    }
     if (argv[i] === '--parent' && argv[i + 1]) { parentArg = argv[++i]; continue; }
     if (argv[i] === '--coordination') { coordination = true; continue; }
     if (argv[i] === '--roadmap') { roadmap = true; continue; }
@@ -959,7 +967,7 @@ export async function runNew(argv, config, opts = {}) {
   const isLite = lite;
   const isAudit = audit;
   const planShapes = [
-    ['--runlist', isRunlistHub],
+    [runlistFlag, isRunlistHub],
     ['--coordination', isCoordinationHub],
     ['--roadmap', isRoadmap],
     ['--lite', isLite],
@@ -967,7 +975,7 @@ export async function runNew(argv, config, opts = {}) {
   ].filter(([, on]) => on);
   if (planShapes.length > 0 && typeName !== 'plan') {
     const flag = planShapes[0][0];
-    const usage = flag === '--runlist' ? '--runlist a,b,c' : flag;
+    const usage = flag === runlistFlag ? `${flag} a,b,c` : flag;
     die(`${flag} only applies to plans. Use: runlist new plan <name> ${usage}`);
   }
   if (parentArg !== null && typeName !== 'plan') die(`--parent only applies to plans. Use: runlist new plan <name> --parent <plan>`);
@@ -980,7 +988,7 @@ export async function runNew(argv, config, opts = {}) {
     ? runlistArg.split(',').map(s => s.trim()).filter(Boolean)
     : [];
   if (isRunlistHub && runlistTokens.length === 0) {
-    die('--runlist needs at least one child, e.g. --runlist extract,rewrite,cleanup');
+    die(`${runlistFlag} needs at least one child, e.g. ${runlistFlag} extract,rewrite,cleanup`);
   }
 
   // Body input resolution: --body flag > positional bodyArg > auto-piped-stdin > nothing
@@ -1182,7 +1190,10 @@ export async function runNew(argv, config, opts = {}) {
   } else {
     let fm = template.frontmatter(status, today, tmplCtx);
     if (bodyFrontmatter) fm = mergeBodyFrontmatter(fm, bodyFrontmatter, typeName);
-    if (isRunlistHub) fm = mergeBodyFrontmatter(fm, { runlist: runlistChildren.map(c => c.file) }, typeName);
+    if (isRunlistHub) {
+      const field = runlistFlag === '--hub' ? 'hub' : 'runlist';
+      fm = mergeBodyFrontmatter(fm, { [field]: runlistChildren.map(c => c.file) }, typeName);
+    }
     if (isCoordinationHub) fm = mergeBodyFrontmatter(fm, { execution_mode: 'coordination' }, typeName);
     if (isRoadmap) fm = mergeBodyFrontmatter(fm, { execution_mode: 'roadmap' }, typeName);
     if (parentAbs) fm = upsertFrontmatterField(fm, 'parent_plan', `parent_plan: ${path.relative(path.dirname(filePath), parentAbs).split(path.sep).join('/')}`);
@@ -1203,6 +1214,10 @@ export async function runNew(argv, config, opts = {}) {
     else if (isAudit) body = auditPlanBody(docTitle, bodyInput, today);
     else body = template.body(docTitle, tmplCtx);
     content = `---\n${fm}\n---\n${body}`;
+  }
+
+  if (typeName === 'plan' && hubOrderConflict(parseSimpleFrontmatter(extractFrontmatter(content).frontmatter))) {
+    die('Conflicting hub: and runlist: membership in the new plan. Reconcile the ordered lists first.');
   }
 
   if (opts.render) return { filePath, repoPath, content, title: docTitle };

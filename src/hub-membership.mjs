@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { asString, normalizeStringList, resolveRefPath, toRepoPath } from './util.mjs';
-import { detectBodyRunlistRefs, isHubDoc } from './hub.mjs';
+import { detectBodyRunlistRefs, hubOrderConflict, hubOrderField, isHubDoc } from './hub.mjs';
+import { referenceValues } from './reference-values.mjs';
 import { resolveBodyLinkTarget } from './body-link.mjs';
 
 // Membership drift: a hub's list of children and the plans that claim it via
@@ -44,20 +45,13 @@ function quietDoc(status, type, config) {
     || config.lifecycle?.skipsWarnings(status, type);
 }
 
-function configuredRunlist(parsed, config) {
+function configuredHubOrder(parsed, config) {
+  const field = hubOrderField(parsed);
   const fields = [
     ...(config.referenceFields?.bidirectional ?? []),
     ...(config.referenceFields?.unidirectional ?? []),
   ];
-  if (!fields.includes('runlist')) return { paths: [], directions: [] };
-  const paths = [];
-  const directions = [];
-  for (const entry of normalizeStringList(parsed.runlist)) {
-    const oneWay = entry.match(/^>\s*(.+)$/);
-    paths.push(oneWay ? oneWay[1].trim() : entry);
-    directions.push(oneWay ? 'one-way' : 'two-way');
-  }
-  return { paths, directions };
+  return referenceValues(fields.includes(field) ? parsed[field] : undefined);
 }
 
 // One shared definition of mechanically repairable membership evidence. It
@@ -89,14 +83,15 @@ export function collectMembershipBackrefCandidates(docs, config, { hubPaths = nu
       ({ frontmatter: hubFrontmatter, body } = extractFrontmatter(hubRaw));
     } catch { continue; }
     const parsedHub = parseSimpleFrontmatter(hubFrontmatter);
-    const runlist = configuredRunlist(parsedHub, config);
+    if (hubOrderConflict(parsedHub)) continue;
+    const runlist = configuredHubOrder(parsedHub, config);
     const currentHub = {
       ...indexedHub,
       type: asString(parsedHub.type) ?? null,
       status: asString(parsedHub.status) ?? null,
       executionMode: asString(parsedHub.execution_mode) ?? null,
-      refFields: { ...indexedHub.refFields, runlist: runlist.paths },
-      refFieldDirections: { ...indexedHub.refFieldDirections, runlist: runlist.directions },
+      refFields: { ...indexedHub.refFields, hub: runlist.paths, runlist: undefined },
+      refFieldDirections: { ...indexedHub.refFieldDirections, hub: runlist.directions, runlist: undefined },
     };
     if (!isHubDoc(currentHub) || quietDoc(currentHub.status, currentHub.type, config)) continue;
 
@@ -135,13 +130,14 @@ export function collectMembershipBackrefCandidates(docs, config, { hubPaths = nu
       // still plan-like enough to diagnose. The writer applies the stricter
       // type: plan boundary before it mutates anything.
       if (childType && childType !== 'plan') return;
-      const childRunlist = configuredRunlist(parsedChild, config);
+      if (hubOrderConflict(parsedChild)) return;
+      const childRunlist = configuredHubOrder(parsedChild, config);
       const currentChild = {
         ...indexedChild,
         type: childType,
         status: childStatus,
         executionMode: asString(parsedChild.execution_mode) ?? null,
-        refFields: { ...indexedChild.refFields, runlist: childRunlist.paths },
+        refFields: { hub: childRunlist.paths },
       };
       if (isHubDoc(currentChild)) return;
       if (normalizeStringList(parsedChild.parent_plan).length > 0) return;

@@ -94,7 +94,7 @@ function sanitizeArgvWithSecrets(args) {
     return positions;
   };
   if (command === 'new') {
-    const positions = collectPositionals(new Set(['--status', '--title', '--question', '--answers', '--runlist', '--body', '--message', '--root']), 2);
+    const positions = collectPositionals(new Set(['--status', '--title', '--question', '--answers', '--hub', '--runlist', '--body', '--message', '--root']), 2);
     if (positions.length >= 3) positions.slice(2).forEach(redactAt);
     else if (positions.length === 2 && !['doc','plan','prompt','hub','decision','research','rfc','adr'].includes(input[positions[0]])) redactAt(positions[1]);
   } else if (command === 'prompts' || command === 'prompt') {
