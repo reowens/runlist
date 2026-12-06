@@ -182,6 +182,17 @@ ${bodyInput}
 
 
 
+## Ownership and handoffs
+
+State the outcome this plan owns and how to verify it. Place it where it belongs in the roadmap → hub → plan → child plan tree.
+
+- **Plan under an ordered hub** — use \`runlist lists add <hub> <plan>\` to register the plan on both sides.
+- **Plan under a coordination hub** — link the plan from the hub and set the plan’s \`parent_plan\` to that hub.
+- **Child plan under another plan** — use \`runlist parent <child-plan> <plan>\` to set the child’s \`parent_plan\`.
+
+For a handoff between plans, add each plan’s reference to the other’s \`related_plans\` and describe what each supplies or receives.
+Keep the decisions, open questions and acceptance checks with the plan that owns them.
+
 ## Non-Goals
 
 

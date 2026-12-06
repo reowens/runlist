@@ -137,7 +137,7 @@ export const types = { plan: { statuses: ['ready', 'finished'] } };`);
       ok(content.includes('type: plan'));
       ok(content.includes('next_step:'));
       // All scaffolded sections present in expected order
-      const sections = ['## Problem', '## Goals', '## Non-Goals', '## What Exists Today', '## Constraints', '## Decisions', '## Open Questions', '## Phases', '## Deferred', '## Version History', '## Closeout'];
+      const sections = ['## Problem', '## Goals', '## Ownership and handoffs', '## Non-Goals', '## What Exists Today', '## Constraints', '## Decisions', '## Open Questions', '## Phases', '## Deferred', '## Version History', '## Closeout'];
       let cursor = 0;
       for (const s of sections) {
         const idx = content.indexOf(s, cursor);
@@ -145,6 +145,12 @@ export const types = { plan: { statuses: ['ready', 'finished'] } };`);
         ok(idx >= cursor, `section out of order: ${s}`);
         cursor = idx + s.length;
       }
+      const ownership = content.slice(content.indexOf('## Ownership and handoffs'), content.indexOf('## Non-Goals'));
+      strictEqual((content.match(/^## Ownership and handoffs$/gm) ?? []).length, 1);
+      ok(ownership.includes('roadmap → hub → plan → child plan'), 'ownership shows the planning tree');
+      ok(ownership.includes('`runlist lists add <hub> <plan>`'), 'ownership explains ordered hub membership');
+      ok(ownership.includes('`runlist parent <child-plan> <plan>`'), 'ownership explains plan ancestry');
+      ok(ownership.includes('`parent_plan`') && ownership.includes('`related_plans`'), 'ownership explains the relationship fields');
     });
 
     // The `doc` template had the same slot-nesting problem plans were fixed for,
@@ -194,6 +200,7 @@ export const types = { plan: { statuses: ['ready', 'finished'] } };`);
       strictEqual((content.match(/^## Phases$/gm) || []).length, 1, 'Phases should appear once');
       // Scaffold-only sections (Non-Goals, What Exists Today, Closeout, etc.)
       // are dropped — the agent authored a complete body and got it through.
+      ok(!content.includes('## Ownership and handoffs'), 'authored plan keeps its own sections');
       ok(!content.includes('## Non-Goals'), 'scaffold-only sections should be dropped');
       ok(!content.includes('## Closeout'), 'scaffold-only sections should be dropped');
       // Title still emitted by the scaffold (body had no `# X`).
@@ -1329,6 +1336,7 @@ describe('runlist new — authored body with an overridden plan template', () =>
     strictEqual(r.status, 0, r.stderr);
     const plan = readFileSync(path.join(tmpDir, 'docs', 'plans', 'slotted.md'), 'utf8');
     ok(/## Problem\n\nJust the problem statement\.\n\n## Goals/.test(plan), plan);
+    ok(!plan.includes('## Ownership and handoffs'), 'custom template keeps its own sections');
   });
 
   it('--help lists the repo types, starting statuses and destinations', () => {

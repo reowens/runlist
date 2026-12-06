@@ -1269,28 +1269,25 @@ A hub can organize an area through prose and links (**coordination hub**) or
 use a `runlist:` array for an explicit plan sequence (**ordered hub**, also
 called a sprint runlist). Coordination hubs can also rank plans through linked
 body rows or lists. A **roadmap** is an optional hub that collects other hubs and
-rolls up their progress. These are hub shapes, not three containers every
-project must create. A simple arrangement is:
+rolls up their progress. The four-level planning tree looks like this.
 
 ```text
-Repository
-└── Roadmap hub (optional, collects hubs)
-    └── Area or ordered hub
-        ├── Supporting docs
-        └── Plans (optionally ordered)
-            └── Tasks
+Roadmap (optional)
+└── Hub (coordination or ordered)
+    └── Plan
+        └── Child plan (when work needs its own outcome or handoff)
 ```
 
-These are document relationships, not a required folder layout. Plans and
-supporting docs can also stand alone. A plan's **stage** describes when
-it should ship, and its **status** describes progress; neither adds a document
-level. Hubs currently use `type: plan` with hub metadata, while supporting specs,
-ADRs and reference material use `type: doc` or a configured document type.
+These relationships can span folders. Plans and supporting docs can also stand
+alone. Plans and child plans use `type: plan` and can carry their own tasks.
+Hubs and roadmaps also use `type: plan`, with hub metadata. Specs, ADRs and
+reference material can support work at any level. A plan's **stage** describes
+when it should ship, and its **status** describes progress.
 
-Existing commands, fields, filenames and CLI labels retain `runlist` terminology.
-The `runlist:` array declares the ordered plans **on the hub itself**. It does
-not create a separate runlist document inside the hub. Scaffold an ordered hub
-and its child plans together:
+Use `runlist lists` to see hubs and their next available plan. Use
+`runlist plans --tree` to see plan ancestry and `runlist children <plan>` to
+see one plan's direct children. The `runlist:` array declares plan order on
+the hub itself. To scaffold an ordered hub with its child plans, run:
 
 ```bash
 runlist new hub auth-revamp --runlist extract,rewrite,cleanup
@@ -1307,6 +1304,10 @@ runlist lists add auth-revamp follow-up
 runlist lists reorder auth-revamp follow-up --before cleanup
 runlist lists remove auth-revamp extract --clear-parent
 ```
+
+For a child of an ordinary plan, use `runlist parent <child-plan> <plan>` to set
+the child's `parent_plan`. In a coordination hub, link the plan from the hub and
+set the plan's `parent_plan` to the hub.
 
 Archived children count as complete. Parked children (`blocked`, `partial`,
 `paused`, `awaiting`, and `queued-after`) are skipped when choosing the next
@@ -1331,10 +1332,11 @@ runlist roadmap platform-roadmap
 runlist roadmap platform-roadmap next
 ```
 
-Roadmaps roll up progress recursively and choose the first startable plan across
-their child hubs. They can also link plans directly. Hubs, including roadmaps,
-are held out of actionable plan counts so dashboards do not double-count their
-children.
+List each hub in the roadmap's `related_plans` for progress rollups. Use
+`runlist parent <hub> <roadmap>` to place the hub under that roadmap in
+`runlist plans --tree`. Roadmaps choose the first startable plan across their
+child hubs and can also link plans directly. Dashboards count actionable plans
+so hub rollups avoid double-counting their children.
 
 ### Product Yardstick
 
