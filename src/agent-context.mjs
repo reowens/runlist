@@ -1,6 +1,6 @@
 import { createGateReader, gateSummary } from './gates.mjs';
 import { die, isArchivedPath, truncate } from './util.mjs';
-import { isCoordinationHub } from './runlist.mjs';
+import { isCoordinationHub } from './hub-commands.mjs';
 import { readPlanOwnership, ownershipLiveness } from './pickup.mjs';
 import {
   actionablePromptStatuses,

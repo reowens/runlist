@@ -187,7 +187,7 @@ ${bodyInput}
 
 State the outcome this plan owns and how to verify it. Place it where it belongs in the roadmap → hub → plan → child plan tree.
 
-- **Plan under an ordered hub** — use \`runlist lists add <hub> <plan>\` to register the plan on both sides.
+- **Plan under an ordered hub** — use \`runlist hub add <hub> <plan>\` to register the plan on both sides.
 - **Plan under a coordination hub** — link the plan from the hub and set the plan’s \`parent_plan\` to that hub.
 - **Child plan under another plan** — use \`runlist parent <child-plan> <plan>\` to set the child’s \`parent_plan\`.
 
@@ -530,7 +530,7 @@ function runlistHubBody(title, hubSlug, children, bodyInput, today) {
 # ${title}
 
 > One-paragraph problem statement: what this ordered hub sprints toward, why now.
-> The plans below are ordered on this hub; no separate runlist document is needed.
+> The list below gives the order of the plans on this hub.
 
 ## Problem
 
@@ -540,9 +540,9 @@ ${bodyInput?.trim() ?? ''}
 
 ${steps}
 
-Pick up the next child with \`runlist lists next ${hubSlug}\` — it targets the
+Pick up the next child with \`runlist hub next ${hubSlug}\` — it targets the
 first startable child, skipping archived and parked plans.
-\`runlist lists show ${hubSlug}\` shows the sequence + status.
+\`runlist hub show ${hubSlug}\` shows the sequence + status.
 
 ## Version History
 
@@ -551,7 +551,7 @@ first startable child, skipping archived and parked plans.
 }
 
 // Body for a coordination hub: prose-first domain map with a ranked-queue table.
-// Mirrors the `execution_mode: coordination` shape `runlist lists` reads.
+// Mirrors the `execution_mode: coordination` shape `runlist hubs` reads.
 function coordinationHubBody(title, bodyInput, today) {
   return `
 # ${title}
@@ -1340,7 +1340,7 @@ export function newHelpForRepo(config) {
   }
   const roots = (config.docsRoots ?? [config.docsRoot]).map(r => path.basename(r));
   if (promptsOnly) return `This repo:\n${rows.join('\n')}\n  Plans and docs come with planning; \`runlist setup\` turns it on.`;
-  rows.push(`  ${'hub'.padEnd(width)} → a plan with a hub body (coordination unless --runlist or --roadmap)`);
+  rows.push(`  ${'hub'.padEnd(width)} → a plan with a hub body (coordination unless --hub or --roadmap)`);
   rows.push(`  ${'decision'.padEnd(width)} → a question at the end of an existing plan's Questions section`);
   return `This repo:
 ${rows.join('\n')}
@@ -1418,7 +1418,7 @@ function listTemplates(config) {
     process.stdout.write(`${dim('Plans and docs come with planning; `runlist setup` turns it on.')}\n`);
     return;
   }
-  process.stdout.write(`  hub\n  ${dim('A plan with a hub body: coordination by default, --runlist or --roadmap for the others.')}\n\n`);
+  process.stdout.write(`  hub\n  ${dim('A plan with a hub body: coordination by default, --hub or --roadmap for the others.')}\n\n`);
   process.stdout.write(`  decision\n  ${dim('A question in an existing plan\'s Questions section, as <CODE>-Q<n>: runlist new decision <plan> --question "…" @record.md')}\n\n`);
 }
 

@@ -7,7 +7,7 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { resolveConfig } from '../src/config.mjs';
 import { buildIndex } from '../src/index.mjs';
-import { buildRoadmapIndex, isRoadmapHub, isCoordinationHub } from '../src/runlist.mjs';
+import { buildRoadmapIndex, isRoadmapHub, isCoordinationHub } from '../src/hub-commands.mjs';
 import { checkRoadmapHubExecutionMode, checkCoordinationHubExecutionMode } from '../src/validate.mjs';
 
 const BIN = path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs');

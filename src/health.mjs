@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { buildIndex } from './index.mjs';
 import { bold, dim, green, yellow, red } from './color.mjs';
-import { buildCoordinationIndex, buildRoadmapIndex, isRoadmapHub, hubLabel } from './runlist.mjs';
+import { buildCoordinationIndex, buildRoadmapIndex, isRoadmapHub, hubLabel } from './hub-commands.mjs';
 import { isArchivedPath } from './util.mjs';
 
 export function runHealth(argv, config) {
@@ -13,7 +13,7 @@ export function runHealth(argv, config) {
   // Coordination hubs (prose-first runlists) are navigation maps, not execution
   // units — they carry no checklist and skew active-plan aging — so lift the
   // LIVE ones out of the pipeline + active set into a dedicated Runlists tally,
-  // mirroring `runlist plans` / `runlist lists`. Archived hubs stay in `plans` so
+  // mirroring `runlist plans` / `runlist hubs`. Archived hubs stay in `plans` so
   // the archived/velocity counts are unchanged. No coordination hubs → `plans`
   // equals the full set and every count below is identical to before.
   const coordination = buildCoordinationIndex(index, config);
@@ -29,7 +29,7 @@ export function runHealth(argv, config) {
   const roadmapHubs = allPlans.filter(isLiveRoadmap).sort(byAgeDesc);
   const roadmapIndex = roadmapHubs.length > 0 ? buildRoadmapIndex(index, config, { coordination }) : new Map();
   const runlistHubs = allPlans.filter(d => isLiveHub(d) && !isRoadmapHub(d))
-    // Most stale first — health is an aging lens, and it matches `runlist lists`'
+    // Most stale first — health is an aging lens, and it matches `runlist hubs`'
     // default. Unknown-age hubs sort last so they never top the list.
     .sort(byAgeDesc);
   const plans = allPlans.filter(d => !isLiveHub(d));
@@ -140,9 +140,9 @@ export function runHealth(argv, config) {
 
   // Runlists (coordination hubs) — held out of the leaf-plan pipeline above and
   // surfaced as their own tally so they don't inflate the active count. Newest
-  // first, mirroring `runlist lists`; capped with a "more" footer.
+  // first, mirroring `runlist hubs`; capped with a "more" footer.
   if (runlistHubs.length > 0) {
-    process.stdout.write(`${bold('Runlists:')} ${runlistHubs.length}  ${dim('· runlist lists')}\n`);
+    process.stdout.write(`${bold('Runlists:')} ${runlistHubs.length}  ${dim('· runlist hubs')}\n`);
     for (const doc of runlistHubs.slice(0, 8)) {
       const slug = hubLabel(doc).padEnd(28);
       const age = doc.daysSinceUpdate != null ? `${doc.daysSinceUpdate}d` : '?d';

@@ -59,6 +59,16 @@ const command = (name, policy, group, forms, extra = {}) => Object.freeze({
 const VIEW = Object.freeze({ planning: 'view' });
 const ACTION = Object.freeze({ planning: 'action' });
 
+const HUB_DASHBOARD_FORM = form('', { options: [flag('--json'), value('--limit'), value('--sort')] });
+const HUB_ACTION_FORMS = [
+  form('show <hub>', { subcommands: ['show'], args: positionals(1, 1), options: [flag('--json')] }),
+  form('next <hub>', { planning: 'action', subcommands: ['next'], args: positionals(1, 1), options: [flag('--json'), flag('--full'), flag('--no-index'), flag('--show-files')] }),
+  form('add <hub> <plan...>', { planning: 'action', subcommands: ['add'], args: positionals(2, Infinity), options: [flag('--json')] }),
+  form('remove <hub> <plan...>', { planning: 'action', subcommands: ['remove'], args: positionals(2, Infinity), options: [flag('--json'), flag('--clear-parent')] }),
+  form('reorder <hub> <plan...>', { planning: 'action', subcommands: ['reorder'], args: positionals(2, Infinity), options: [flag('--json'), value('--before'), value('--after')] }),
+];
+const HUB_POLICY = mutates('managed hubs/children and managed scaffold destinations');
+
 const definitions = [
   command('help', none, 'setup', [form('[topic]', { args: positionals(0, 1) })]),
   command('completions', none, 'setup', [form('<bash|zsh>', { args: positionals(1, 1) })]),
@@ -102,14 +112,12 @@ const definitions = [
     form('[terms...]', { args: positionals(0, Infinity), options: [...QUERY_OPTIONS, flag('--tree')] }),
     form('status [terms...]', { subcommands: ['status'], args: positionals(0, Infinity), options: QUERY_OPTIONS }),
   ], VIEW),
-  command('lists', mutates('managed hubs/children and managed scaffold destinations'), 'workflow', [
-    form('', { options: [flag('--json'), value('--limit'), value('--sort')] }),
-    form('show <list>', { subcommands: ['show'], args: positionals(1, 1), options: [flag('--json')] }),
-    form('next <list>', { planning: 'action', subcommands: ['next'], args: positionals(1, 1), options: [flag('--json'), flag('--full'), flag('--no-index'), flag('--show-files')] }),
-    form('add <list> <plan...>', { planning: 'action', subcommands: ['add'], args: positionals(2, Infinity), options: [flag('--json')] }),
-    form('remove <list> <plan...>', { planning: 'action', subcommands: ['remove'], args: positionals(2, Infinity), options: [flag('--json'), flag('--clear-parent')] }),
-    form('reorder <list> <plan...>', { planning: 'action', subcommands: ['reorder'], args: positionals(2, Infinity), options: [flag('--json'), value('--before'), value('--after')] }),
-  ], { ...VIEW, aliases: ['list'] }),
+  command('hubs', none, 'read', [HUB_DASHBOARD_FORM], VIEW),
+  command('hub', HUB_POLICY, 'workflow', [
+    form('<hub>', { args: positionals(1), options: [flag('--json')] }),
+    ...HUB_ACTION_FORMS,
+  ], VIEW),
+  command('lists', HUB_POLICY, 'workflow', [HUB_DASHBOARD_FORM, ...HUB_ACTION_FORMS], { ...VIEW, aliases: ['list'] }),
   command('roadmaps', none, 'read', [form('', { options: [flag('--json')] })], VIEW),
   command('diff', none, 'read', [form('[file]', { args: positionals(0, 1), options: [flag('--stat'), value('--since'), flag('--summarize'), value('--model')] })]),
   command('summary', none, 'read', [form('<file>', { args: positionals(1, 1), options: [value('--model'), value('--max-tokens'), flag('--json')] })]),

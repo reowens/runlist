@@ -1,6 +1,6 @@
 import { describe, it, afterEach } from 'node:test';
-import { strictEqual, ok, match, doesNotMatch } from 'node:assert';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
+import { deepStrictEqual, strictEqual, ok, match, doesNotMatch } from 'node:assert';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -66,6 +66,77 @@ describe('runlist lists', () => {
     const area = JSON.parse(r.stdout).lists.find(l => l.path === 'docs/plans/area-runlist.md');
     strictEqual(area.plans, 3);
     strictEqual(area.nextPlan, 'docs/plans/ranked.md');
+  });
+
+  it('shares the coordination dashboard selection and JSON with both legacy names', () => {
+    setup();
+    plan('ordered-work', ['hub: [ranked.md]']);
+    const current = run(['hubs', '--sort', 'title']);
+    strictEqual(current.status, 0, current.stderr);
+    match(current.stdout, /^Hubs \(2\)$/m);
+    doesNotMatch(current.stdout, /ordered-work/);
+    const json = run(['hubs', '--sort', 'title', '--json']);
+    strictEqual(json.status, 0, json.stderr);
+    for (const name of ['lists', 'list']) {
+      const legacy = run([name, '--sort', 'title', '--json']);
+      strictEqual(legacy.status, 0, legacy.stderr);
+      strictEqual(json.stdout, legacy.stdout);
+    }
+  });
+
+  it('shows the same plans with implicit and explicit hub commands and both legacy names', () => {
+    setup();
+    const expected = run(['lists', 'show', 'area-runlist', '--json']);
+    strictEqual(expected.status, 0, expected.stderr);
+    for (const args of [['hub', 'area-runlist'], ['hub', 'show', 'area-runlist'], ['list', 'show', 'area-runlist']]) {
+      const actual = run([...args, '--json']);
+      strictEqual(actual.status, 0, actual.stderr);
+      strictEqual(actual.stdout, expected.stdout);
+    }
+
+    plan('show', ['hub: [ranked.md]']);
+    for (const name of ['hub', 'lists']) {
+      const result = run([name, 'show', 'show', '--json']);
+      strictEqual(result.status, 0, result.stderr);
+      strictEqual(JSON.parse(result.stdout).hub, 'docs/plans/show.md');
+    }
+  });
+
+  it('adds, reorders, removes and starts plans on an ordered hub', () => {
+    setup();
+    plan('sample-hub', ['hub: [ranked.md, second.md]']);
+    plan('second', ['parent_plan: sample-hub.md']);
+    plan('added');
+    const read = slug => readFileSync(path.join(tmpDir, 'docs', 'plans', slug + '.md'), 'utf8');
+    const succeed = (...args) => {
+      const result = run(['hub', ...args]);
+      strictEqual(result.status, 0, result.stderr);
+      return result.stdout;
+    };
+
+    const before = read('sample-hub');
+    const add = ['add', 'sample-hub', 'added', '--dry-run', '--json'];
+    const legacy = run(['list', ...add]);
+    strictEqual(legacy.status, 0, legacy.stderr);
+    strictEqual(succeed(...add), legacy.stdout);
+    strictEqual(read('sample-hub'), before);
+    doesNotMatch(read('added'), /^parent_plan:/m);
+
+    const added = JSON.parse(succeed('add', 'sample-hub', 'added', '--json'));
+    deepStrictEqual(added.runlist, ['ranked.md', 'second.md', 'added.md']);
+    match(read('added'), /^parent_plan: sample-hub\.md$/m);
+
+    const reordered = JSON.parse(succeed('reorder', 'sample-hub', 'added', '--before', 'ranked', '--json'));
+    deepStrictEqual(reordered.runlist, ['added.md', 'ranked.md', 'second.md']);
+    const removed = JSON.parse(succeed('remove', 'sample-hub', 'second', '--clear-parent', '--json'));
+    deepStrictEqual(removed.runlist, ['added.md', 'ranked.md']);
+    doesNotMatch(read('second'), /^parent_plan: sample-hub\.md$/m);
+    match(read('sample-hub'), /^hub:\n  - added\.md\n  - ranked\.md$/m);
+    doesNotMatch(read('sample-hub'), /^runlist:/m);
+
+    const pickup = succeed('next', 'sample-hub', '--no-index');
+    match(pickup, /in-session: docs\/plans\/added\.md/);
+    match(read('added'), /^status: in-session$/m);
   });
 
   it('show lists a runlist\'s plans one line each: ranked, then filed under it, then related', () => {

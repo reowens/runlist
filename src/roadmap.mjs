@@ -1,5 +1,5 @@
 import { createGateReader, gateSummary } from './gates.mjs';
-import { buildRoadmapIndex, hubLabel } from './runlist.mjs';
+import { buildRoadmapIndex, hubLabel } from './hub-commands.mjs';
 import { resolveDocArg } from './index.mjs';
 import { toRepoPath, die } from './util.mjs';
 import { bold, dim, green } from './color.mjs';
@@ -107,7 +107,7 @@ export function runRoadmap(index, argv, config) {
     const info = roadmaps.get(repoPath);
     if (!info) {
       die(`${repoPath} is not a roadmap hub (needs \`execution_mode: roadmap\`).\n` +
-        `See \`runlist roadmaps\` for roadmaps, or \`runlist lists show ${hubArg}\` if it's a runlist.`);
+        `See \`runlist roadmaps\` for roadmaps, or \`runlist hub show ${hubArg}\` if it's a runlist.`);
     }
     if (json) { process.stdout.write(JSON.stringify(roadmapJson(info), null, 2) + '\n'); return; }
     process.stdout.write('\n' + renderRoadmap(info, process.stdout.columns || 100) + '\n');
@@ -170,7 +170,7 @@ export async function runRoadmapNext(index, argv, config, opts = {}) {
       return `  ${hubLabel(c.doc)} (${c.doneCount}/${c.total} · ${state})`;
     }).join('\n');
     die(`No pickup-able plan across roadmap ${hubLabel(info.doc)} — every child runlist is done or parked:\n${lines}\n` +
-      `Unstick one (e.g. \`runlist set active <child>\`), or inspect a runlist: \`runlist lists show <list>\`.`);
+      `Unstick one (e.g. \`runlist set active <child>\`), or inspect a hub: \`runlist hub <hub>\`.`);
   }
 
   if (!json) {

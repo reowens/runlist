@@ -6,7 +6,7 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { resolveConfig } from '../src/config.mjs';
 import { buildIndex } from '../src/index.mjs';
-import { buildRunlistIndex, buildCoordinationIndex, isCoordinationHub, runRunlist } from '../src/runlist.mjs';
+import { buildRunlistIndex, buildCoordinationIndex, isCoordinationHub, runHub } from '../src/hub-commands.mjs';
 import { isHubDoc } from '../src/hub.mjs';
 
 const BIN = path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs');
@@ -1152,7 +1152,7 @@ describe('runlist briefing (coordination-hub awareness)', () => {
     ok(!/> master-runlist /.test(r.stdout), 'coordination hub must not appear as a work item');
     ok(!/> billing-runlist /.test(r.stdout), 'slug-convention hub must not appear as a work item');
     // discoverability pointer.
-    match(r.stdout, /2 runlists · runlist lists/);
+    match(r.stdout, /2 runlists · runlist hubs/);
   });
 
   it('emits a runlists array in --json, split out of active/inSession', () => {
@@ -1189,7 +1189,7 @@ describe('runlist health (coordination-hub awareness)', () => {
     // Pipeline active counts the 2 leaves, not the 2 hubs.
     match(r.stdout, /active\s+2\s/);
     // Dedicated runlists tally with the done/total rollup over related_plans.
-    match(r.stdout, /Runlists: 2\s+· runlist lists/);
+    match(r.stdout, /Runlists: 2\s+· runlist hubs/);
     match(r.stdout, /master-runlist\s+.*0\/2/);
     // Active aging lists leaves; hubs are absent from it.
     match(r.stdout, /Active plans:[\s\S]*stripe-testing/);
@@ -1260,7 +1260,7 @@ describe('runlist runlist add <hub> <child...>', () => {
     const hubBefore = readFileSync(hub, 'utf8');
     const childBefore = readFileSync(child, 'utf8');
     const config = await resolveConfig(tmpDir, path.join(tmpDir, 'dotmd.config.mjs'));
-    await rejects(runRunlist(['add', 'docs/plans/hub.md', 'docs/plans/child.md'], config, {
+    await rejects(runHub(['add', 'docs/plans/hub.md', 'docs/plans/child.md'], config, {
       testHooks: { afterSetCommit: count => { if (count === 1) throw new Error('injected runlist failure'); } },
     }), /injected runlist failure/);
     strictEqual(readFileSync(hub, 'utf8'), hubBefore);
@@ -1598,7 +1598,7 @@ updated: ${daysAgoDate(2)}`);
 
     const r = runCmd('plans', ['--status', 'blocked']);
     strictEqual(r.status, 0, `stderr: ${r.stderr}`);
-    match(r.stdout, /1 runlist hidden by filter\s+·\s+runlist lists/);
+    match(r.stdout, /1 runlist hidden by filter\s+·\s+runlist hubs/);
   });
 
   it('does not show the pointer when the filter matches the hub (no filter case)', () => {

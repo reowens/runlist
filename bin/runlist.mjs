@@ -354,6 +354,7 @@ Analyze:
 Validate & Fix:
   doctor [--apply]                  Auto-fix everything: refs, membership, lint, long fields, dates, index (preview by default)
   doctor --transactions             Report/clear wedged mutation transactions (run this if mutations refuse repo-wide)
+  doctor --migrate-hubs [--apply]    Preview migrating ordered hub fields (apply writes)
   doctor --claims                   Report/release plan claims held by sessions that are gone ("busy in another session")
   self-check                        Project/version skew diagnostic (alias: doctor --project)
   lint [files...] [--fix]                      Check and auto-fix frontmatter issues
@@ -370,7 +371,9 @@ Lifecycle:
   blockers                         Blocked [!] boxes in live documents, grouped by blocker
   children <plan>                  A plan's children, by parent_plan (alias: child)
   parent <plan> <parent> | --clear  Put a plan under a parent plan, or take it out
-  lists [show|next|add|remove|reorder] <list>  The runlists, one row each; one list's plans (alias: list; see \`runlist help lists\`)
+  hubs [--json]                    List coordination hubs and their next available plan
+  hub <hub> | hub show|next|add|remove|reorder <hub>
+                                    Inspect a hub, start its next plan or change its members
   roadmap [<hub>] [next]            Tier-3: show a roadmap (runlists + rolled-up progress), or pick up its next action
   roadmaps                          List roadmap hubs (the Roadmaps dashboard)
   status <file> <status>            Transition document status (deprecated; prefer \`set\`)
@@ -1262,7 +1265,7 @@ Scaffolding hubs (plans only):
                        are named by the documented \`<hub>-NN-<slug>\` convention.
   --coordination       Create a prose-first coordination hub: \`execution_mode:
                        coordination\` + a \`## Ranked queue\` skeleton (no children).
-                       Surfaces in \`runlist lists\`, held out of the active count.
+                       Surfaces in \`runlist hubs\`, held out of the active count.
   --roadmap            Create a tier-3 roadmap hub: \`execution_mode: roadmap\` + a
                        \`## Runlists\` skeleton. A roadmap composes *runlists* (not
                        leaf plans) and rolls their done/total up — see
@@ -1281,7 +1284,7 @@ Plan body variants (plans only — pick one body shape):
   --audit / --findings Audit plan: Problem → Findings (ranked) → Suggested order
                        → Open Questions. The "investigated X, here's what I
                        found" shape, instead of build-up phases.
-  (The body variants and \`--runlist\`/\`--coordination\`/\`--roadmap\` are all
+  (The body variants and \`--hub\`/\`--runlist\`/\`--coordination\`/\`--roadmap\` are all
   mutually exclusive — a plan has exactly one body shape.)
 
   runlist new plan quick-fix --lite
@@ -2044,104 +2047,62 @@ Alias: \`runlist child\`.
 
 Lists the live plans whose \`parent_plan\` names the plan, by status and then
 the most recently updated, each with its age and the start of its next step.
-A plan that ranks plans in a \`runlist:\` array or under \`## Order of
-operations\` shows those first, in that order. To start, add, remove or reorder
-a list's plans, use \`runlist lists\`; to move a plan under a parent,
+A plan that ranks plans in a \`hub:\` or \`runlist:\` array, or under \`## Order of
+operations\`, shows those first. To start, add, remove or reorder
+a hub's plans, use \`runlist hub\`. To move a plan under a parent, use
 \`runlist parent <plan> <parent>\`.
 
   runlist children <plan>          The plan's children, one line each.
   runlist children <plan> --json   The same rows as JSON.`,
 
-  lists: `runlist lists [show|next|add|remove|reorder] — the runlists
+  hubs: `runlist hubs [--json] [--limit N] [--sort <order>] — list coordination hubs
+
+Shows one row per live coordination hub, with its status, plan count, age and
+next available plan. Roadmaps have their own view (runlist roadmaps).
+
+  runlist hubs                Show all rows, most stale first.
+  runlist hubs --limit N      Limit the printed rows.
+  runlist hubs --sort recent  Sort by age, recent, related, title or status.
+  runlist hubs --json         Return { count, lists } with plans and nextPlan per hub.
+
+For one hub, use \`runlist hub <hub>\`. The legacy commands \`runlist lists\` and
+\`runlist list\` select the same hubs and return the same JSON.`,
+
+  hub: `runlist hub <hub> — inspect a hub and work through its plans
+
+A hub is a plan. Its ranked plans come first, followed by live plans that name
+it as their parent, then other live plans listed in its \`related_plans\`.
+An ordered hub ranks its plans with a \`hub:\` array. The legacy \`runlist:\`
+array still works. A coordination hub can rank plans with links under
+\`## Ranked queue\` or \`## Order of operations\`.
+
+  runlist hub <hub> [--json]            Show its plans and statuses.
+  runlist hub show <hub> [--json]       Same view, with an explicit subcommand.
+  runlist hub next <hub> [--json]       Start the first available plan and print its card.
+                                       Skips archived and parked plans.
+  runlist hub add <hub> <plan...>       Add existing plans or scaffold bare slugs.
+                                       Sets each added plan's parent_plan.
+  runlist hub remove <hub> <plan...>    Remove plans from the order.
+                                       --clear-parent also clears their back-references.
+  runlist hub reorder <hub> <plan> --before|--after <other>
+  runlist hub reorder <hub> <plan...>   Move one plan or supply the full new order.
+
+Add, remove and reorder work on ordered hubs and accept --dry-run and --json.
+For next, --full prints the full plan, --no-index skips index regeneration and
+--show-files prints the files footer.
+
+Use \`runlist new hub <hub> --hub a,b,c\` to scaffold an ordered hub. To
+convert existing \`runlist:\` arrays to \`hub:\`, preview with
+\`runlist doctor --migrate-hubs\` and write with
+\`runlist doctor --migrate-hubs --apply\`.`,
+
+  lists: `runlist lists [show|next|add|remove|reorder] — legacy hub commands
 
 Alias: \`runlist list\`.
 
-Lists every runlist, one row each: its name, status, how many live plans it
-holds, its age and the next plan a session can start. A runlist is a plan with
-\`execution_mode: coordination\`, a \`*-runlist\` slug, or a \`runlist:\` array.
-Its plans are the ones it ranks (\`runlist:\` or \`## Order of operations\`),
-then the plans whose \`parent_plan\` names it, then the live plans in its
-\`related_plans\` that are not runlists themselves.
-
-  runlist lists                  Every runlist, most stale first.
-  runlist lists --sort recent    Order by recency instead (age|recent|related|title|status).
-  runlist lists --limit N        Cap the list at N.
-  runlist lists --json           Structured rows (path, status, plans, nextPlan, …).
-
-A "runlist" is just a plan with a \`runlist:\` array of child plan paths in its
-frontmatter — there is no separate doc type. The hub plan can have any status;
-the order of the children comes from the array.
-
-Usage:
-  runlist lists show <list>       Show its plans + their statuses, in order. The
-                               first pickup-able child (active / planned /
-                               in-session) is marked \`→\`. Archived (done) and
-                               parked children (blocked / partial / paused /
-                               awaiting / queued-after) are skipped — \`→\`
-                               advances to the first child you can actually
-                               start. Parked ≠ done: they don't count toward
-                               done/total.
-  runlist lists next <list>       Open the first pickup-able child (marks it
-                               in-session + prints it), advancing past archived
-                               and parked children. If every remaining child is
-                               parked, stops and lists them + the unstick verbs
-                               so you resolve a blocker first.
-  runlist lists add <list> <plan...>
-                               Append children to the hub's \`runlist:\` array
-                               (no more hand-editing the YAML). Each child can be:
-                                 • a bare slug (\`cleanup\`) → scaffolds a
-                                   \`planned\` stub \`<hub>-NN-<slug>.md\` next to
-                                   the hub (mirrors \`new plan --runlist\`), or
-                                 • a path/slug of an existing plan → wired in by a
-                                   hub-relative ref, with its \`parent_plan:\` set
-                                   back at the hub.
-                               A plain plan gains a \`runlist:\` (becomes a hub).
-                               Coordination hubs (body-order) aren't handled here.
-  runlist lists remove <list> <plan...>
-                               Drop children from the \`runlist:\` array. Children
-                               match by full path or short slug (\`cleanup\` finds
-                               \`<hub>-03-cleanup.md\`). \`--clear-parent\` also blanks
-                               each removed child's \`parent_plan:\` back-ref.
-  runlist lists reorder <list> <plan> --before|--after <other>
-  runlist lists reorder <list> <p1> <p2> <p3...>
-                               Move one child relative to another, or pass every
-                               child to set a full new order.
-                               All three mutators take \`--dry-run\` / \`--json\` and
-                               keep any body \`## Order of operations\` link list in
-                               sync (preserving per-item ⬜/✅ markers).
-
-Flags (only meaningful with \`next\`):
-  --full             Print full plan body instead of the card.
-  --no-index         Skip index regeneration.
-  --show-files       Emit \`files: …\` footer.
-
-Common shape:
-  ---
-  type: plan
-  status: active
-  title: Auth Revamp
-  runlist:
-    - auth-revamp-01-extract.md
-    - auth-revamp-02-rewrite.md
-    - auth-revamp-03-cleanup.md
-  ---
-
-Child plans should set \`parent_plan:\` back at the hub — \`runlist check\` warns
-when they don't.
-
-In \`runlist plans\`, a hub is tagged \`[RUNLIST]\` (not \`[ACTIVE]\`) and its
-children fold underneath it — progress (\`done/total\`) and the next pickup
-\`→\` show on the hub row, so a sprint reads as one runlist instead of N loose
-plans. Children whose hub is filtered out of the view (e.g. \`--status active\`
-when the hub is \`planned\`) still render on their own.
-
-Larger, prose-first "coordination" runlists (a domain map pointing at many
-plans, marked \`execution_mode: coordination\` or named \`*-runlist\`) aren't
-folded — they're lifted into a separate \`Runlists\` section in \`runlist plans\`
-and out of the active count. \`runlist lists\` shows them on their own.
-For these, \`runlist lists show\`/\`runlist lists next\` also read order from the body when there's
-no \`runlist:\` array — a \`## Ranked queue\` table or \`## Order of operations\`
-list of markdown links (the first \`.md\` link per row/item, in order).`,
+Without a subcommand, this is the dashboard. See \`runlist hubs --help\` for
+its options. The subcommands accept the same arguments as \`runlist hub\`.
+See \`runlist hub --help\` for details.`,
 
   'bulk-tag': `runlist bulk-tag [files...] — fill in type/status frontmatter on pre-existing markdown
 
@@ -2253,7 +2214,8 @@ const DOCUMENT_CHANGES = new Set(['parent', 'use', 'next', 'archive', 'set', 'ti
 function changesDocuments(command, args) {
   if (DOCUMENT_CHANGES.has(command)) return true;
   if (command === 'prompts') return ['use', 'resume', 'next', 'archive', 'link', 'hold', 'shelve', 'unhold', 'unshelve'].includes(args[0]);
-  if (command === 'lists' || command === 'roadmap') return args.some(arg => ['next', 'add', 'remove', 'reorder'].includes(arg));
+  if (command === 'hub' || command === 'lists') return commandPlanning(command, args)?.requirement === 'action';
+  if (command === 'roadmap') return args.some(arg => ['next', 'add', 'remove', 'reorder'].includes(arg));
   if (command === 'yardstick') return ['mark', 'close', 'fold', 'clear'].includes(args[0]);
   if (command === 'split') return args.includes('--apply');
   if (command === 'lint' || command === 'check') return args.includes('--fix') || (command === 'check' && args.includes('--fix-citations'));
@@ -2700,21 +2662,17 @@ async function main() {
     runQuery(index, [...defaults, ...extras], config, { preset: 'plans', type: typeArg, root: rootArg });
     return;
   }
-  // `runlist lists` (alias `list`) — every runlist, one row each; `show`,
-  // `next`, `add`, `remove` and `reorder` act on one list's plans.
-  if (command === 'lists') {
-    const sub = restArgs.find(a => !a.startsWith('-'));
-    if (['show', 'next', 'add', 'remove', 'reorder'].includes(sub)) {
-      const { runRunlist } = await import('../src/runlist.mjs');
-      const rest = sub === 'show' ? restArgs.filter(a => a !== 'show') : restArgs;
-      await runRunlist(rest, config, { dryRun, related: true });
-      return;
-    }
+  if (command === 'hub' || (command === 'lists' && commandPlanning(command, restArgs)?.subcommand)) {
+    const { runHub } = await import('../src/hub-commands.mjs');
+    await runHub(restArgs, config, { dryRun, related: true });
+    return;
+  }
+  if (command === 'hubs' || command === 'lists') {
     const { buildIndex } = await import('../src/index.mjs');
-    const { runRunlists } = await import('../src/query.mjs');
+    const { runHubs } = await import('../src/query.mjs');
     const index = buildIndex(config, listIndexOptions(restArgs));
     applyIndexFilters(index);
-    runRunlists(index, restArgs, config);
+    runHubs(index, restArgs, config, { legacy: command === 'lists' });
     return;
   }
   // `runlist roadmaps` (dashboard over every roadmap hub) and `runlist roadmap
@@ -2830,9 +2788,9 @@ async function main() {
   if (command === 'blockers') { const { runBlockers } = await import('../src/blockers.mjs'); runBlockers(restArgs, config); return; }
   if (command === 'children') {
     const sub = restArgs.find(a => !a.startsWith('-'));
-    if (['next', 'add', 'remove', 'reorder'].includes(sub)) die(`\`runlist children\` only lists a plan's children. To ${sub} a list's plans: runlist lists ${sub} <list> ...`);
-    const { runRunlist } = await import('../src/runlist.mjs');
-    await runRunlist(restArgs, config, { dryRun });
+    if (['next', 'add', 'remove', 'reorder'].includes(sub)) die(`\`runlist children\` only lists a plan's children. To ${sub} a hub's plans: runlist hub ${sub} <hub> ...`);
+    const { runHub } = await import('../src/hub-commands.mjs');
+    await runHub(restArgs, config, { dryRun });
     return;
   }
   if (command === 'parent') { const { runParent } = await import('../src/children.mjs'); await runParent(restArgs, config, { dryRun }); return; }
@@ -3154,7 +3112,7 @@ async function main() {
       // Coordination hubs are runlists, not actionable plans — split them out of
       // inSession/active into their own `runlists` array so the JSON mirrors the
       // rendered briefing. Empty on repos with no coordination hubs.
-      const { buildCoordinationIndex } = await import('../src/runlist.mjs');
+      const { buildCoordinationIndex } = await import('../src/hub-commands.mjs');
       const coordination = buildCoordinationIndex(index, config);
       const isHub = (d) => coordination.has(d.path);
       const closedStatuses = new Set([...config.lifecycle.archiveStatuses, ...config.lifecycle.terminalStatuses]);

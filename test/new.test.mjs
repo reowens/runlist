@@ -148,7 +148,7 @@ export const types = { plan: { statuses: ['ready', 'finished'] } };`);
       const ownership = content.slice(content.indexOf('## Ownership and handoffs'), content.indexOf('## Non-Goals'));
       strictEqual((content.match(/^## Ownership and handoffs$/gm) ?? []).length, 1);
       ok(ownership.includes('roadmap → hub → plan → child plan'), 'ownership shows the planning tree');
-      ok(ownership.includes('`runlist lists add <hub> <plan>`'), 'ownership explains ordered hub membership');
+      ok(ownership.includes('`runlist hub add <hub> <plan>`'), 'ownership explains ordered hub membership');
       ok(ownership.includes('`runlist parent <child-plan> <plan>`'), 'ownership explains plan ancestry');
       ok(ownership.includes('`parent_plan`') && ownership.includes('`related_plans`'), 'ownership explains the relationship fields');
     });

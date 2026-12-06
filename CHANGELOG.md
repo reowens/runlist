@@ -4,6 +4,8 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 
 ## Unreleased
 
+- `runlist hubs` shows the coordination hub dashboard, and `runlist hub <hub>` shows a hub's plans. Use `runlist hub show|next|add|remove|reorder` for explicit actions. The legacy `runlist lists` and `runlist list` commands keep their dashboard selection and JSON output.
+- `runlist new hub <hub> --hub a,b,c` scaffolds an ordered hub with a `hub:` array and child plans. Legacy `--runlist` still writes `runlist:` and existing arrays still work. `runlist doctor --migrate-hubs` previews converting live ordered hubs to `hub:`. Pass `--apply` to write the changes.
 - **The standalone CLI now requires Node.js 22 or newer.** Upgrade Node before updating Runlist on a machine that still uses Node 20.
 - The default plan template explains how to organize Roadmap → Hub → Plan → Child plan and record handoffs between plans.
 - The desktop bundles Node.js 26.14.0 LTS and uses Tauri 2.13.0.

@@ -553,7 +553,7 @@ export function checkCoordinationHubExecutionMode(docs, config) {
     warnings.push({
       path: doc.path,
       level: 'warning',
-      message: `reads as a coordination runlist (slug \`${base}\`) but is missing \`execution_mode: coordination\`. Add it so \`runlist plans\` / \`runlist lists\` reliably treat it as a runlist, not an active plan.`,
+      message: `reads as a coordination runlist (slug \`${base}\`) but is missing \`execution_mode: coordination\`. Add it so \`runlist plans\` / \`runlist hubs\` reliably treat it as a runlist, not an active plan.`,
     });
   }
   return warnings;

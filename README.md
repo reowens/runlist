@@ -92,7 +92,7 @@ turns it on`):
 - Plan views such as `runlist plans`, `health`, `lists`, `roadmap`,
   `modules` and `stale` print that line and exit successfully, as an empty
   dashboard would. With `--json` they print `{ "planning": false, … }`.
-- Plan actions such as `runlist new plan`, `new doc`, `runlist lists next`,
+- Plan actions such as `runlist new plan`, `new doc`, `runlist hub next`,
   `roadmap next`, `sync-status` and `bulk-tag` refuse with it.
 - So does a command filtered to a type other than prompts (`--type plan`), and
   a file argument outside the prompt folder (`runlist show docs/plans/x.md`).
@@ -1260,15 +1260,12 @@ display, staleness, validation, terminal, and archive behavior in one place.
 ## Hubs, Ordered Plans, And Roadmaps
 
 A **hub** is a Markdown document that organizes related plans and supporting
-docs. Older documentation and existing filenames also call these documents
-**runlists**. Hub and runlist describe the same organizing document; they are
-not two successive levels. **Runlist** is also the product name.
+docs. Older documentation and filenames also call these documents
+**runlists**. **Runlist** is the product name.
 
-A hub can organize an area through prose and links (**coordination hub**) or
-use a `runlist:` array for an explicit plan sequence (**ordered hub**, also
-called a sprint runlist). Coordination hubs can also rank plans through linked
-body rows or lists. A **roadmap** is an optional hub that collects other hubs and
-rolls up their progress. The four-level planning tree looks like this.
+A **coordination hub** organizes an area through prose and links. It can rank
+plans through linked body rows or lists. An **ordered hub** ranks plans with a
+`hub:` array. An optional **roadmap** collects hubs and rolls up their progress.
 
 ```text
 Roadmap (optional)
@@ -1278,30 +1275,39 @@ Roadmap (optional)
 ```
 
 These relationships can span folders. Plans and supporting docs can also stand
-alone. Plans and child plans use `type: plan` and can carry their own tasks.
-Hubs and roadmaps also use `type: plan`, with hub metadata. Specs, ADRs and
+alone. Plans, child plans, hubs and roadmaps use `type: plan`. Specs, ADRs and
 reference material can support work at any level. A plan's **stage** describes
 when it should ship, and its **status** describes progress.
 
-Use `runlist lists` to see hubs and their next available plan. Use
-`runlist plans --tree` to see plan ancestry and `runlist children <plan>` to
-see one plan's direct children. The `runlist:` array declares plan order on
-the hub itself. To scaffold an ordered hub with its child plans, run:
+Use `runlist hubs` to see coordination hubs and their next available plan.
+`runlist hub <hub>` and `runlist hub show <hub>` show a single hub's plans.
+Use `runlist plans --tree` to see plan ancestry and `runlist children <plan>` to
+see a plan's children.
 
 ```bash
-runlist new hub auth-revamp --runlist extract,rewrite,cleanup
-runlist lists show auth-revamp
-runlist lists next auth-revamp
+runlist new hub auth-revamp --hub extract,rewrite,cleanup
+runlist hub auth-revamp
+runlist hub next auth-revamp
 ```
 
-Mutate the structure through the CLI so the array, child `parent_plan` refs, and
-body order list remain synchronized:
+Use the CLI to keep the order, child `parent_plan` refs and body order list
+synchronized.
 
 ```bash
-runlist lists add auth-revamp docs/plans/existing-plan.md
-runlist lists add auth-revamp follow-up
-runlist lists reorder auth-revamp follow-up --before cleanup
-runlist lists remove auth-revamp extract --clear-parent
+runlist hub add auth-revamp docs/plans/existing-plan.md
+runlist hub add auth-revamp follow-up
+runlist hub reorder auth-revamp follow-up --before cleanup
+runlist hub remove auth-revamp extract --clear-parent
+```
+
+The legacy `runlist lists` command and its `runlist list` alias still support
+the dashboard and each hub subcommand with the same JSON output. Existing
+`runlist:` arrays remain readable and writable. Using `--runlist a,b,c` to
+scaffold an ordered hub still writes `runlist:`. Use `--hub a,b,c` for `hub:`.
+
+```bash
+runlist doctor --migrate-hubs          # preview changes to live ordered hubs
+runlist doctor --migrate-hubs --apply  # write the changes
 ```
 
 For a child of an ordinary plan, use `runlist parent <child-plan> <plan>` to set
@@ -1316,12 +1322,12 @@ For a prose-first area map, create a coordination hub:
 
 ```bash
 runlist new hub platform-work
-runlist lists
+runlist hubs
 ```
 
-`runlist new hub` defaults to a coordination hub; add `--runlist a,b,c` for an
-ordered hub or `--roadmap` for a roadmap hub. The existing `new plan` forms with
-`--coordination`, `--runlist` or `--roadmap` create the same respective shapes.
+`runlist new hub` defaults to a coordination hub. Pass `--hub a,b,c` for an
+ordered hub or `--roadmap` for a roadmap hub. With `new plan`, use
+`--coordination`, `--hub` or `--roadmap` to select a hub shape.
 
 For progress across several hubs, create an optional roadmap hub:
 

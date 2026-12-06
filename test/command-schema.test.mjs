@@ -51,6 +51,18 @@ describe('command schema', () => {
     strictEqual(commandOwnsOption('health', '--type'), false);
   });
 
+  it('registers the canonical hub commands alongside the legacy alias', () => {
+    strictEqual(canonicalCommand('list'), 'lists');
+    for (const name of ['hubs', 'hub', 'lists', 'list']) ok(COMPLETION_COMMANDS.includes(name));
+    for (const word of ['show', 'next', 'add', 'remove', 'reorder', '--before', '--after', '--clear-parent']) {
+      ok(commandCompletionWords('hub').includes(word), word);
+    }
+    deepStrictEqual(validateCommandArgs('hub', ['sample-hub', '--json']), ['sample-hub', '--json']);
+    throws(() => validateCommandArgs('hub', []), /Usage:/);
+    throws(() => validateCommandArgs('hubs', ['sample-hub']), /Usage:/);
+    throws(() => validateCommandArgs('hub', ['sample-hub', '--limit', '1']), /Unknown flag/);
+  });
+
   it('declares the explicit child baton flag without changing positional grammar', () => {
     ok(commandOwnsOption('baton', '--subagent'));
     ok(commandCompletionWords('baton').includes('--subagent'));
