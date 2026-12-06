@@ -89,7 +89,7 @@ What works:
 What says planning is off (`Planning is off in this project; runlist setup
 turns it on`):
 
-- Plan views such as `runlist plans`, `health`, `runlists`, `roadmap`,
+- Plan views such as `runlist plans`, `health`, `lists`, `roadmap`,
   `modules` and `stale` print that line and exit successfully, as an empty
   dashboard would. With `--json` they print `{ "planning": false, … }`.
 - Plan actions such as `runlist new plan`, `new doc`, `runlist lists next`,
@@ -450,19 +450,19 @@ Keep the CLI and plugin aligned with:
 ```bash
 runlist update
 runlist update --check
+runlist update --dry-run
 runlist update --cli-only
 runlist update --plugin-only
 ```
 
-The following PATH-aware update behavior is in the unreleased checkout. To preview it
-from the repository, run `node bin/runlist.mjs update --dry-run`.
-
-The updater follows the persistent Runlist launcher on PATH. For an npm global
+Since 0.108.4, the updater follows the persistent Runlist launcher on PATH. For an npm global
 installation it checks the prefix and its permissions before installing. For a
 pinned installation it verifies the published tarball, prepares a new artifact,
 and switches the launcher while retaining the previous package. After either
 update it runs the PATH launcher to verify the installed version. Use
-`runlist update --dry-run` to preview the target.
+`runlist update --dry-run` to preview the target and see any conflicting aliases.
+If the launcher points into a source checkout, update reports the checkout and
+leaves its source under Git control.
 
 From CLI 0.93.2, Claude plugin updates cover each saved user, project and local
 installation.
@@ -484,8 +484,7 @@ supports `/reload-plugins`.
 
 ## Host health and selected repairs
 
-From the unreleased checkout, use `node bin/runlist.mjs doctor --hosts --live`
-to ask Codex which Runlist hooks it trusts
+Use `runlist doctor --hosts --live` to ask Codex which Runlist hooks it trusts
 in the current directory. Add `--json` for per-hook trust and enablement. The
 report also identifies leftover Runlist plugin hooks. If Codex is unavailable,
 times out, or cannot answer, trust is reported as unknown. Review the hooks in
@@ -751,10 +750,10 @@ in [CLI 0.92.0](https://github.com/reowens/runlist/releases/tag/v0.92.0) and can
 be used from this checkout as `node bin/runlist.mjs desktop …`. Normal product releases keep GUI and CLI versions together; an npm install
 does not add a GUI to a machine without one.
 
-The optional browser document app is available from this source checkout (unreleased):
+Open the optional local browser app with:
 
 ```bash
-node bin/runlist.mjs app docs/plans/my-plan.md --port 5173
+runlist app docs/plans/my-plan.md --port 5173
 ```
 
 Open the local access link printed in the terminal. The app homes existing
@@ -762,8 +761,8 @@ hubs, plans and documents in the selected checkout, edits the document inline, e
 diff before saving, keeps private recovery drafts, reports intervening edits,
 and undoes a save through a new revision-checked operation. Browser sessions identify as the local human
 and respect agent claims. Save writes the Markdown file; Git commit and sharing
-remain separate. Stop the server with Ctrl+C. CLI 0.92.0 also includes this explicitly launched browser-app command;
-use `runlist app` from an installed CLI.
+remain separate. Stop the server with Ctrl+C. From a source checkout, use
+`node bin/runlist.mjs app`.
 
 Click headings, paragraphs, list items, quotes, or code to edit them in place.
 Enter creates the next block; an empty list item exits the list. Type `/` in an

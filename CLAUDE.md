@@ -214,7 +214,7 @@ Coordination hubs are held out of actionable-plan counts and aging statistics in
 
 The per-hub **`done/total` rollup** counts archived vs. resolved `related_plans:` entries. This is a progress hint: a related cluster can include peer or parent hubs, so a related link alone is not proof of ownership. `--json` also carries `doneCount`/`total`/`parkedCount`.
 
-When a hub encodes its order as **Markdown links** in a `## Ranked queue` table or `## Order of operations` list, `runlist lists` / `runlist health` show `next → <child>` for the first pickup-able ranked plan. Archived and parked plans are skipped according to their live status. `runlist lists show <hub>` / `runlist next <hub>` walk that same order. Order encoded only in prose (backtick slugs or narrative priorities) is not inferred. `runlist check` nudges a `*-runlist` hub missing explicit hub metadata to set `execution_mode: coordination`.
+When a hub encodes its order as **Markdown links** in a `## Ranked queue` table or `## Order of operations` list, `runlist lists` / `runlist health` show `next → <child>` for the first pickup-able ranked plan. Archived and parked plans are skipped according to their live status. `runlist lists show <hub>` / `runlist lists next <hub>` walk that same order. Order encoded only in prose (backtick slugs or narrative priorities) is not inferred. `runlist check` nudges a `*-runlist` hub missing explicit hub metadata to set `execution_mode: coordination`.
 
 #### Keeping a hub's printed statuses honest
 

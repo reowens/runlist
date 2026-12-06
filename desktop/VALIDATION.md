@@ -4,6 +4,62 @@ Records apply to the named version and source snapshot. Earlier dated results
 and remaining host checks describe their own checkpoints; release completion
 follows [the current release workflow](../CLAUDE.md#releasing).
 
+## Hosted Windows qualification (2026-12-06)
+
+The qualification branch includes the four-level plan template and README
+guidance. Source CI passed for commit `457f502bedbdc36c4431fbab5f7e08b31fc36220`.
+[Source CI](https://github.com/reowens/runlist/actions/runs/47631489486)
+
+The Windows x64 workflow verified that same commit. With Node 26.14.0 and
+Rust 1.100.1, it passed 132 desktop tests (2 skipped), all 10 native tests,
+and 64 prepared-bundle helper and frontend tests (1 skipped). It built the
+unsigned `Runlist_0.115.1_x64-setup.exe` NSIS installer. These results cover
+headless native and package-build qualification.
+[Windows qualification](https://github.com/reowens/runlist/actions/runs/47631890411)
+
+PR #1 merged at `0517ffa55b10986c95329fe6951488263603340e`. The merge has the
+same file tree as the qualified commit, and the `main` CI run passed.
+[Merge](https://github.com/reowens/runlist/pull/1) · [Main CI](https://github.com/reowens/runlist/actions/runs/47684456069)
+
+## Toolchain refresh qualification (2026-12-05)
+
+The toolchain refresh candidate was `bbadb39d4a558c037a5d638c3522661e43acb7f1`.
+It pins Rust 1.100.1, the Docker rustup bootstrap at 1.29.3, a refreshed Ubuntu
+22.04 image digest, `actions/checkout` 7.0.1, and `actions/setup-node` 7.2.0.
+The desktop lockfiles now resolve `uuid` 1.29.3 and LinkeDOM 0.18.15. All five
+GitHub workflow definitions passed actionlint.
+
+- **Linux x64.** Ubuntu 22.04 with Rust 1.100.1 and Node 26.14.0 passed 132
+  desktop tests (2 skipped), all 11 native tests, and 64 bundled-engine tests
+  (1 skipped) for the prepared bundle and for each extracted installer. The
+  receipt is in `.runlist/docker/runs/2026-12-05T16-39-14.672Z-xjYQcW/`. Its
+  frozen working-tree inventory SHA-256 is
+  `0ab0dc410eeefc24471a4400c800f6ef4129eeb58f415e0f113651769aefd061`.
+- **macOS arm64.** macOS 27.2.1 with Rust 1.100.1 and Node 26.14.0 passed 3,560
+  CLI tests (1 skipped), 133 desktop tests (1 skipped), all 11 native tests,
+  and all 65 tests against the unsigned app's bundled engine. The app
+  executable SHA-256 is
+  `f898c3b9807dbb719b633fe3c276ebdbaf2383506ba1cb0c5854a5e5260f2528`.
+  The local receipt directory is `.runlist/qualification/dependency-refresh-20261205-mac.2OGWnN/`.
+- **Windows x64.** Desktop tests passed (132 passes, 2 skips) after correcting
+  a symlink fixture's path separator. The prepared Windows bundle passed 64
+  helper/frontend tests (1 skipped). Windows Application Control blocked
+  Cargo's generated build executables (OS error 4551), so the native tests and
+  NSIS build require a Windows runner that permits those executables. The
+  local receipts are in `.runlist/qualification/dependency-refresh-20261205-windows.VL5scM/`.
+- **Provider.** The published `grepmax` 0.26.121 tarball, SHA-256
+  `1984539a351eef7850acb56d9facede5bab21bd2b37b9df7d1e384393f9d1edb`, passed
+  fresh-consumer qualification and packaged-helper checks on both Node
+  22.12.0 and 26.14.0. The fixtures checked the native ABI using a bounded
+  2 MiB session and no store connection. Receipts are in
+  `.runlist/qualification/dependency-refresh-20261205-provider.wbvRyt/`.
+
+The local platform receipts cover the frozen dependency and toolchain inputs.
+The Windows fixture correction was also tested separately on Linux and macOS.
+The exact qualification commit passed the local Linux CLI suite on Node 26.14.0
+with 3,523 passes and 38 skips. The later hosted Windows entry records source
+CI and packaging for the updated qualification commit.
+
 ## Dependency refresh candidate (2026-12-05)
 
 The candidate reports Runlist 0.115.1. The Linux build used a frozen
@@ -30,10 +86,19 @@ The source inventory SHA-256 is
   `8c90feefe4c98bc7cab9e542c76aadc47a37050af2123edd969238b1535d26d3`.
 
 The local receipt is in `.runlist/docker/runs/2026-12-05T16-28-51.351Z-6ooHAD/`.
-The unsigned Linux artifacts cover headless checks on that snapshot. The next
-qualification is an unsigned macOS and Windows build with native and bundled
-helper tests, followed by provider qualification against the exact provider
-artifact. See [verification instructions](../VERIFYING.md).
+The unsigned Linux artifacts cover headless checks on that snapshot. The later
+toolchain refresh and hosted Windows entries record the additional platform and
+provider qualification. See [verification instructions](../VERIFYING.md).
+
+## Mac release 0.115.1 (2026-12-02)
+
+The release manifest records Apple Silicon, helper protocol 1, and accepted
+notarization for both the app and the DMG. It identifies source
+`628056adbee77f929cb4f96d62b29880c81f8915` and installer SHA-256
+`890e861602d65dc28a7024282583272f8c400be100c921c5dfe1c47f3893c110`.
+The manifest documents publication. Native-window and fresh-host checks have
+their own qualification records.
+[Release and manifest](https://github.com/reowens/runlist/releases/tag/desktop-v0.115.1)
 
 ## Mac release 0.99.2 (2026-10-28)
 

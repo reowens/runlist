@@ -209,7 +209,7 @@ but the Library separates them from executable plans. Stage and status are
 labels on plans, not document levels. See the
 [shared document model](../README.md#hubs-ordered-plans-and-roadmaps).
 
-The current source adds **New…** for plans, docs and coordination hubs. Choose a
+Use **New…** to create plans, docs and coordination hubs. Choose a
 template, title, configured folder, filename and initial status, then preview the
 rendered Markdown and validation messages before creating it. Creation is
 exclusive: an existing file is never overwritten. Reviewed content and the

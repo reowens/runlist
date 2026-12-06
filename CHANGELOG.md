@@ -4,6 +4,9 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 
 ## Unreleased
 
+- **The standalone CLI now requires Node.js 22 or newer.** Upgrade Node before updating Runlist on a machine that still uses Node 20.
+- The default plan template explains how to organize Roadmap → Hub → Plan → Child plan and record handoffs between plans.
+- The desktop bundles Node.js 26.14.0 LTS and uses Tauri 2.13.0.
 - `runlist question raise` and `runlist questions <plan>` on a plan with no question under a Questions heading name the Q items it lists elsewhere, with their lines, and where to move them.
 
 ## 0.115.1 — 2026-12-02

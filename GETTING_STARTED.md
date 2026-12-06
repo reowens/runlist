@@ -214,9 +214,12 @@ Before calling onboarding complete, verify:
 not prove a running session loaded them. Repair previews require a named
 `--repair <host>`; writes additionally require `--apply`. `update --check` is
 also offline and does not query whether a newer version is published.
-`runlist update` updates the CLI and existing integrations; it may also update
-an existing Mac app. Use `runlist update --host claude` (or `codex`/`opencode`)
-to restrict an integration update. Reload/trust remains a host step afterward.
+Use `runlist update --dry-run` to see which CLI on PATH the updater targets.
+`runlist update` updates that installation and its existing integrations.
+It can also update an existing Mac app. Use `runlist update --host claude`
+(or `codex`/`opencode`) to update just that integration. Start a fresh host
+session after updating. `runlist doctor --hosts --live` reports Codex hook
+trust and enablement.
 
 ## Optional: install Runlist desktop
 

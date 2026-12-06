@@ -139,6 +139,13 @@ Ubuntu package repositories and Tauri's downloaded packaging tools are not
 snapshot-pinned, so this is a repeatable build environment, not a byte-reproducible
 installer claim.
 
+For the next Ubuntu baseline qualification, build on 24.04 LTS and compare the
+Debian package dependencies and native library symbol requirements with the
+22.04 builds. Exercise both candidate installers on clean 22.04 and 24.04 x64
+hosts before deciding whether to raise the documented Linux build baseline.
+Ubuntu 22.04 standard security maintenance runs through May 2027.
+[Ubuntu lifecycle](https://ubuntu.com/about/release-cycle)
+
 The container runs without root as your UID/GID, with 4 CPUs, 8 GiB memory,
 2 Cargo jobs and no display. It runs the existing desktop JavaScript tests, Rust
 library tests, installer build, bundled-engine checks and extracted Debian/AppImage
