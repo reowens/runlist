@@ -20,7 +20,7 @@ is not proof that an installed copy contains unreleased changes.
 ## 1. Choose where to install the CLI
 
 Open a terminal on the computer where your project and assistant will run.
-You need Node.js 20 or newer for the CLI. Check `node --version` and
+You need Node.js 22 or newer for the CLI. Check `node --version` and
 `npm --version`, then install a persistent CLI:
 
 ```bash

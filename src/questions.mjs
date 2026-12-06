@@ -406,6 +406,19 @@ function planFile(input, config) {
   return need().authorizeManagedSource(file, config, { kind: 'Question source' }).path;
 }
 
+/** Why a plan has no question to raise, naming the Q items it lists outside a Questions heading. */
+export function noQuestions(rel, markdown) {
+  const said = `${rel} has no numbered questions under a Questions heading`;
+  const found = markdown.split('\n').flatMap((raw, i) => {
+    const line = raw.trimStart();
+    const q = Q_ITEM.exec(line)?.[1] ?? Q_PLAIN.exec(line)?.[2] ?? Q_ROW.exec(line)?.[2];
+    return q ? [`Q${q} (line ${i + 1})`] : [];
+  });
+  if (!found.length) return said;
+  const shown = found.slice(0, 5).join(', ') + (found.length > 5 ? ` and ${found.length - 5} more` : '');
+  return `${said}. It lists ${shown} elsewhere: move ${found.length === 1 ? 'it' : 'them'} under a Questions heading, where runlist reads questions`;
+}
+
 /** Raises question `number` of `plan` for `sessionId`, giving the plan its code and the question its ID first. */
 export function raiseQuestion(config, { plan, number, sessionId, machine = machineName(), now = () => new Date(), dryRun = false }) {
   const settings = questionSettings(config.raw?.questions);
@@ -418,7 +431,7 @@ export function raiseQuestion(config, { plan, number, sessionId, machine = machi
   const slug = slugOf(rel);
   const markdown = readFileSync(file, 'utf8');
   const all = planQuestions(markdown, settings);
-  if (!all.length) die(`${rel} has no numbered questions under a Questions heading`);
+  if (!all.length) die(noQuestions(rel, markdown));
   const q = all.find(x => x.number === n);
   if (!q) die(`${rel} has no question ${n}; its questions are ${all.map(x => x.number).join(', ')}`);
   if (q.answered) die(`question ${n} of ${slug} is already answered in the plan`);
@@ -638,8 +651,8 @@ function formatOpen(rows) {
     + rows.map(r => `${r.id.padEnd(width)}  ${r.title}  ${dim(`(${[`${r.path}:${r.line}`, ...holds(r), r.raisedBy.length ? 'raised' : null].filter(Boolean).join('; ')})`)}\n`).join('');
 }
 
-function formatPlan(rel, rows) {
-  if (!rows.length) return `${rel} has no numbered questions under a Questions heading.\n`;
+function formatPlan(rel, rows, markdown) {
+  if (!rows.length) return `${noQuestions(rel, markdown)}.\n`;
   const open = rows.filter(r => !r.answered).length;
   const width = Math.max(...rows.map(r => r.id.length));
   return `${rel}: ${rows.length} question${rows.length === 1 ? '' : 's'}, ${open} open\n`
@@ -709,7 +722,7 @@ export async function runQuestions(argv, config) {
       let these = planRows(config, file, raised ??= listRaised(config));
       if (raisedOnly) these = these.filter(r => r.raisedBy.length && (!session || r.raisedBy.some(x => x.sessionId === session)));
       rows.push(...these);
-      text += formatPlan(toRepoPath(file, config.repoRoot), these);
+      text += formatPlan(toRepoPath(file, config.repoRoot), these, readFileSync(file, 'utf8'));
     } else {
       // `abc 3` typed as 2 words is 1 ID.
       const typed = /^\d+$/.test(targets[i + 1] ?? '') && !/\d$/.test(target) ? `${target} ${targets[++i]}` : target;

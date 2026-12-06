@@ -2,6 +2,10 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- `runlist question raise` and `runlist questions <plan>` on a plan with no question under a Questions heading name the Q items it lists elsewhere, with their lines, and where to move them.
+
 ## 0.115.1 — 2026-12-02
 
 - `runlist prompts` in a terminal too narrow for its rows puts each prompt's plan on its own indented line, shortened from the left to fit, instead of letting it wrap. `--verbose` does the same for a row that does not fit. Piped output is unchanged.

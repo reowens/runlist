@@ -6,12 +6,24 @@ import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import {
   codeCandidates, codeFor, inQuestionScope, labelsWith, namesQuestion, numberClash, openBoxes, openQuestionRows, ownPrefix, parseQuestionId,
-  planCode, planQuestions, questionId, questionReach, questionSettings, withIdOnLine,
+  noQuestions, planCode, planQuestions, questionId, questionReach, questionSettings, withIdOnLine,
 } from '../src/questions.mjs';
 import { SESSION_ID_VARIABLES } from '../src/util.mjs';
 
 const bin = path.resolve(import.meta.dirname, '..', 'bin', 'runlist.mjs');
 const shape = qs => qs.map(q => [q.number, q.title, q.answered]);
+
+describe('noQuestions', () => {
+  it('names the questions a plan lists outside a Questions heading', () => {
+    const markdown = '# P\n\n## Progress\n\n- [x] Work\n    - **Q1, where it sits.** Here or there.\n    - Q2. Which list?\n';
+    deepStrictEqual(planQuestions(markdown), []);
+    strictEqual(noQuestions('docs/plans/p.md', markdown), 'docs/plans/p.md has no numbered questions under a Questions heading. It lists Q1 (line 6), Q2 (line 7) elsewhere: move them under a Questions heading, where runlist reads questions');
+  });
+
+  it('says only that when there are none', () => {
+    strictEqual(noQuestions('docs/plans/p.md', '# P\n\n1. A step.\n'), 'docs/plans/p.md has no numbered questions under a Questions heading');
+  });
+});
 
 describe('planQuestions', () => {
   const PLAN = `---
