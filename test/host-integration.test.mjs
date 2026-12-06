@@ -17,6 +17,8 @@ let tmp;
 
 function setup() {
   tmp = mkdtempSync(path.join(os.tmpdir(), 'dotmd-host-'));
+  // OpenCode loads the generated .js plugin as ESM. Declare that explicitly for Node's test loader.
+  writeFileSync(path.join(tmp, 'package.json'), '{"type":"module"}\n');
   return tmp;
 }
 

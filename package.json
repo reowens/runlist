@@ -56,6 +56,6 @@
     "release:resume": "node scripts/release-remote.mjs --resume"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   }
 }

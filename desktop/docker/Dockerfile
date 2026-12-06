@@ -1,4 +1,4 @@
-FROM ubuntu:22.04@sha256:8a2321a92b438238f93b4346fff61bc4259c99fdd4d9b52ee86f153fee0c344f
+FROM ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -16,11 +16,11 @@ RUN python3 -c 'import json; p=json.load(open("/opt/runlist/runtime-lock.json"))
     && mkdir /opt/node && tar -xzf /tmp/node.tar.gz -C /opt/node --strip-components=1 \
     && rm /tmp/node.tar.gz /tmp/node-pin
 ENV PATH=/opt/node/bin:/opt/cargo/bin:$PATH \
-    RUSTUP_HOME=/opt/rustup RUSTUP_TOOLCHAIN=1.99.1
-RUN curl -fsSL https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init -o /tmp/rustup-init \
-    && echo '20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c  /tmp/rustup-init' | sha256sum -c - \
+    RUSTUP_HOME=/opt/rustup RUSTUP_TOOLCHAIN=1.100.1
+RUN curl -fsSL https://static.rust-lang.org/rustup/archive/1.29.3/x86_64-unknown-linux-gnu/rustup-init -o /tmp/rustup-init \
+    && echo 'b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55  /tmp/rustup-init' | sha256sum -c - \
     && chmod +x /tmp/rustup-init \
-    && CARGO_HOME=/opt/cargo /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain 1.99.1 \
+    && CARGO_HOME=/opt/cargo /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain 1.100.1 \
     && rm /tmp/rustup-init \
     && chmod -R a+rX /opt/cargo /opt/rustup
 

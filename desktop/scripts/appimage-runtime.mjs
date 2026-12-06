@@ -3,7 +3,6 @@
 import {cpSync,existsSync,lstatSync,readdirSync,readFileSync,renameSync,rmSync,statSync,chmodSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
-import {homedir} from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 const desktop=path.resolve(import.meta.dirname,'..');
@@ -24,8 +23,8 @@ export function finalizeLinuxAppImage({target,notBefore=0}={}){
  assert.deepEqual(JSON.parse(readFileSync(found[0],'utf8')),manifest);
  const original=path.join(prepared,'runtime',manifest.executable),packaged=path.join(path.dirname(found[0]),'runtime',manifest.executable);
  assert.ok(lstatSync(original).isFile()&&lstatSync(packaged).isFile(),'Runtime files must be regular files.');
- const plugin=path.join(process.env.XDG_CACHE_HOME??path.join(homedir(),'.cache'),'tauri/linuxdeploy-plugin-appimage.AppImage');
- assert.ok(existsSync(plugin),'Tauri AppImage output plugin is missing from the build cache.');
+ const plugin=path.join(directory,'tools','linuxdeploy-plugin-appimage.AppImage');
+ assert.ok(existsSync(plugin),'Tauri AppImage output plugin is missing from the bundle tools directory.');
  cpSync(original,packaged);chmodSync(packaged,0o755);
  const artifact=artifacts[0],temporary=path.join(directory,'.'+path.basename(artifact)+'.preserved.AppImage');rmSync(temporary,{force:true});
  try{

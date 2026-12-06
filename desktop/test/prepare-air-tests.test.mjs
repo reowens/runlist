@@ -21,7 +21,7 @@ function fixture(t) {
   write(engine,'bundle-manifest.json',JSON.stringify({version:'1.2.3-review.1',protocol:1,platform:'darwin',architecture:'arm64'}));
   write(engine,'runtime/RunlistHelper');write(engine,'desktop/helper.mjs');write(engine,'assets/app/app.mjs');
   write(app,'Contents/_CodeSignature/CodeResources','synthetic signature resource');
-  symlinkSync('_CodeSignature/CodeResources',path.join(app,'Contents/CodeResources'));
+  symlinkSync(path.join('_CodeSignature','CodeResources'),path.join(app,'Contents/CodeResources'));
   write(harness,'RunlistAcceptance.xcodeproj/project.pbxproj');write(harness,'RunlistAcceptance.xcodeproj/xcshareddata/xcschemes/RunlistAcceptance.xcscheme');write(harness,'RunlistAcceptanceTests.swift');
   const files=inventory(source).filter(file=>!file.path.includes('node_modules')).map(file=>({path:file.path,candidateSha256:file.sha256}));
   const sourceManifest=path.join(root,'source-manifest.json');writeFileSync(sourceManifest,JSON.stringify({candidateVersion:'1.2.3-review.1',files,inventorySha256:hash(JSON.stringify(files)),baseHead:'fixture-commit'}));
@@ -39,7 +39,7 @@ test('payload freezes signed app, exact source, dependency closure and harness w
   assert.ok(!existsSync(path.join(f.output,'source/desktop/node_modules/@tauri-apps')));
   assert.equal(readFileSync(path.join(f.output,'source/src/code.mjs'),'utf8'),'selected engine');
   assert.ok(existsSync(path.join(f.output,'harness/prepare-air-tests.mjs')));
-  assert.equal(readlinkSync(path.join(f.output,'application/Runlist.app/Contents/CodeResources')),'_CodeSignature/CodeResources');
+  assert.equal(readlinkSync(path.join(f.output,'application/Runlist.app/Contents/CodeResources')),path.join('_CodeSignature','CodeResources'));
   let invocation;
   assert.equal(runAirHelper(f.output,f.app,{execute:(command,args,options)=>{invocation={command,args,options};return {status:7};}}),7);
   assert.equal(invocation.command,'/usr/bin/sandbox-exec');

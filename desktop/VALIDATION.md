@@ -4,6 +4,37 @@ Records apply to the named version and source snapshot. Earlier dated results
 and remaining host checks describe their own checkpoints; release completion
 follows [the current release workflow](../CLAUDE.md#releasing).
 
+## Dependency refresh candidate (2026-12-05)
+
+The candidate reports Runlist 0.115.1. The Linux build used a frozen
+working-tree snapshot based on `bb58c1aee9a4217d9ce84991a77773e70de73869`.
+The source inventory SHA-256 is
+`2ccba2dae6226a22c3438012735fb752bdc28e22415c89d8556d6ed81d6c24af`.
+
+- The standalone CLI now requires Node.js 22 or newer. Its full suite passed
+  on Linux x64 with Node 22.0.0 and 22.23.5, with 3,523 passes and 38 skips on
+  each. The Linux compatibility workflow selects Node 22.
+- The desktop and the matching provider workflow pin Node 26.14.0 LTS. All
+  six runtime archives matched their pinned SHA-256 checksums.
+- Tauri and its CLI moved to 2.13.0, with tauri-build 2.8.0, dialog 2.9.0 and
+  opener 2.7.3. The desktop lock resolves `url` 2.5.9, `cookie` 0.18.3 and
+  `glib` 0.22.11, which clears the three findings identified in the audit.
+- A clean Ubuntu 22.04/x64 Docker run with Rust 1.99.1 passed 132 desktop tests
+  with 2 skips and all 11 native Rust tests. The prepared bundle and each
+  extracted installer passed 64 helper/frontend tests with 1 skip apiece.
+  AppImage finalization used Tauri's bundle tools and preserved the pinned
+  runtime bytes. The output contains the two verified Runlist installers.
+- `Runlist_0.115.1_amd64.deb` SHA-256
+  `dc792fe6fb646fb0882929f7342a8102f9b7992a5970f191e2e8658e15ce4ef2`.
+- `Runlist_0.115.1_amd64.AppImage` SHA-256
+  `8c90feefe4c98bc7cab9e542c76aadc47a37050af2123edd969238b1535d26d3`.
+
+The local receipt is in `.runlist/docker/runs/2026-12-05T16-28-51.351Z-6ooHAD/`.
+The unsigned Linux artifacts cover headless checks on that snapshot. The next
+qualification is an unsigned macOS and Windows build with native and bundled
+helper tests, followed by provider qualification against the exact provider
+artifact. See [verification instructions](../VERIFYING.md).
+
 ## Mac release 0.99.2 (2026-10-28)
 
 The matching CLI and Apple Silicon desktop release are published. The
