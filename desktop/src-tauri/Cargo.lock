@@ -2935,7 +2935,7 @@ dependencies = [
 
 [[package]]
 name = "runlist-desktop"
-version = "0.115.1"
+version = "0.116.0"
 dependencies = [
  "dunce",
  "libc",

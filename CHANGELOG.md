@@ -2,7 +2,7 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
-## Unreleased
+## 0.116.0 — 2026-12-06
 
 - `runlist hubs` shows the coordination hub dashboard, and `runlist hub <hub>` shows a hub's plans. Use `runlist hub show|next|add|remove|reorder` for explicit actions. The legacy `runlist lists` and `runlist list` commands keep their dashboard selection and JSON output.
 - `runlist new hub <hub> --hub a,b,c` scaffolds an ordered hub with a `hub:` array and child plans. Legacy `--runlist` still writes `runlist:` and existing arrays still work. `runlist doctor --migrate-hubs` previews converting live ordered hubs to `hub:`. Pass `--apply` to write the changes.
