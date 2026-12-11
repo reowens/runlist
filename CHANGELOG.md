@@ -2,6 +2,10 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- Semantic search accepts a native gmax executable (the Rust `gmaxd`, also run as `gmax`) as well as Node with gmax's `dist/bin.js`. In Settings, leave the Node path blank and choose the executable; automatic discovery takes a native `gmax` found on `PATH`. Runlist recognizes it without running it (its name, an executable ELF or Mach-O header and a size limit), starts it directly as `gmax mcp --existing-index-only` with the same sanitized environment plus `GMAX_RUST_MCP=1`, and tells a changed file by its file details and first 64 KiB.
+
 ## 0.116.0 — 2026-12-06
 
 - `runlist hubs` shows the coordination hub dashboard, and `runlist hub <hub>` shows a hub's plans. Use `runlist hub show|next|add|remove|reorder` for explicit actions. The legacy `runlist lists` and `runlist list` commands keep their dashboard selection and JSON output.

@@ -1,5 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {existsSync,readFileSync,realpathSync,lstatSync,statSync,readdirSync,mkdirSync,writeFileSync,renameSync,unlinkSync,constants} from 'node:fs';
+import {existsSync,readFileSync,realpathSync,lstatSync,statSync,readdirSync,mkdirSync,writeFileSync,renameSync,unlinkSync,openSync,fstatSync,readSync,closeSync,constants} from 'node:fs';
 import {open} from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -14,7 +14,21 @@ import {withSemanticClient} from './semantic-search-client.mjs';
 const inside=(root,file)=>{const rel=path.relative(root,file);return rel!== '..'&&!rel.startsWith(`..${path.sep}`)&&!path.isAbsolute(rel);};
 const messages={tool_missing:'gmax is optional and is not installed. Exact search is available.',tool_unavailable:'gmax could not be opened. Check its paths in Settings or update it for existing-index-only search.',unsupported_tool:'This gmax installation does not support existing-index-only document search. Update gmax externally, then retry.',unsupported_daemon:'The running gmax daemon needs the existing-index-only contract. Update it externally, then retry.',no_index:'This checkout has no matching gmax index. Add it through gmax externally, then retry.',index_unavailable:'This gmax index is not ready. Exact search is available.',daemon_unavailable:'Start gmax externally, then retry. Runlist does not start its services.',store_unavailable:'This index store is unavailable to the existing-index-only integration.',embedding_unavailable:'gmax has no available warm embedding worker. Finish its startup or current work externally, then retry.',embedding_mismatch:'The index and embedding runtime do not match. Repair through gmax externally.',host_pressure:'gmax declined the request because host resources could not be admitted. Exact search is available.',busy:'gmax is busy. Retry when its current work finishes.',cancelled:'Semantic search cancelled.',timeout:'Semantic search timed out. Narrow the query or retry.',no_coverage:'No indexed Markdown was found in the checked document scope. Check gmax indexing rules externally.',invalid_response:'gmax returned an unsupported response. Exact search is available.',response_too_large:'gmax returned too much data. Narrow the document scope.',tool_changed:'The saved gmax installation changed. Select its paths again in Settings.',search_unavailable:'Semantic search is unavailable. Exact search is available.'};
 const failure=state=>{state=Object.hasOwn(messages,state)?state:'search_unavailable';return {state,message:messages[state],documents:[],sections:[]};};
+// A native gmax (the Rust gmaxd, which also runs as gmax) is recognized without running it: its resolved name, an executable ELF or Mach-O header and a size bound.
+// That is no stronger than the node name check; the initialize handshake (serverInfo gmax-document-search, contract v1) stays the real gate.
+const nativeName=/^gmaxd?(?:-[0-9a-f]{4,64})?$/,nativeMagic=['7f454c46','cffaedfe','cefaedfe','cafebabe'];
+function validateNative(value){
+ if(value.nodePath!==undefined||value.entryPath!==undefined||typeof value.executablePath!=='string'||!path.isAbsolute(value.executablePath)||value.executablePath.length>4096)throw new SourceEditError('invalid-request','Use an absolute path for the native gmax executable.');
+ const executablePath=realpathSync(value.executablePath),fd=openSync(executablePath,constants.O_RDONLY|(constants.O_NONBLOCK??0));
+ try{
+  const file=fstatSync(fd),head=Buffer.alloc(Math.min(file.size,65536));
+  if(!file.isFile()||!(file.mode&0o111)||file.size>2*1024**3||!nativeName.test(path.basename(executablePath))||readSync(fd,head,0,head.length,0)!==head.length||!nativeMagic.includes(head.subarray(0,4).toString('hex')))throw new Error('not native gmax');
+  // Stat fields plus the first 64 KiB: stable for the same file, bounded for a binary of hundreds of megabytes.
+  return {executablePath,identity:`${file.dev}:${file.ino}:${file.size}:${file.mtimeMs}:${createHash('sha256').update(head).digest('hex')}`,version:null};
+ }finally{closeSync(fd);}
+}
 function validateInstallation(value){
+ if(value?.executablePath!==undefined)return validateNative(value);
  if(!value||typeof value.nodePath!=='string'||typeof value.entryPath!=='string'||!path.isAbsolute(value.nodePath)||!path.isAbsolute(value.entryPath)||value.nodePath.length>4096||value.entryPath.length>4096)throw new SourceEditError('invalid-request','Use absolute paths for the external Node executable and gmax entry file.');
  const nodePath=realpathSync(value.nodePath),entryPath=realpathSync(value.entryPath),node=statSync(nodePath),entry=statSync(entryPath);
  if(!node.isFile()||!entry.isFile()||entry.size>1024*1024||!['.js','.mjs','.cjs'].includes(path.extname(entryPath)))throw new Error('invalid installation');
@@ -29,18 +43,19 @@ function discover(){
  for(const directory of (process.env.PATH??'').split(path.delimiter).filter(p=>path.isAbsolute(p)))candidates.push({nodePath:path.join(directory,process.platform==='win32'?'node.exe':'node'),entryPath:path.join(directory,'gmax')});
  const nvm=path.join(os.homedir(),'.nvm/versions/node');try{for(const version of readdirSync(nvm).filter(v=>/^v\d+\.\d+\.\d+$/.test(v)).sort((a,b)=>b.localeCompare(a,undefined,{numeric:true})).slice(0,12))candidates.push({nodePath:path.join(nvm,version,'bin/node'),entryPath:path.join(nvm,version,'lib/node_modules/grepmax/dist/bin.js')});}catch{}
  if(process.platform==='win32')for(const prefix of [process.env.APPDATA&&path.join(process.env.APPDATA,'npm')].filter(Boolean))for(const candidate of candidates.slice(0,32))candidates.push({nodePath:candidate.nodePath,entryPath:path.join(prefix,'node_modules/grepmax/dist/bin.js')});
- for(const candidate of candidates.slice(0,80))try{return validateInstallation(candidate);}catch{}
+ // A PATH gmax is either the native executable or the Node entry beside node.
+ for(const candidate of candidates.slice(0,80))for(const shape of path.basename(candidate.entryPath)==='gmax'?[{executablePath:candidate.entryPath},candidate]:[candidate])try{return validateInstallation(shape);}catch{}
  return null;
 }
 const defaultSettings=()=>path.join(process.env.XDG_CONFIG_HOME??(process.platform==='win32'?process.env.APPDATA??os.homedir():path.join(os.homedir(),'.config')),'runlist/semantic-search.json');
 export function createAppSemanticSearch({config,library,settingsFile=defaultSettings(),connect=withSemanticClient,timeoutMs=10000}){
  const jobs=new Map();let active=null;
- function installation(){try{if(existsSync(settingsFile)){if(lstatSync(settingsFile).isSymbolicLink()||statSync(settingsFile).size>16384)return null;const value=JSON.parse(readFileSync(settingsFile,'utf8'));if(value.nodePath&&value.entryPath){const current=validateInstallation(value);return current.identity===value.identity?current:null;}}}catch{return null;}return discover();}
- function settings(){const selected=installation();return {available:!!selected,nodePath:selected?.nodePath??'',entryPath:selected?.entryPath??'',version:selected?.version??null,experimental:true,readiness:'not_checked',message:selected?'External gmax was found. Index and embedding readiness are checked only when you search. Semantic search is experimental; text search remains available.':messages.tool_missing};}
+ function installation(){try{if(existsSync(settingsFile)){if(lstatSync(settingsFile).isSymbolicLink()||statSync(settingsFile).size>16384)return null;const value=JSON.parse(readFileSync(settingsFile,'utf8'));if(value.executablePath||value.nodePath&&value.entryPath){const current=validateInstallation(value);return current.identity===value.identity?current:null;}}}catch{return null;}return discover();}
+ function settings(){const selected=installation();return {available:!!selected,nodePath:selected?.nodePath??'',entryPath:selected?.entryPath??selected?.executablePath??'',version:selected?.version??null,experimental:true,readiness:'not_checked',message:selected?'External gmax was found. Index and embedding readiness are checked only when you search. Semantic search is experimental; text search remains available.':messages.tool_missing};}
  function saveSettings(body){if(Object.keys(body).some(k=>!['nodePath','entryPath'].includes(k)))throw new SourceEditError('invalid-request','Choose only the external tool paths.');
    const dir=path.dirname(settingsFile);mkdirSync(dir,{recursive:true,mode:0o700});if(lstatSync(dir).isSymbolicLink()||existsSync(settingsFile)&&lstatSync(settingsFile).isSymbolicLink())throw new SourceEditError('unsafe-local-state','Tool settings must be ordinary local files.');
    if(body.nodePath===''&&body.entryPath===''){if(existsSync(settingsFile))unlinkSync(settingsFile);return settings();}
-   let value;try{value=validateInstallation(body);}catch{throw new SourceEditError('invalid-request','Choose a valid external Node executable and grepmax dist/bin.js entry file.');}
+   let value;try{value=validateInstallation(body.nodePath===''?{executablePath:body.entryPath}:body);}catch{throw new SourceEditError('invalid-request','Choose a valid external Node executable and grepmax dist/bin.js entry file, or leave Node blank and choose a native gmax executable.');}
    active?.controller.abort();const temp=settingsFile+'.'+randomUUID();writeFileSync(temp,JSON.stringify(value)+'\n',{mode:0o600,flag:'wx'});renameSync(temp,settingsFile);return settings();
  }
  function clean(){for(const [id,job] of jobs)if(job.finished&&Date.now()-job.at>60000)jobs.delete(id);while(jobs.size>=16){const first=[...jobs].find(([,job])=>job.finished);if(!first)break;jobs.delete(first[0]);}}

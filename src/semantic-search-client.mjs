@@ -12,7 +12,9 @@ export function semanticEnvironment(nodePath,base=process.env){
 // Small stdio MCP client: no SDK, gmax library, index or model dependency in Runlist.
 export async function withSemanticClient(installation,checkout,signal,work,{spawnChild=spawn}={}){
   signal.throwIfAborted();
-  const child=spawnChild(installation.nodePath,[installation.entryPath,'mcp','--existing-index-only'],{cwd:checkout,env:semanticEnvironment(installation.nodePath),stdio:['pipe','pipe','pipe'],windowsHide:true,shell:false});
+  // A native gmax runs as itself: its CLI dispatches on argv0 `gmax`, and GMAX_RUST_MCP=1 selects its own bridge until gmax makes that the default (without it, it hands off to a Node gmax Runlist never validated).
+  const native=installation.executablePath!==undefined,command=native?installation.executablePath:installation.nodePath,mode=['mcp','--existing-index-only'];
+  const child=spawnChild(command,native?mode:[installation.entryPath,...mode],{cwd:checkout,env:native?{...semanticEnvironment(command),GMAX_RUST_MCP:'1'}:semanticEnvironment(command),...(native?{argv0:'gmax'}:{}),stdio:['pipe','pipe','pipe'],windowsHide:true,shell:false});
   const pending=new Map(),decoder=new StringDecoder('utf8');let nextId=1,carry='',frameBytes=0,ended=false,outputBytes=0;
   const fail=code=>{if(ended)return;ended=true;for(const entry of pending.values())entry.reject(new SemanticSearchError(code));pending.clear();child.kill();};
   child.on('error',()=>fail('tool_unavailable'));child.on('exit',()=>fail('tool_unavailable'));
