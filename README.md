@@ -1566,8 +1566,9 @@ heading and the file's last commit, and says when the file has uncommitted
 changes (outside Git, or for an untracked file, no commit is named). Code map
 lists the files the section cites that exist: Markdown link targets, backticked
 paths and bare paths with a `/` and an extension, resolved from the repo root
-and then the document's folder, `:line` suffixes kept, at most 40. It refuses
-`--card`, `--all`, `--frontmatter`, `--from` and a second file. `--json` returns
+and then the document's folder, each file once where it is first cited with its
+`:line` suffixes kept (`a.mjs:1-2, :9`), at most 40 files. It refuses `--card`,
+`--all`, `--frontmatter`, `--from` and a second file. `--json` returns
 `{ operation, origin, path, heading, lines: { from, to }, commit, paths, brief }`.
 
 A box carries 1 of 6 marks, and every mark but open and done needs a tail:

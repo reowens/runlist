@@ -60,15 +60,27 @@ describe('citedPaths', () => {
     setup({ repository: false });
     const rows = PLAN.split('\n').map((text, i) => ({ line: i + 1, text }));
     deepStrictEqual(citedPaths(rows, { repoRoot: tmpDir, docPath: 'docs/plans/shelf.md' }),
-      ['src/alpha.mjs:3-4', 'docs/notes/beta.md', 'src/alpha.mjs', 'lib/gamma.txt']);
+      ['src/alpha.mjs:3-4', 'docs/notes/beta.md', 'lib/gamma.txt']);
+  });
+
+  it('lists a file once where it is first cited, with its suffixes in first-seen order', () => {
+    setup({ repository: false });
+    const rows = [
+      { line: 1, text: '`src/alpha.mjs`, then `lib/gamma.txt`.' },
+      { line: 2, text: 'src/alpha.mjs:1-2 and `src/alpha.mjs:9`, `src/alpha.mjs:1-2` again, and `lib/gamma.txt`.' },
+    ];
+    deepStrictEqual(citedPaths(rows, { repoRoot: tmpDir, docPath: 'docs/plans/shelf.md' }), ['src/alpha.mjs:1-2, :9', 'lib/gamma.txt']);
   });
 
   it('resolves from the repo root before the document folder, and stops at the cap', () => {
     setup({ repository: false });
     write('docs/plans/src/alpha.mjs', 'shadow\n');
     deepStrictEqual(citedPaths([{ line: 1, text: '`src/alpha.mjs`' }], { repoRoot: tmpDir, docPath: 'docs/plans/shelf.md' }), ['src/alpha.mjs']);
-    const many = Array.from({ length: MAX_CITED_PATHS + 5 }, (_, i) => `\`src/alpha.mjs:${i + 1}\``).join(' ');
-    strictEqual(citedPaths([{ line: 1, text: many }], { repoRoot: tmpDir, docPath: 'docs/plans/shelf.md' }).length, MAX_CITED_PATHS);
+    for (let i = 0; i < MAX_CITED_PATHS + 5; i++) write(`many/f${i}.txt`, 'x\n');
+    const many = Array.from({ length: MAX_CITED_PATHS + 5 }, (_, i) => `\`many/f${i}.txt\``).join(' ');
+    const capped = citedPaths([{ line: 1, text: `${many} \`many/f0.txt:7\`` }], { repoRoot: tmpDir, docPath: 'docs/plans/shelf.md' });
+    strictEqual(capped.length, MAX_CITED_PATHS);
+    deepStrictEqual([capped[0], capped.at(-1)], ['many/f0.txt:7', `many/f${MAX_CITED_PATHS - 1}.txt`]);
   });
 });
 
@@ -90,7 +102,7 @@ describe('runlist show --agent-brief', () => {
     strictEqual(res.status, 0, res.stderr);
     match(res.stdout, new RegExp(`^Quoted from docs/plans/shelf\\.md lines 7 to 12 \\(## Phase 1: Measure\\), last committed in ${head}\\.$`, 'm'));
     match(res.stdout, /^ 9\t- \[ \] Read `src\/alpha\.mjs:3-4`/m);
-    match(res.stdout, /## Code map\n(?:<!--.*-->\n)+- `src\/alpha\.mjs:3-4`\n- `docs\/notes\/beta\.md`\n- `src\/alpha\.mjs`\n- `lib\/gamma\.txt`\n\n## Already decided/);
+    match(res.stdout, /## Code map\n(?:<!--.*-->\n)+- `src\/alpha\.mjs:3-4`\n- `docs\/notes\/beta\.md`\n- `lib\/gamma\.txt`\n\n## Already decided/);
     ok(res.stdout.indexOf('Quoted from') > res.stdout.indexOf('## Plan section'));
   });
 
@@ -129,7 +141,7 @@ describe('runlist show --agent-brief', () => {
     deepStrictEqual(Object.keys(out), ['operation', 'origin', 'path', 'heading', 'lines', 'commit', 'paths', 'brief']);
     deepStrictEqual([out.operation, out.origin, out.path, out.heading, out.lines], ['agent-brief', 'Built-in', 'docs/plans/shelf.md', 'Phase 1: Measure', { from: 7, to: 12 }]);
     strictEqual(out.commit, git(['log', '-1', '--format=%h']).stdout.trim());
-    deepStrictEqual(out.paths, ['src/alpha.mjs:3-4', 'docs/notes/beta.md', 'src/alpha.mjs', 'lib/gamma.txt']);
+    deepStrictEqual(out.paths, ['src/alpha.mjs:3-4', 'docs/notes/beta.md', 'lib/gamma.txt']);
     const bare = JSON.parse(run(['show', '--agent-brief', '--json']).stdout);
     deepStrictEqual({ ...bare, brief: null }, { operation: 'agent-brief', origin: 'Built-in', path: null, heading: null, lines: { from: null, to: null }, commit: null, paths: null, brief: null });
   });

@@ -1952,7 +1952,8 @@ Metadata and lifecycle changes continue through the CLI. Ctrl+C stops the app.
                                 uncommitted changes), and the files it cites
                                 listed under Code map: link targets, backticked
                                 paths and bare paths with a / and an extension
-                                that exist, :line suffixes kept, at most 40
+                                that exist, each file once with its :line
+                                suffixes kept, at most 40 files
       --json                    { operation, origin, path, heading,
                                 lines: { from, to }, commit, paths, brief }
   --agent-brief takes no --card, --all, --frontmatter or --from, and one file.

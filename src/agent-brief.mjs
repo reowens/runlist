@@ -43,27 +43,33 @@ function resolveCited(token, { repoRoot, docDir }) {
 }
 
 /**
- * The files a section cites that exist on disk, as repo-relative paths with a
- * `:line` or `:a-b` suffix kept: Markdown link targets, backticked tokens, and
- * bare tokens with a `/` and an extension. Each resolves from the repo root
- * first and the document's folder second. First-seen order, no duplicates,
- * the document itself left out, at most `limit`.
+ * The files a section cites that exist on disk, as repo-relative paths:
+ * Markdown link targets, backticked tokens, and bare tokens with a `/` and an
+ * extension. Each resolves from the repo root first and the document's folder
+ * second. One entry per file, at the place it is first cited, carrying its
+ * `:line` and `:a-b` suffixes in first-seen order (`a.mjs:1-2, :9`); a file
+ * cited only bare stays bare. The document itself is left out, and at most
+ * `limit` files are listed.
  */
 export function citedPaths(rows, { repoRoot, docPath, limit = MAX_CITED_PATHS }) {
   const docDir = path.dirname(path.resolve(repoRoot, docPath));
   const own = toRepoPath(path.resolve(repoRoot, docPath), repoRoot);
-  const out = [];
-  const seen = new Set();
+  const files = new Map();
   for (const row of rows) {
     for (const { token } of candidates(row.text)) {
       const cited = resolveCited(token, { repoRoot, docDir });
-      if (!cited || seen.has(cited) || cited.replace(SUFFIX, '') === own) continue;
-      seen.add(cited);
-      out.push(cited);
-      if (out.length >= limit) return out;
+      if (!cited) continue;
+      const suffix = cited.match(SUFFIX)?.[0] ?? '';
+      const file = suffix ? cited.slice(0, -suffix.length) : cited;
+      if (file === own) continue;
+      if (!files.has(file)) {
+        if (files.size >= limit) continue;
+        files.set(file, new Set());
+      }
+      if (suffix) files.get(file).add(suffix);
     }
   }
-  return out;
+  return [...files].map(([file, suffixes]) => `${file}${[...suffixes].join(', ')}`);
 }
 
 function stampLine({ rel, span, heading, git }) {
