@@ -117,7 +117,9 @@ the Git write support matrix. A missing or failed manual run remains unqualified
 ## Local Linux desktop checks with Docker
 
 On a Linux/x64 host with an accessible native Docker daemon, run as your regular
-user (the runner also uses `flock` from util-linux):
+user (the runner also uses `flock` from util-linux). With a rootless daemon the
+host also needs a subordinate uid range for your user in `/etc/subuid` and
+`setfacl` from the acl package:
 
 ```sh
 npm run check:linux
@@ -147,9 +149,14 @@ Ubuntu 22.04 standard security maintenance runs through May 2027.
 [Ubuntu lifecycle](https://ubuntu.com/about/release-cycle)
 
 The container runs without root as your UID/GID, with 4 CPUs, 8 GiB memory,
-2 Cargo jobs and no display. It runs the existing desktop JavaScript tests, Rust
-library tests, installer build, bundled-engine checks and extracted Debian/AppImage
-checks. Downloads need network access; the complete build is not an offline job.
+2 Cargo jobs and no display. Under a rootless daemon that container user is a
+subordinate uid on the host (container uid `n` is the `n`th uid of your range), so
+the runner grants that uid access to `artifacts/` and the writable cache folders
+with ACL entries, including default entries that keep new files writable by it and
+readable by you. A rootful daemon gets no permission change. It runs the existing
+desktop JavaScript tests, Rust library tests, installer build, bundled-engine
+checks and extracted Debian/AppImage checks. Downloads need network access; the
+complete build is not an offline job.
 Each Docker build/run has a 30-minute deadline. Failure stops the sequence, records
 the result and removes the container. It does not install or launch Runlist.
 

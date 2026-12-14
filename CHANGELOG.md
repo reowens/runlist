@@ -2,6 +2,10 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- `npm run check:linux` works with a rootless Docker daemon. The container's user is then a subordinate uid on the host, so the runner works out that uid from `/etc/subuid` and grants it access (with `setfacl`, default entries included) to the run's `artifacts` folder and the cache folders it mounts writable. A rootless host with no subordinate uid range or no `setfacl` stops before the build with 1 line naming what is missing. A rootful daemon is unchanged.
+
 ## 0.118.0 — 2026-12-14
 
 - `runlist show --agent-brief` prints a brief outline for one sub-agent: Goal, Code map, Already decided, Scope, Checks and Plan section, each with a line of guidance. `runlist show <file> --section "<heading>" --agent-brief` quotes that section with its line numbers under a stamp naming the path, lines, heading and the file's last commit (and any uncommitted changes), and lists under Code map the files it cites that exist, `:line` suffixes kept, at most 40. `--json` returns `{ operation, origin, path, heading, lines, commit, paths, brief }`. A repository can replace the outline under `handoff:brief` in `runlist.templates.json` or the desktop Templates editor; `{{paths}}` and `{{section}}` mark what is filled in.
