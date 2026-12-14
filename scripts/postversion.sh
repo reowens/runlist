@@ -41,10 +41,21 @@ if [ "${BRANCH}" != "main" ] || ! git merge-base --is-ancestor "${SHA}" "${HEAD_
   exit 1
 fi
 
-echo "→ pushing main + ${TAG}"
+git fetch --quiet origin main
+PUSH_REFS=("refs/tags/${TAG}:refs/tags/${TAG}")
+if git merge-base --is-ancestor "${SHA}" FETCH_HEAD; then
+  echo "→ pushing ${TAG}; remote main already contains ${SHA:0:8}"
+elif git merge-base --is-ancestor FETCH_HEAD "${SHA}"; then
+  echo "→ pushing ${TAG} and advancing main to ${SHA:0:8}"
+  PUSH_REFS+=("${SHA}:refs/heads/main")
+else
+  echo "✗ remote main and ${TAG} have diverged. Remote main must contain the release commit before resuming." >&2
+  exit 1
+fi
+
 PUSHED=""
 for attempt in 1 2 3; do
-  if git push --atomic origin "HEAD:refs/heads/main" "refs/tags/${TAG}:refs/tags/${TAG}"; then
+  if git push --atomic origin "${PUSH_REFS[@]}"; then
     PUSHED=1
     break
   fi
@@ -55,7 +66,7 @@ if [ -z "${PUSHED}" ]; then
   echo "✗ release not pushed after 3 attempts." >&2
   echo "  Resume the same release without bumping again:" >&2
   echo "    npm run release:resume" >&2
-  echo "  If origin/main advanced, fetch and merge it into local main first; keep ${TAG} unchanged." >&2
+  echo "  If origin/main advanced, fetch it and check that it contains ${TAG}; keep ${TAG} unchanged." >&2
   exit 1
 fi
 
