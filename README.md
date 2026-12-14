@@ -1018,12 +1018,13 @@ insertion. Command/Ctrl+Shift+J opens section search; Alt+Page Up/Down moves
 between headings. Select a heading to jump to that section.
 
 **Templates** in the sidebar opens doc and plan scaffolds and the prompt wrapper.
-The editor also includes **Resume draft** and **Subagent draft**. All
+The editor also includes **Resume draft**, **Subagent draft** and **Agent brief**. All
 support Markdown editing, an example preview, and a diff before saving. Template
 drafts stay in browser storage. Saves use revision checks and write the repository's
 `runlist.templates.json`. Document overrides are used by ordinary `runlist new`
 commands; draft outlines are used by `runlist baton --template` and
-`runlist baton --subagent --template`. Saving a draft outline does not change the
+`runlist baton --subagent --template`, and the agent brief by
+`runlist show --agent-brief`. Saving a draft outline does not change the
 prompt wrapper or replace the repository's `templates.prompt.baton` instructions,
 which are shown beside the outline. Existing documents are unaffected.
 For document scaffolds, keep `{{title}}`, `{{body}}`, and the managed
@@ -1034,8 +1035,10 @@ executing them. Built-in types can receive a Markdown override; custom JavaScrip
 types remain editable in that config file. The template file can be committed
 with Git; document pins and draft recovery remain local. The subagent outline keeps
 `parent_prompt: {{parent_prompt}}`; the CLI fills it from `--parent` or
-`RUNLIST_PARENT_PROMPT`. Resume outlines have no required placeholders.
-Drafts use the `handoff:resume` and `handoff:subagent` keys inside `templates`;
+`RUNLIST_PARENT_PROMPT`. Resume outlines have no required placeholders. The
+agent brief may keep `{{paths}}` and `{{section}}`, which `show --agent-brief`
+fills; an outline without them is printed as written. Drafts use the
+`handoff:resume`, `handoff:subagent` and `handoff:brief` keys inside `templates`;
 repository document types named `resume` or `subagent` remain separate.
 The installed desktop bundles its own engine: an npm link updates CLI and
 `rl app`, while desktop changes need a new desktop build/install.
@@ -1113,6 +1116,11 @@ Under a parent-owned plan, use a distinct task slug that does not resolve to a
 plan. A child owning a dedicated plan can pass that plan with `--subagent`.
 Existing prompts keep their names. See `runlist baton --help` for prefix and
 replacement checks.
+
+To brief a sub-agent before it starts, `runlist show <plan> --section "<heading>" --agent-brief`
+prints an outline with that section quoted and the files it cites listed. The
+child handoff outline has a Code map heading for the files and line ranges that
+mattered, so a replacement agent starts from them.
 
 To associate a child handoff with its parent, use
 `runlist baton --subagent review --parent resume-session-name @<review-draft-file>`.
@@ -1536,6 +1544,8 @@ runlist show shelf --all                 # every open box (default: first 30)
 runlist show shelf --card                # card only
 runlist show shelf --frontmatter         # frontmatter, with long values collapsed
 runlist show shelf bins --json           # cards with structured brief data in card.brief
+runlist show --agent-brief               # a brief outline for one sub-agent
+runlist show shelf -s "Phase 2" --agent-brief  # the outline with that section quoted
 ```
 
 Read-only: nothing is claimed. `related` is what the frontmatter names
@@ -1547,6 +1557,18 @@ list at eight entries; JSON retains the full lists.
 Phase headings show checklist progress as `[done/total]`; `→` marks the active
 phase. Contradictory phase markers are identified, and open boxes are grouped by
 phase. Headings and boxes inside code fences or HTML comments are ignored.
+
+`--agent-brief` prints the `handoff:brief` outline for briefing one sub-agent:
+Goal, Code map, Already decided, Scope, Checks and Plan section, each with a
+line of guidance. With a file and `--section`, the Plan section quotes that
+section with its line numbers under a stamp naming the path, the lines, the
+heading and the file's last commit, and says when the file has uncommitted
+changes (outside Git, or for an untracked file, no commit is named). Code map
+lists the files the section cites that exist: Markdown link targets, backticked
+paths and bare paths with a `/` and an extension, resolved from the repo root
+and then the document's folder, `:line` suffixes kept, at most 40. It refuses
+`--card`, `--all`, `--frontmatter`, `--from` and a second file. `--json` returns
+`{ operation, origin, path, heading, lines: { from, to }, commit, paths, brief }`.
 
 A box carries 1 of 6 marks, and every mark but open and done needs a tail:
 

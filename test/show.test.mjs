@@ -108,6 +108,21 @@ describe('runlist show', () => {
     strictEqual(run(['show', 'porch', 'porch', '--from', '3']).status, 1);
   });
 
+  it('still needs a file without --agent-brief, and its help names the brief', () => {
+    setup();
+    const bare = run(['show']);
+    strictEqual(bare.status, 1);
+    match(bare.stderr, /Usage: runlist show <file\.\.\.>/);
+    match(bare.stderr, /runlist show \[<file> --section "<heading>"\] --agent-brief/);
+    match(run(['show', '--help']).stdout, /runlist show <file> --section "<heading>" --agent-brief/);
+
+    write('docs/plans/porch.md', '---\ntype: plan\nstatus: active\n---\n# Porch\n## Steps\n## Step two\n');
+    const miss = JSON.parse(run(['show', 'porch', '--section', 'roof', '--json']).stdout);
+    deepStrictEqual([miss.error, miss.headings.map(h => h.heading)], ['no heading matches', ['Porch', 'Steps', 'Step two']]);
+    const ambiguous = JSON.parse(run(['show', 'porch', '--section', 'step', '--json']).stdout);
+    deepStrictEqual([ambiguous.error, ambiguous.candidates.map(h => h.heading)], ['more than one heading matches', ['Steps', 'Step two']]);
+  });
+
   it('reads the file from a line with --from alone, and refuses a line past the end', () => {
     setup();
     write('docs/plans/porch.md', '---\ntype: plan\nstatus: active\n---\n# Porch\n## Steps\n- [ ] Set joists\n## Notes\nTreat the wood.\n');

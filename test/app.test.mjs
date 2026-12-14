@@ -119,7 +119,7 @@ describe('local plan application',()=>{
 
   it('edits real templates with CSRF/CAS, uses them in new documents, and resets without changing existing files',async()=>{
     const f=await fixture(),catalog=(await f.call('templates')).value;
-    deepStrictEqual(catalog.templates.map(t=>t.name),['doc','plan','prompt','handoff:resume','handoff:subagent']);strictEqual(catalog.revision,null);
+    deepStrictEqual(catalog.templates.map(t=>t.name),['doc','plan','prompt','handoff:resume','handoff:subagent','handoff:brief']);strictEqual(catalog.revision,null);
     const plan=catalog.templates.find(t=>t.name==='plan'),source=plan.source.replace('## Goals','## Custom goals');
     strictEqual((await f.call('templates/save',{name:'plan',source,expectedRevision:null},{'X-Runlist-CSRF':''})).status,403);
     strictEqual((await f.call('templates/save',{name:'plan',source:source.replace('{{body}}',''),expectedRevision:null})).status,400);
@@ -176,7 +176,7 @@ describe('local plan application',()=>{
     f.config.raw.templates={prompt:{baton:'Keep platform-specific waiting items.'}};
     const catalog=(await f.call('templates')).value;
     const draft=catalog.templates.find(t=>t.name==='handoff:subagent');
-    strictEqual(draft.kind,'handoff');match(draft.configuredSource,/platform-specific waiting/);
+    strictEqual(draft.kind,'handoff');match(draft.configuredSource,/platform-specific waiting/);strictEqual(catalog.templates.find(t=>t.name==='handoff:brief').configuredSource,null);
     const source=draft.source.replace('## Evidence','## Durable review evidence');
     for(const bad of [source.replace('{{parent_prompt}}','resume-hardcoded'),source.replace('{{parent_prompt}}','{{unknown}}'),source.replace('parent_prompt:', 'status: pending\nparent_prompt:')]) {
       strictEqual((await f.call('templates/save',{name:'handoff:subagent',source:bad,expectedRevision:null})).status,400);

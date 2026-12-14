@@ -54,6 +54,25 @@ export function getGitLastModified(relPath, repoRoot) {
   return result.stdout.trim();
 }
 
+// Where one file stands in Git: whether `repoRoot` is in a work tree, whether
+// the file is tracked, its last commit as a short hash, and whether it has
+// changes since. Any failure reads as "not in a repository".
+export function getGitFileCommit(relPath, repoRoot) {
+  const git = args => spawnSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
+  const inside = git(['rev-parse', '--is-inside-work-tree']);
+  if (inside.error || inside.status !== 0 || inside.stdout.trim() !== 'true') return { repository: false, tracked: false, commit: null, dirty: false };
+  const spec = literalGitPathspec(relPath);
+  if (git(['ls-files', '--error-unmatch', '--', spec]).status !== 0) return { repository: true, tracked: false, commit: null, dirty: false };
+  const log = git(['log', '-1', '--format=%h', '--', spec]);
+  const status = git(['status', '--porcelain', '--', spec]);
+  return {
+    repository: true,
+    tracked: true,
+    commit: log.status === 0 ? log.stdout.trim() || null : null,
+    dirty: status.status === 0 && status.stdout.trim() !== '',
+  };
+}
+
 export function getGitFirstAdded(relPath, repoRoot) {
   const result = spawnSync('git', ['log', '--diff-filter=A', '--follow', '--format=%aI', '--', relPath], {
     cwd: repoRoot, encoding: 'utf8',

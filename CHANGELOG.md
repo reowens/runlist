@@ -2,6 +2,11 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- `runlist show --agent-brief` prints a brief outline for one sub-agent: Goal, Code map, Already decided, Scope, Checks and Plan section, each with a line of guidance. `runlist show <file> --section "<heading>" --agent-brief` quotes that section with its line numbers under a stamp naming the path, lines, heading and the file's last commit (and any uncommitted changes), and lists under Code map the files it cites that exist, `:line` suffixes kept, at most 40. `--json` returns `{ operation, origin, path, heading, lines, commit, paths, brief }`. A repository can replace the outline under `handoff:brief` in `runlist.templates.json` or the desktop Templates editor; `{{paths}}` and `{{section}}` mark what is filled in.
+- The child handoff outline (`runlist baton --subagent --template`) has a Code map heading between Evidence and Boundaries, for the files and line ranges that mattered.
+
 ## 0.117.0 — 2026-12-13
 
 - **A folder of repositories works as one place.** List the repositories in the folder's `.runlist/workspace.mjs` (`export const members = { app: 'app', infra: 'infra' }`), and a session opened in that folder runs each command in the member that owns it: a path inside a member, or `--repo <name>`, picks it. `plans`, `prompts`, `hud`, `briefing` and other reads with no owner show every member under its name, capped per member (`maxLines`). A write with no owner is refused with the member list. A handoff saved in the folder stays in its `.runlist/prompts/`. The hook guard checks a tool call in the member that owns its file. `runlist workspace` lists the members with their open plan and prompt counts. Inside a member, a reference field can name `<member>:<path>`: `check` resolves it, a hub shows its live status, and a member not checked out is reported, not an error. A session inside any repository is unchanged.

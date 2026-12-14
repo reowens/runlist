@@ -52,9 +52,39 @@ parent_prompt: {{parent_prompt}}
 <!-- Commits, checks that passed, and checks still unverified. -->
 <!-- Keep the full record in a durable repo-relative path; scratch paths are supplementary. -->
 
+## Code map
+<!-- The files and line ranges that mattered, one line each with why, so the next agent starts from them. -->
+
 ## Boundaries
 <!-- Owned files, shared claims, current authorization, and any required new go. -->
 <!-- Do not release or claim the parent's plan. This handoff grants no new authority. -->
+`,
+  },
+  'handoff:brief': {
+    label: 'Agent brief',
+    description: 'Brief outline for one sub-agent, printed by show --agent-brief; paths and section are filled from a quoted section.',
+    source: `<!-- One task for one agent. What the brief pastes in, the agent does not have to look up. -->
+## Goal
+<!-- What is true when the task is done. One task. -->
+
+## Code map
+<!-- Edit sites as path:line, the pattern to match as path:lines, and the signatures the work calls, pasted in. -->
+<!-- An excerpt here is read once; a bare path sends the agent to open the file. -->
+{{paths}}
+
+## Already decided
+<!-- Choices already made and what was ruled out, so they are not reopened. -->
+<!-- Paste failing output as it printed; do not describe it. -->
+
+## Scope
+<!-- What it may change and what it must not touch, whether it commits, and the approval it works under. -->
+
+## Checks
+<!-- The commands that prove the work; the agent reports each with its result line. -->
+
+## Plan section
+<!-- The plan section the task comes from, quoted with its line numbers and last commit. -->
+{{section}}
 `,
   },
 };
@@ -68,6 +98,8 @@ const HANDOFFS_ONLY_LINES = [
   ['<!-- One sentence: the bounded job and its owning plan or brief. -->', '<!-- One sentence: the bounded job and its brief. -->'],
   ["<!-- Owned files, shared claims, current authorization, and any required new go. -->", '<!-- Owned files, current authorization, and any required new go. -->'],
   ["<!-- Do not release or claim the parent's plan. This handoff grants no new authority. -->", '<!-- This handoff grants no new authority. -->'],
+  ['## Plan section', '## Source section'],
+  ['<!-- The plan section the task comes from, quoted with its line numbers and last commit. -->', '<!-- The section the task comes from, quoted with its line numbers and last commit. -->'],
 ];
 
 export function builtinHandoffTemplate(key, { planning = true } = {}) {

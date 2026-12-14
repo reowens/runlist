@@ -9,16 +9,19 @@ import { HANDOFF_TEMPLATES } from './prompt-handoff.mjs';
 export const templateFile = 'runlist.templates.json';
 export const templateNames = ['doc','plan','prompt',...Object.keys(HANDOFF_TEMPLATES)];
 const tokens = new Set(['title','status','date','body','version']);
+// The placeholders each handoff outline may hold; an outline may leave them out.
+const HANDOFF_PLACEHOLDERS = { 'handoff:subagent': ['parent_prompt'], 'handoff:brief': ['paths', 'section'] };
 const revision = text => createHash('sha256').update(text).digest('hex');
 function fail(code, message) { const error = new Error(message); error.code = code; throw error; }
 export function validateTemplate(name, source) {
-  if (!templateNames.includes(name)) fail('invalid-template','Choose a doc, plan, prompt, resume or subagent template.');
+  if (!templateNames.includes(name)) fail('invalid-template','Choose a doc, plan, prompt, resume, subagent or agent brief template.');
   if (typeof source !== 'string' || !source.trim() || Buffer.byteLength(source) > 128 * 1024) fail('invalid-template','Template must be nonempty Markdown smaller than 128 KB.');
   const parts = extractFrontmatter(source), metadata=parseSimpleFrontmatter(parts.frontmatter);
   if (Object.hasOwn(HANDOFF_TEMPLATES,name)) {
-    for (const match of source.matchAll(/\{\{([^{}]+)\}\}/g)) if (name !== 'handoff:subagent' || match[1] !== 'parent_prompt') fail('invalid-template',`Unknown placeholder: {{${match[1]}}}.`);
+    for (const match of source.matchAll(/\{\{([^{}]+)\}\}/g)) if (!(HANDOFF_PLACEHOLDERS[name] ?? []).includes(match[1])) fail('invalid-template',`Unknown placeholder: {{${match[1]}}}.`);
     if (name === 'handoff:subagent' && (!source.startsWith('---\n') || metadata.parent_prompt !== '{{parent_prompt}}' || (parts.frontmatter.match(/^parent_prompt:/gm)??[]).length !== 1)) fail('invalid-template','Keep parent_prompt: {{parent_prompt}} in the subagent frontmatter.');
     if (name === 'handoff:resume' && Object.hasOwn(metadata,'parent_prompt')) fail('invalid-template','A resume draft cannot have its own parent_prompt; use the subagent draft for child handoffs.');
+    if (name === 'handoff:brief' && Object.hasOwn(metadata,'parent_prompt')) fail('invalid-template','An agent brief cannot have a parent_prompt; use the subagent draft for child handoffs.');
     if (['type','status','created','updated'].some(key=>Object.hasOwn(metadata,key))) fail('invalid-template','Handoff drafts contain authored content; saved prompt metadata is supplied by the prompt scaffold.');
     return parts;
   }
@@ -48,7 +51,7 @@ export function readTemplateStore(config) {
   return {file,source,data,revision:source === null ? null : revision(source)};
 }
 export function saveTemplate(config,{name,source,expectedRevision,reset=false}) {
-  if (!templateNames.includes(name)) fail('invalid-template','Choose a doc, plan, prompt, resume or subagent template.');
+  if (!templateNames.includes(name)) fail('invalid-template','Choose a doc, plan, prompt, resume, subagent or agent brief template.');
   if (!reset) validateTemplate(name,source);
   const store = readTemplateStore(config);
   if (expectedRevision !== store.revision) fail('template-conflict','Templates changed in another tab or process. Your draft is kept; reload the saved templates before trying again.');

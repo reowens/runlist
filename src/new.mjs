@@ -1484,11 +1484,12 @@ export function appTemplates(config) {
     return {name,label:name==='prompt'?'Prompt wrapper':name==='plan'?'Execution plan':'Reference doc',kind:'document',description:builtin.description,source:store.data.templates[name]?.source ?? defaultSource,defaultSource,overridden:!!store.data.templates[name],origin:store.data.templates[name] ? templateFile : configured ? `${configFile} (JavaScript)` : 'Built-in',configuredSource:configured ? code(configured) : null,editable:true};
   });
   const baton = config.raw?.templates?.prompt?.baton;
+  // The baton instructions apply to handoffs, not to an agent brief.
   for (const [name,draft] of Object.entries(HANDOFF_TEMPLATES)) templates.push({
     name,label:draft.label,kind:'handoff',description:draft.description,
     source:store.data.templates[name]?.source ?? draft.source,defaultSource:draft.source,
     overridden:!!store.data.templates[name],origin:store.data.templates[name] ? templateFile : 'Built-in',
-    configuredSource:typeof baton==='string'&&baton.trim()?baton.trim():null,
+    configuredSource:name!=='handoff:brief'&&typeof baton==='string'&&baton.trim()?baton.trim():null,
     configLabel:'Repository baton instructions',
     configNote:'These repository instructions still apply to handoffs. Saving a draft outline does not replace them or the saved prompt wrapper.',
     editable:true,

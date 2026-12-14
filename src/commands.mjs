@@ -134,7 +134,7 @@ const definitions = [
     form('use <name>', { subcommands: ['use'], args: positionals(1, 1) }),
     form('cap <gb>', { subcommands: ['cap'], args: positionals(1, 1) }),
   ]),
-  command('show', none, 'read', [form('<file...>', { args: positionals(1, Infinity), options: [flag('--json'), flag('--card'), flag('--all'), flag('--frontmatter'), value('--section', '-s'), value('--from')] })]),
+  command('show', none, 'read', [form('<file...> | --agent-brief', { args: positionals(0, Infinity), options: [flag('--json'), flag('--card'), flag('--all'), flag('--frontmatter'), flag('--agent-brief'), value('--section', '-s'), value('--from')] })]),
   command('xref', none, 'read', [
     form('<file...> | --check', { args: positionals(0, Infinity), options: [flag('--json'), flag('--check')] }),
   ], VIEW),

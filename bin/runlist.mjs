@@ -149,7 +149,8 @@ const HELP = {
 Common commands:
   setup                 Guided project setup; preview changes before applying
   plans                 Live plans (excludes archived)
-  show <file>           Plan/doc outline and open boxes; --section reads one section
+  show <file>           Plan/doc outline and open boxes; --section reads one section;
+                        --agent-brief drafts a sub-agent brief from one section
   prompts               Prompt queue/admin (list, next, archive, new)
   briefing              Full briefing with plan counts + next steps
   agent-context         Compact bounded JSON context for agents
@@ -349,6 +350,7 @@ Analyze:
   decision <file> <id> --disposition <state> --note <reason> Record an outcome
   decisions [doc|id] [--all|--check] Open and held decisions, read from the corpus
   show <file...> [--section <h>]    One document's card, outline and open boxes with line numbers; one section
+  show [<file> --section <h>] --agent-brief  A sub-agent brief outline, with that section quoted and its cited files
   xref <file...> | --check         Cross-references: what names it, its decisions, its cited code
   history <plan> | --find <text>    A plan's records, before and after, links, commits, decisions; where a text came from
 
@@ -1941,6 +1943,21 @@ Metadata and lifecycle changes continue through the CLI. Ctrl+C stops the app.
       --frontmatter             the frontmatter as written, long values collapsed
       --json                    the same as data; a section read is
                                 { path, query, heading, from, to, next, rows, others }
+
+  runlist show --agent-brief    the brief outline for one sub-agent: Goal, Code
+                                map, Already decided, Scope, Checks, Plan section
+  runlist show <file> --section "<heading>" --agent-brief
+                                the same outline with that section quoted under
+                                a stamp (path, lines, heading, last commit, and
+                                uncommitted changes), and the files it cites
+                                listed under Code map: link targets, backticked
+                                paths and bare paths with a / and an extension
+                                that exist, :line suffixes kept, at most 40
+      --json                    { operation, origin, path, heading,
+                                lines: { from, to }, commit, paths, brief }
+  --agent-brief takes no --card, --all, --frontmatter or --from, and one file.
+  A repository can replace the outline in runlist.templates.json under
+  handoff:brief, where {{paths}} and {{section}} mark what is filled in.
 
 Read a plan or long doc this way, then one section at a time, never whole. A
 heading matches case-insensitively: exact first, then as a prefix, then as a

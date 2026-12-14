@@ -14,16 +14,16 @@ export function templateEditor({api,$,checkout,notice}) {
     $('template-config-label').textContent=selected.configLabel??'Repository JavaScript source';
     $('template-config-note').textContent=selected.configNote??'Saving here replaces the configured template with this Markdown.';
     $('template-tokens').textContent=handoff
-      ? selected.name==='handoff:subagent'?'Keep parent_prompt: {{parent_prompt}} in frontmatter. The CLI fills it from --parent or RUNLIST_PARENT_PROMPT.':'No placeholders required. Keep only the context the next session needs.'
+      ? selected.name==='handoff:subagent'?'Keep parent_prompt: {{parent_prompt}} in frontmatter. The CLI fills it from --parent or RUNLIST_PARENT_PROMPT.':selected.name==='handoff:brief'?'Optional: {{paths}} and {{section}}. show --agent-brief fills them with the files a section cites and the quoted section.':'No placeholders required. Keep only the context the next session needs.'
       :'Placeholders: {{title}}, {{status}}, {{date}}, {{body}}, {{version}}. Keep the metadata fields and body placeholder.';
     $('template-save-note').textContent=handoff
-      ?'Used for future handoff drafts. Saved in runlist.templates.json.'
+      ?selected.name==='handoff:brief'?'Used by runlist show --agent-brief. Saved in runlist.templates.json.':'Used for future handoff drafts. Saved in runlist.templates.json.'
       :'Used for new documents. Saved in runlist.templates.json.';
     $('template-source').value=d.source;$('template-source').readOnly=!selected.editable;$('template-source').hidden=preview;
     $('template-preview').hidden=!preview;
     $('template-preview-tab').disabled=!selected.editable;
     $('template-edit-tab').setAttribute('aria-pressed',String(!preview));$('template-preview-tab').setAttribute('aria-pressed',String(preview));
-    const example=d.source.replace(/\{\{(title|status|date|body|version|parent_prompt)\}\}/g,(_,token)=>({title:'Example document',status:selected.name==='prompt'?'pending':selected.name==='plan'?'planned':'active',date:new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),body:'Authored content goes here.',version:catalog.version,parent_prompt:'resume-example-session'})[token]);
+    const example=d.source.replace(/\{\{(title|status|date|body|version|parent_prompt|paths|section)\}\}/g,(_,token)=>({title:'Example document',status:selected.name==='prompt'?'pending':selected.name==='plan'?'planned':'active',date:new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),body:'Authored content goes here.',version:catalog.version,parent_prompt:'resume-example-session',paths:'- `src/example.mjs:10-20`',section:'Quoted from docs/plans/example.md lines 12 to 14 (## Example section).'})[token]);
     $('template-preview').innerHTML=markdownHtml(example);
     $('template-review-button').disabled=!dirty()||busy;$('template-reset').hidden=!selected.editable||(!selected.overridden&&(!selected.configuredSource||handoff));
     $('template-discard').disabled=!dirty()||busy;$('template-tokens').hidden=!selected.editable;

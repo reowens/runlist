@@ -9,13 +9,15 @@ import { childLine, childrenByParent, loadIndex } from './children.mjs';
 import { resolveBodyLinkTarget } from './body-link.mjs';
 import { stripTally } from './section.mjs';
 import { holds, openQuestionRows, questionSettings } from './questions.mjs';
+import { bareBrief, sectionBrief } from './agent-brief.mjs';
 import { die, normalizeStringList, resolveRefPath, shellQuote, toRepoPath } from './util.mjs';
 
 // `runlist show <file...>` — one document's card as data: its title, status,
 // next step, blockers and checklist, the plans and docs its frontmatter names,
 // and the documents its body links to, followed by its brief (outline and open
 // boxes with line numbers; src/brief.mjs). `--section` reads one section in
-// place of the whole file. Read-only; nothing is claimed.
+// place of the whole file; with `--agent-brief` it quotes that section in a
+// brief for a sub-agent (src/agent-brief.mjs). Read-only; nothing is claimed.
 
 // Frontmatter lists that name other documents. The configured reference fields
 // are read too; `related_docs` is read whether or not a repo configures it.
@@ -102,13 +104,14 @@ function otherFields(abs, config) {
 }
 
 function parseShowArgs(args) {
-  const opts = { json: false, card: false, all: false, frontmatter: false, section: null, from: null, targets: [] };
+  const opts = { json: false, card: false, all: false, frontmatter: false, agentBrief: false, section: null, from: null, targets: [] };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === '--json') opts.json = true;
     else if (a === '--card') opts.card = true;
     else if (a === '--all') opts.all = true;
     else if (a === '--frontmatter') opts.frontmatter = true;
+    else if (a === '--agent-brief') opts.agentBrief = true;
     else if (a === '--section' || a === '-s') opts.section = args[++i] ?? die('--section needs a heading');
     else if (a === '--from') opts.from = args[++i];
     else if (a.startsWith('-')) die(`Unknown option for show: ${a}`);
@@ -147,22 +150,18 @@ function runFrom(target, opts, config) {
   process.stdout.write(out.join('\n') + '\n');
 }
 
-function runSection(target, opts, config) {
-  const abs = resolveDocArg(target, config);
-  const rel = toRepoPath(abs, config.repoRoot);
-  const r = readSection(readFileSync(abs, 'utf8'), opts.section, { from: opts.from });
-  const again = from => `runlist show ${shellQuote(rel)} --section ${shellQuote(opts.section)} --from ${from}`;
+// A heading that matches none or more than one, reported as a section read
+// reports it. True when it was.
+function sectionMiss(r, rel, opts) {
+  if (r.found) return false;
   if (opts.json) {
-    const { headings, ...rest } = r;
     const brief = ({ line, level, heading }) => ({ line, level, heading });
-    const out = r.found
-      ? { path: rel, ...rest, ...(r.next ? { continue: again(r.next) } : {}) }
-      : r.ambiguous
-        ? { path: rel, error: 'more than one heading matches', query: r.query, candidates: r.candidates.map(brief) }
-        : { path: rel, error: 'no heading matches', query: r.query, headings: headings.map(brief) };
+    const out = r.ambiguous
+      ? { path: rel, error: 'more than one heading matches', query: r.query, candidates: r.candidates.map(brief) }
+      : { path: rel, error: 'no heading matches', query: r.query, headings: r.headings.map(brief) };
     process.stdout.write(`${JSON.stringify(out, null, 2)}\n`);
-    if (!r.found || r.past) process.exitCode = 1;
-    return;
+    process.exitCode = 1;
+    return true;
   }
   if (r.ambiguous) {
     const list = r.candidates.slice(0, 20).map(h => `  ${h.line}  ${cut(`${'#'.repeat(h.level)} ${h.heading}`)}`);
@@ -170,13 +169,25 @@ function runSection(target, opts, config) {
     process.stderr.write([`"${opts.section}" matches ${r.candidates.length} headings in ${rel}; name one:`, ...list,
       `Then: runlist show ${shellQuote(rel)} --section ${shellQuote(sectionQuery(r.candidates[0].heading))}`].join('\n') + '\n');
     process.exitCode = 1;
-    return;
+    return true;
   }
-  if (!r.found) {
-    const list = r.headings.slice(0, 20).map(h => `  ${h.line}  ${cut(`${'#'.repeat(h.level)} ${h.heading}`)}`);
-    if (r.headings.length > 20) list.push(`  (+${r.headings.length - 20} more)`);
-    process.stderr.write([`No heading in ${rel} matches "${opts.section}". Headings:`, ...list].join('\n') + '\n');
-    process.exitCode = 1;
+  const list = r.headings.slice(0, 20).map(h => `  ${h.line}  ${cut(`${'#'.repeat(h.level)} ${h.heading}`)}`);
+  if (r.headings.length > 20) list.push(`  (+${r.headings.length - 20} more)`);
+  process.stderr.write([`No heading in ${rel} matches "${opts.section}". Headings:`, ...list].join('\n') + '\n');
+  process.exitCode = 1;
+  return true;
+}
+
+function runSection(target, opts, config) {
+  const abs = resolveDocArg(target, config);
+  const rel = toRepoPath(abs, config.repoRoot);
+  const r = readSection(readFileSync(abs, 'utf8'), opts.section, { from: opts.from });
+  const again = from => `runlist show ${shellQuote(rel)} --section ${shellQuote(opts.section)} --from ${from}`;
+  if (sectionMiss(r, rel, opts)) return;
+  if (opts.json) {
+    const { headings, ...rest } = r;
+    process.stdout.write(`${JSON.stringify({ path: rel, ...rest, ...(r.next ? { continue: again(r.next) } : {}) }, null, 2)}\n`);
+    if (r.past) process.exitCode = 1;
     return;
   }
   const h = r.heading;
@@ -261,9 +272,32 @@ function renderBrief(card, brief) {
   return out;
 }
 
+const AGENT_BRIEF_FORM = 'runlist show <file> --section "<heading>" --agent-brief';
+
+function runAgentBrief(opts, config) {
+  for (const flag of ['card', 'all', 'frontmatter']) {
+    if (opts[flag]) die(`--agent-brief does not take --${flag}. Use ${AGENT_BRIEF_FORM}, or runlist show --agent-brief for the bare outline.`);
+  }
+  if (opts.from != null) die(`--agent-brief does not take --from: it quotes a section from its heading. Use ${AGENT_BRIEF_FORM}.`);
+  if (opts.targets.length > 1) die(`--agent-brief quotes one file; name one: ${AGENT_BRIEF_FORM}.`);
+  if (opts.targets.length && opts.section == null) die(`--agent-brief with a file quotes one section of it: ${AGENT_BRIEF_FORM}. For the bare outline: runlist show --agent-brief.`);
+  if (!opts.targets.length && opts.section != null) die(`--section needs the file it is in: ${AGENT_BRIEF_FORM}.`);
+  let out;
+  if (!opts.targets.length) out = bareBrief(config);
+  else {
+    const abs = resolveDocArg(opts.targets[0], config);
+    const rel = toRepoPath(abs, config.repoRoot);
+    const r = readSection(readFileSync(abs, 'utf8'), opts.section);
+    if (sectionMiss(r, rel, opts)) return;
+    out = sectionBrief(config, rel, opts.section, r);
+  }
+  process.stdout.write(opts.json ? `${JSON.stringify(out, null, 2)}\n` : out.brief);
+}
+
 export function runShow(args, config) {
   const opts = parseShowArgs(args);
-  if (!opts.targets.length) die('Usage: runlist show <file...> [--section "<heading>"] [--from <line>] [--all] [--card] [--frontmatter] [--json]');
+  if (opts.agentBrief) { runAgentBrief(opts, config); return; }
+  if (!opts.targets.length) die('Usage: runlist show <file...> [--section "<heading>"] [--from <line>] [--all] [--card] [--frontmatter] [--json]\n       runlist show [<file> --section "<heading>"] --agent-brief [--json]');
   if (opts.section != null) {
     if (opts.targets.length > 1) die('--section reads one file; name one');
     runSection(opts.targets[0], opts, config);
