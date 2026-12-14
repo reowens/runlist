@@ -280,8 +280,9 @@ describe('npm version lifecycle prepares release artifacts', () => {
     ok(!script.includes('PLUGIN_VERIFIED'), 'host failure must propagate to the resumable release failure trap');
     ok(script.includes('npm run release:resume'), 'push failure should print the resumable recovery command');
     ok(/gh release view/.test(script), 'GitHub release creation should be idempotent for resume mode');
-    ok(script.includes('git push --atomic origin "HEAD:refs/heads/main" "refs/tags/${TAG}:refs/tags/${TAG}"'),
-      'postversion should atomically push only main and the intended tag');
+    ok(script.includes('git push --atomic origin "${PUSH_REFS[@]}"'), 'postversion should push its refs atomically');
+    ok(script.includes('PUSH_REFS=("refs/tags/${TAG}:refs/tags/${TAG}")') && script.includes('PUSH_REFS+=("${SHA}:refs/heads/main")'),
+      'postversion should push only the intended tag and, when needed, main at the release commit');
     ok(!script.includes('--tags'), 'postversion must not push unrelated local tags');
     ok(script.includes('headBranch==\\"${TAG}\\"'), 'workflow lookup should match the release tag as well as SHA');
     ok(script.includes('gh run rerun "${RID}" --failed'), 'resume should be able to rerun a failed publish workflow');
