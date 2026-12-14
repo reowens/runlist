@@ -1,3 +1,4 @@
+import { resolveWorkspaceRef } from './workspace-config.mjs';
 import { createGateReader, gateSummary } from './gates.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -285,12 +286,17 @@ function resolveRunlistRefs(refs, hubAbsPath, config) {
   const hubDir = path.dirname(hubAbsPath);
   const out = [];
   for (const ref of refs) {
-    const abs = resolveRefPath(ref.split('#')[0], hubDir, config.repoRoot);
+    const sibling = resolveWorkspaceRef(ref, config);
+    if (sibling && !sibling.exists) {
+      out.push({ ref, path: ref, status: sibling.present ? null : 'not checked out', title: null, missing: sibling.present, workspace: sibling.member });
+      continue;
+    }
+    const abs = sibling ? sibling.abs : resolveRefPath(ref.split('#')[0], hubDir, config.repoRoot);
     if (!abs) {
       out.push({ ref, path: null, status: null, title: null, missing: true });
       continue;
     }
-    const repoPath = toRepoPath(abs, config.repoRoot);
+    const repoPath = sibling ? ref.split('#')[0] : toRepoPath(abs, config.repoRoot);
     try {
       const childRaw = readFileSync(abs, 'utf8');
       const { frontmatter: childFmRaw, body: childBody } = extractFrontmatter(childRaw);

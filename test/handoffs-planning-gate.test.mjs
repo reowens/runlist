@@ -65,7 +65,7 @@ const WORKS_WITHOUT_PLANNING = new Map(Object.entries({
   guard: 'hook; where planning is off, only prompts in the prompt folder are saved prompts', hud: 'hook, worded for handoffs', update: 'host refresh', install: 'host install', ship: 'release tooling',
   model: 'local model', 'model status': 'local model', 'model start': 'local model', 'model stop': 'local model',
   'model measure': 'local model', 'model use': 'local model', 'model cap': 'local model', 'self-check': 'internal',
-  journal: 'own invocations', errors: 'own errors', misuse: 'own misuse log',
+  journal: 'own invocations', errors: 'own errors', misuse: 'own misuse log', workspace: 'lists the repositories of a workspace folder',
   pickup: 'removed, worded for handoffs', unpickup: 'removed, worded for handoffs', release: 'removed, worded for handoffs',
   finish: 'removed, worded for handoffs', handoff: 'removed, worded for handoffs',
   // The handoff verbs.

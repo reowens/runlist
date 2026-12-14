@@ -1,3 +1,4 @@
+import { workspaceForRepo } from './workspace-config.mjs';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -797,6 +798,9 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
     configDir,
     configPath: configPath ?? null,
     configFound: Boolean(configPath),
+    // Sibling repositories under a workspace folder, for `<member>:<path>`
+    // references (src/workspace-config.mjs).
+    workspace: configPath ? await workspaceForRepo(repoRoot) : null,
     mode,
     planning: mode !== 'handoffs',
     promptTracking: config.promptTracking,

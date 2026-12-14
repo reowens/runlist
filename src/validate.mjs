@@ -1,3 +1,4 @@
+import { resolveWorkspaceRef } from './workspace-config.mjs';
 import path from 'node:path';
 import { asString, isArchivedPath, resolveRefPath, suggestCandidates } from './util.mjs';
 import { statusMetadataFor } from './status-metadata.mjs';
@@ -288,6 +289,19 @@ export function validateDoc(doc, frontmatter, headingTitle, config, options = {}
   const allRefFields = [...(config.referenceFields.bidirectional || []), ...(config.referenceFields.unidirectional || [])];
   for (const field of allRefFields) {
     for (const relPath of (doc.refFields[field] || [])) {
+      const sibling = resolveWorkspaceRef(relPath, config);
+      if (sibling) {
+        // A member that is not checked out on this machine is not a broken link.
+        if (sibling.present && !sibling.exists) {
+          brokenRefs.push({
+            path: doc.path,
+            level: 'error',
+            message: `${field} entry \`${relPath}\` does not resolve to an existing file in ${sibling.member}.`,
+            meta: { kind: 'workspace-ref-resolution', field, relPath },
+          });
+        }
+        continue;
+      }
       if (!resolveRefPath(relPath, docDir, config.repoRoot)) {
         brokenRefs.push({
           path: doc.path,

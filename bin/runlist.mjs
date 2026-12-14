@@ -153,6 +153,7 @@ Common commands:
   prompts               Prompt queue/admin (list, next, archive, new)
   briefing              Full briefing with plan counts + next steps
   agent-context         Compact bounded JSON context for agents
+  workspace             Repositories in a workspace folder; commands there route to their owner
   set <status> [file]   Transition status (start work, finish, archive — all via target status)
   tick <file> <item>    Close a checklist box by line number or text (--undo reopens)
   new <type> <name>     Create plan/doc/prompt (pipe stdin or @path for body)
@@ -859,6 +860,29 @@ Options:
   --subagent             Compact workflow primer for child agents
   --json                 Output as JSON ({ owned, prompts, errors, previousSelf,
                          fleet, recentRejections, misuseRecap, drift })`,
+
+  workspace: `runlist workspace — the repositories in a workspace folder
+
+A folder that holds several repositories, and is not one itself, lists them
+in \`.runlist/workspace.mjs\`:
+
+  export const members = { app: 'app', infra: 'infra' };
+  export const maxLines = 40;   // optional: lines shown per member
+
+Run in that folder, every command runs in the member that owns it, with that
+member's own config: a path inside a member (or a path or name that exists in
+exactly one) picks it, and \`--repo <name>\` names it. Reads with no owner
+(\`plans\`, \`prompts\`, \`hud\`, \`briefing\`, …) run in every member and
+print each one under its name. A write with no owner is refused with the
+member list; a handoff saved in the folder stays in its \`.runlist/prompts/\`.
+Inside a member, \`<member>:<path>\` in a reference field names a document in
+another member; one that is not checked out is reported, not an error.
+
+This command lists the members, their configs and their open plan and prompt
+counts. Inside a repository it lists the workspace above it, if any.
+
+Options:
+  --json                 Output as JSON`,
 
   briefing: `runlist briefing — comprehensive live-work summary
 
@@ -2435,6 +2459,28 @@ async function main() {
       runDesktop(restArgs,{dryRun});
     }
     return;
+  }
+
+  // A folder of repositories (src/workspace.mjs): with no repository config
+  // here, a workspace config at or above this folder runs the command in the
+  // member that owns it. Inside any repository nothing changes.
+  if (!explicitConfig && (command === 'workspace' || !locateConfig(process.cwd()).configPath)) {
+    const { workspaceAt, findWorkspaceFile, loadWorkspace, runWorkspace, runWorkspaceSummary } = await import('../src/workspace.mjs');
+    const workspaceFile = workspaceAt(process.cwd());
+    if (workspaceFile) {
+      process.exitCode = await runWorkspace(workspaceFile, command, [...globalFlagArgs(), ...restArgs]);
+      return;
+    }
+    if (command === 'workspace') {
+      try { restArgs = validateCommandArgs(command, restArgs); } catch (err) { die(err.message); }
+      const found = findWorkspaceFile(process.cwd());
+      if (!found) {
+        process.stdout.write(`No workspace: no ${'.runlist/workspace.mjs'} in this folder or any folder above it.\n`);
+        return;
+      }
+      process.exitCode = await runWorkspaceSummary(await loadWorkspace(found), { json: restArgs.includes('--json') });
+      return;
+    }
   }
 
   let config;

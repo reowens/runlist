@@ -105,6 +105,10 @@ Valid statuses are type-aware and project-specific: `runlist statuses list --typ
 - Direct reads warn by default. Repositories can set `guard: { promptReads: 'deny' }` to block reads of existing pending prompts; archived prompts and `runlist prompts show` remain readable.
 - ❌ change a `status:` line by hand (Edit, Write, `sed -i`, `perl -pi`) → ✅ `runlist set <status> <file>`. This one is **blocked**, not just warned (config `guard: { deny: false }` for warn-only).
 
+## A folder of repositories
+
+When the session starts in a folder whose `.runlist/workspace.mjs` lists the repositories under it, the hud says so. Each command runs in the member that owns it: pass a path inside a member or `--repo <name>`. Reads with no owner show every member under its name. A write with no owner is refused with the member list. A handoff saved in the folder stays in its `.runlist/prompts/`. `runlist workspace` lists the members. In a reference field, `<member>:<path>` names a document in another member.
+
 ## Querying
 
 - `runlist plans` / `runlist plans --status active` / `--status in-session`
