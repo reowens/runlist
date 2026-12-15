@@ -4,7 +4,8 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 
 ## Unreleased
 
-- `npm run check:linux` works with a rootless Docker daemon. The container's user is then a subordinate uid on the host, so the runner works out that uid from `/etc/subuid` and grants it access (with `setfacl`, default entries included) to the run's `artifacts` folder and the cache folders it mounts writable. A rootless host with no subordinate uid range or no `setfacl` stops before the build with 1 line naming what is missing. A rootful daemon is unchanged.
+- `runlist show <file> --section "<heading>" --agent-brief` lists each cited file once under Code map, where it is first cited, with its `:line` suffixes merged in first-seen order (`a.mjs:1-2, :9`); a file cited only bare stays bare, and the limit of 40 counts files.
+- `npm run check:linux` works with a rootless Docker daemon. The container's user is then a subordinate uid on the host, so the runner works out that uid from `/etc/subuid` and grants it access (with `setfacl`, default entries included) to the run's `artifacts` folder and the cache folders it mounts writable. A rootless host with no subordinate uid range or no `setfacl` stops before the build with 1 line naming what is missing. The cache key folder gets the same entries and the container may read the source snapshot, so a host umask of 077 works. After each run, passed or failed, a short container running as the folders' owner restores the inherited entries and the ACL mask that tools in the container cut, so the host user can write and delete every folder under the cache and `artifacts`; this also repairs folders left by earlier runs under the same cache key. `run.json` records `permissionsRepaired`, and a failed repair exits nonzero without changing `passed`. A rootful daemon is unchanged.
 
 ## 0.118.0 — 2026-12-14
 

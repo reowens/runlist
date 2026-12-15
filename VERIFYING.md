@@ -151,11 +151,21 @@ Ubuntu 22.04 standard security maintenance runs through May 2027.
 The container runs without root as your UID/GID, with 4 CPUs, 8 GiB memory,
 2 Cargo jobs and no display. Under a rootless daemon that container user is a
 subordinate uid on the host (container uid `n` is the `n`th uid of your range), so
-the runner grants that uid access to `artifacts/` and the writable cache folders
-with ACL entries, including default entries that keep new files writable by it and
-readable by you. A rootful daemon gets no permission change. It runs the existing
-desktop JavaScript tests, Rust library tests, installer build, bundled-engine
-checks and extracted Debian/AppImage checks. Downloads need network access; the
+the runner grants that uid access to `artifacts/`, the cache key folder and the
+writable cache folders with ACL entries, including default entries that keep new
+files writable by it and readable by you, and lets it read the source snapshot, so a
+umask of 077 does not block it. Tools in the container create some folders with an
+explicit mode, which cuts the ACL mask to read-only, and copy others without their
+ACL. After each run, passed or failed, the runner starts 1 short container with the
+same image, user and limits, only `/cache` and `/output` mounted and no network,
+which as the owner of those folders gives an ACL-less folder its parent's default
+entries and raises each folder's mask, so you can write and delete every folder
+under the cache and `artifacts/`. Its result is `permissionsRepaired` in `run.json`
+(with `permissionsError` and `permissions.log` on failure); a failed repair exits
+nonzero and leaves `passed` as the validation run left it. A rootful daemon gets no
+permission change. The validation container runs the existing desktop JavaScript
+tests, Rust library tests, installer build, bundled-engine checks and extracted
+Debian/AppImage checks. Downloads need network access; the
 complete build is not an offline job.
 Each Docker build/run has a 30-minute deadline. Failure stops the sequence, records
 the result and removes the container. It does not install or launch Runlist.

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { rootlessHostUid, grantContainerAccess } from '../scripts/check-linux-docker.mjs';
+import { rootlessHostUid, grantContainerAccess, grantContainerRead, ownerRepair } from '../scripts/check-linux-docker.mjs';
 
 const subuid = '# subordinate ranges\nother:300000:65536\nbuilder:200000:65536\n';
 
@@ -38,29 +38,92 @@ const has = tool => {
 };
 const aclTools = process.platform === 'linux' && has('setfacl') && has('getfacl');
 
+const acl = target => execFileSync('getfacl', ['-p', '-n', '--omit-header', target], { encoding: 'utf8' }).split('\n');
+const aclRoot = t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'runlist-acl-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const probe = path.join(root, 'probe');
+  writeFileSync(probe, '');
+  try { execFileSync('setfacl', ['-m', 'u:200999:r', probe], { stdio: 'ignore' }); } catch {
+    t.skip('the temporary filesystem does not support ACLs');
+    return null;
+  }
+  return root;
+};
+
 describe('grantContainerAccess', { skip: aclTools ? false : 'needs Linux with setfacl and getfacl' }, () => {
   it('grants the mapped uid and leaves default entries for new files', t => {
-    const root = mkdtempSync(path.join(os.tmpdir(), 'runlist-acl-'));
-    t.after(() => rmSync(root, { recursive: true, force: true }));
-    const probe = path.join(root, 'probe');
-    writeFileSync(probe, '');
-    try { execFileSync('setfacl', ['-m', 'u:200999:r', probe], { stdio: 'ignore' }); } catch {
-      t.skip('the temporary filesystem does not support ACLs');
-      return;
-    }
+    const root = aclRoot(t);
+    if (!root) return;
     const hostUid = process.getuid();
     const folders = ['artifacts', 'cargo'].map(name => path.join(root, name));
     for (const folder of folders) mkdirSync(folder);
     grantContainerAccess(folders, 200999, hostUid);
     for (const folder of folders) {
-      const entries = execFileSync('getfacl', ['-p', '-n', '--omit-header', folder], { encoding: 'utf8' }).split('\n');
+      const entries = acl(folder);
       for (const entry of ['user:200999:rwx', 'default:user:200999:rwx', `default:user:${hostUid}:rwx`, 'mask::rwx']) {
         assert.ok(entries.includes(entry), `${path.basename(folder)} lacks ${entry}:\n${entries.join('\n')}`);
       }
     }
     const created = path.join(folders[0], 'linux-packages.json');
     writeFileSync(created, '{}');
-    const inherited = execFileSync('getfacl', ['-p', '-n', '--omit-header', created], { encoding: 'utf8' }).split('\n');
+    const inherited = acl(created);
     assert.ok(inherited.some(entry => entry.startsWith('user:200999:rw')), inherited.join('\n'));
+  });
+
+  it('opens a new cache key folder and the source snapshot to the container under umask 077', t => {
+    const root = aclRoot(t);
+    if (!root) return;
+    const hostUid = process.getuid();
+    const previous = process.umask(0o077);
+    let key, folders, source;
+    try {
+      key = path.join(root, 'cache', 'key');
+      folders = ['cargo', 'npm', 'xdg', 'runtime', 'target'].map(name => path.join(key, name));
+      for (const folder of folders) mkdirSync(folder, { recursive: true });
+      source = path.join(root, 'source');
+      mkdirSync(path.join(source, 'desktop'), { recursive: true });
+      writeFileSync(path.join(source, 'desktop', 'package.json'), '{}', { mode: 0o600 });
+    } finally {
+      process.umask(previous);
+    }
+    grantContainerAccess([key, ...folders], 200999, hostUid);
+    grantContainerRead(source, 200999);
+    const keyEntries = acl(key);
+    for (const entry of ['user:200999:rwx', 'default:user:200999:rwx', `default:user:${hostUid}:rwx`, 'mask::rwx', 'other::---']) {
+      assert.ok(keyEntries.includes(entry), `the key folder lacks ${entry}:\n${keyEntries.join('\n')}`);
+    }
+    for (const folder of [source, path.join(source, 'desktop')]) assert.ok(acl(folder).includes('user:200999:r-x'), acl(folder).join('\n'));
+    assert.ok(acl(path.join(source, 'desktop', 'package.json')).includes('user:200999:r--'));
+  });
+});
+
+describe('ownerRepair', { skip: aclTools && has('python3') ? false : 'needs Linux with setfacl, getfacl and python3' }, () => {
+  it('restores inherited entries and the mask on folders made with an explicit mode or copied without an ACL', t => {
+    const root = aclRoot(t);
+    if (!root) return;
+    const hostUid = process.getuid();
+    const cache = path.join(root, 'cache');
+    mkdirSync(cache);
+    grantContainerAccess([cache], 200999, hostUid);
+    const narrowed = path.join(cache, 'runtime', 'node');
+    mkdirSync(narrowed, { recursive: true, mode: 0o755 });
+    execFileSync('chmod', ['755', path.join(cache, 'runtime'), narrowed]);
+    const copied = path.join(cache, 'bundle', 'lib', 'gtk');
+    mkdirSync(copied, { recursive: true });
+    execFileSync('setfacl', ['-R', '-b', path.join(cache, 'bundle')]);
+    execFileSync('chmod', ['-R', '755', path.join(cache, 'bundle')]);
+    writeFileSync(path.join(copied, 'module.so'), '', { mode: 0o644 });
+    assert.ok(acl(narrowed).includes('mask::r-x'));
+    assert.ok(!acl(copied).some(entry => entry.startsWith('user:200999')));
+    execFileSync('python3', ['-c', ownerRepair, cache]);
+    for (const folder of [path.join(cache, 'runtime'), narrowed, path.join(cache, 'bundle'), path.join(cache, 'bundle', 'lib'), copied]) {
+      const entries = acl(folder);
+      for (const entry of [`user:${hostUid}:rwx`, 'user:200999:rwx', 'mask::rwx', `default:user:${hostUid}:rwx`, 'default:user:200999:rwx']) {
+        assert.ok(entries.includes(entry), `${path.relative(cache, folder)} lacks ${entry}:\n${entries.join('\n')}`);
+      }
+      assert.ok(entries.includes('other::r-x'), entries.join('\n'));
+    }
+    assert.ok(!acl(path.join(copied, 'module.so')).some(entry => entry.startsWith('user:200999')), 'files are left as they are');
   });
 });
