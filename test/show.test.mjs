@@ -67,7 +67,7 @@ describe('runlist show', () => {
     setup();
     write('docs/plans/porch.md', [
       '---', 'type: plan', 'status: active', 'owner: sam', 'updated: 2025-01-01T00:00:00Z', '---',
-      '# Porch', '', '## Steps', '- [x] Pour footings', '- [ ] Set joists', '```', '- [ ] example only', '```', '## Notes', 'Treat the wood.', '',
+      '# Porch', '', '## Steps', '1. [x] Pour footings', '2) [ ] Set joists', '```', '1. [ ] example only', '```', '## Notes', 'Treat the wood.', '',
     ].join('\n'));
 
     const text = run(['show', 'porch']);

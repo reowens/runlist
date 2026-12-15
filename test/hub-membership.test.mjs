@@ -130,16 +130,18 @@ describe('a claim only the hub makes', () => {
     match(found[0].message, /has no `parent_plan:`/);
   });
 
-  it('also reads an `## Order of operations` link list', async () => {
+  it('reads links and numbered checkboxes in an order of operations list', async () => {
     const plans = setupProject();
     hub(plans, 'billing-runlist.md', `# Billing
 
 ## Order of operations
 
 1. [A](billing-a.md)
+2. [ ] billing-b.md
 `);
     plan(plans, 'billing-a.md');
-    strictEqual(kinds(await warnings(), 'hub-membership-backref').length, 1);
+    plan(plans, 'billing-b.md');
+    strictEqual(kinds(await warnings(), 'hub-membership-backref').length, 2);
   });
 
   it('a table under a link-list heading ranks the row subject, not its prose', async () => {

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { buildIndex, resolveDocArg } from './index.mjs';
 import { die } from './util.mjs';
 import { idPattern, namesId, writtenRanges } from './id-names.mjs';
+import { LIST_MARKER } from './section.mjs';
 
 export { namesId };
 
@@ -416,7 +417,7 @@ export function statedBlocks(text) {
   return out;
 }
 
-const OPEN_BOX = /^\s*[-*+]\s+\[ \]\s+(.*)$/;
+const OPEN_BOX = new RegExp(String.raw`^\s*${LIST_MARKER.source}\s+\[ \]\s+(.*)$`);
 const BLOCKER_KEYS = /^(?:blockers|blocked_by):\s*(.*)$/;
 
 /**

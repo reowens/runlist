@@ -92,7 +92,7 @@ describe('native record v1 contract', () => {
   it('uses explicit owned item anchors and relations, ignoring examples in fences', () => {
     const r={record_schema:'runlist.record/v1',id:id('plan',11),type:'plan',status:'active',created:at,updated:at,record_data:common()};
     const item=id('item',12);
-    const body=`# Plan\n\n<!-- runlist:item ${item} -->\n- [ ] First action.\n\n~~~markdown\n<!-- runlist:item ${item} -->\n- [x] Example only.\n~~~\n\n    <!-- runlist:item ${item} -->\n    - [x] Indented example.\n`;
+    const body=`# Plan\n\n<!-- runlist:item ${item} -->\n1. [ ] First action.\n\n~~~markdown\n<!-- runlist:item ${item} -->\n- [x] Example only.\n~~~\n\n    <!-- runlist:item ${item} -->\n    - [x] Indented example.\n`;
     r.record_data.relations=[{id:id('relation',13),source_id:item,kind:'about',target:{repository_id:repo,id:id('decision',3)},by:actor,at}];
     strictEqual(parseNativeRecord(source(r,body)).ok,true);
     r.record_data.relations[0].kind='blocks';

@@ -89,6 +89,15 @@ describe('runlist tick', () => {
     ok(planText().includes('- [x] Paint the widget (commit abc1234; 3 tests pass)\n'));
   });
 
+  it('ticks and reopens an ordered box without changing its list marker', () => {
+    const file = 'docs/plans/widget.md';
+    writeFileSync(path.join(tmpDir, file), planText().replace('- [ ] Draft the widget', '  12) [ ] Draft the widget'));
+    strictEqual(cli('tick', file, '10').status, 0);
+    match(planText(), /^  12\) \[x\] Draft the widget$/m);
+    strictEqual(cli('tick', file, '10', '--undo').status, 0);
+    match(planText(), /^  12\) \[ \] Draft the widget$/m);
+  });
+
   it('writes the working tree only: nothing is staged and HEAD does not move', () => {
     const head = git('rev-parse', 'HEAD').stdout;
     strictEqual(cli('tick', 'docs/plans/widget.md', 'Draft').status, 0);

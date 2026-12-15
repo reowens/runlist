@@ -1,4 +1,5 @@
 import { normalizeStringList } from './util.mjs';
+import { LIST_MARKER } from './section.mjs';
 
 // Hub primitives: what counts as a hub, and how to read a hub's order.
 //
@@ -294,7 +295,7 @@ export function detectBodyRunlistRefs(body) {
       if (link) refs.push(link[1]);
     }
 
-    const checklistRe = /^\s*[-*]\s+\[[ xX]\]\s+([^\s)]+\.md(?:#[^\s)]+)?)/gm;
+    const checklistRe = new RegExp(String.raw`^\s*${LIST_MARKER.source}\s+\[[ xX]\]\s+([^\s)]+\.md(?:#[^\s)]+)?)`, 'gm');
     let item;
     while ((item = checklistRe.exec(section)) !== null) refs.push(item[1]);
   }

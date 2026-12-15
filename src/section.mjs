@@ -129,7 +129,8 @@ export function matchSections(sections, query) {
 // 1-character mark is still a box and counts as open, so no work is hidden,
 // and carries `odd` so `runlist check` can warn on it.
 export const BOX_STATES = { ' ': 'open', x: 'done', X: 'done', '~': 'started', '!': 'blocked', '-': 'closed', '>': 'moved' };
-const BOX_RE = /^\s*[-*]\s+\[([^\]\n])\](?:\s+(.*?))?\s*$/;
+export const LIST_MARKER = /(?:[-*+]|\d{1,9}[.)])/;
+const BOX_RE = new RegExp(String.raw`^\s*${LIST_MARKER.source}\s+\[([^\]\n])\](?:\s+(.*?))?\s*$`);
 export function boxMark(line) {
   const m = line.match(BOX_RE);
   if (!m) return null;

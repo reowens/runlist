@@ -6,6 +6,7 @@ import { stateDir } from './naming.mjs';
 import { agentSessionSource, die, toRepoPath } from './util.mjs';
 import { dim, green } from './color.mjs';
 import { namesId } from './id-names.mjs';
+import { LIST_MARKER } from './section.mjs';
 
 // `questions --raised` runs on every tick of a band above the prompt, so it
 // must not load the document index. Everything that scans, resolves or writes
@@ -218,7 +219,7 @@ export function namesQuestion(line, number, code) {
   return false;
 }
 
-const OPEN_BOX = /^\s*[-*]\s+\[ \]/;
+const OPEN_BOX = new RegExp(String.raw`^\s*${LIST_MARKER.source}\s+\[ \]`);
 
 /** The open boxes of a document, outside its frontmatter and code fences, as `{line, text}` with `line` 1-based in the file. */
 export function openBoxes(markdown) {

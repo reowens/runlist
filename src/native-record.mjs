@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
+import { LIST_MARKER } from './section.mjs';
 
 export const NATIVE_RECORD_SCHEMA = 'runlist.record/v1';
 export const NATIVE_RECORD_METADATA_BYTES = 256 * 1024;
@@ -82,6 +83,8 @@ function strictJson(text) {
   return value;
 }
 
+const ITEM_TASK = new RegExp(String.raw`^ {0,3}${LIST_MARKER.source} \[([ xX])\] (.+)$`);
+
 export function nativePlanItems(body) {
   const items = [];
   const lines = body.split('\n');
@@ -97,7 +100,7 @@ export function nativePlanItems(body) {
     const anchor = lines[i].match(/^ {0,3}<!-- runlist:item (item:[^\s]+) -->\s*$/);
     if (!anchor) continue;
     const next = lines[i + 1] ?? '';
-    const task = next.match(/^ {0,3}[-*+] \[([ xX])\] (.+)$/);
+    const task = next.match(ITEM_TASK);
     const phase = next.match(/^(#{2,6}) (.+)$/);
     items.push({ id: anchor[1], kind: task ? 'task' : phase ? 'phase' : 'invalid', complete: task ? task[1].toLowerCase() === 'x' : null, line: i + 1 });
   }

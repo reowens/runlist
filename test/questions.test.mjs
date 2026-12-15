@@ -167,7 +167,7 @@ describe('question IDs and codes', () => {
   });
 
   it('reads open boxes outside code fences, and the open questions of a document in scope with the boxes each holds', () => {
-    const text = '---\ntype: plan\nquestion_code: WXY\n---\n- [ ] Fit WXY-Q1\n```\n- [ ] WXY-Q1 in a fence\n```\n~~~md\n- [ ] Also fenced, WXY-Q1\n~~~\n- [ ] Free\n\n## Questions\n\n1. WXY-Q1 **Which?** A or B.\n2. WXY-Q2 **Done?** Ruled 2026-01-01: yes.\n';
+    const text = '---\ntype: plan\nquestion_code: WXY\n---\n1) [ ] Fit WXY-Q1\n```\n- [ ] WXY-Q1 in a fence\n```\n~~~md\n- [ ] Also fenced, WXY-Q1\n~~~\n- [ ] Free\n\n## Questions\n\n1. WXY-Q1 **Which?** A or B.\n2. WXY-Q2 **Done?** Ruled 2026-01-01: yes.\n';
     deepStrictEqual(openBoxes(text), [{ line: 5, text: 'Fit WXY-Q1' }, { line: 12, text: 'Free' }]);
     const settings = questionSettings({ paths: ['docs/plans'] });
     deepStrictEqual(openQuestionRows('docs/plans/a.md', text, settings).map(r => [r.id, r.boxes, r.held.map(b => b.line)]), [['WXY-Q1', 1, [5]]]);
