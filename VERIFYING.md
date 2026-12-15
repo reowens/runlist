@@ -157,12 +157,16 @@ files writable by it and readable by you, and lets it read the source snapshot, 
 umask of 077 does not block it. Tools in the container create some folders with an
 explicit mode, which cuts the ACL mask to read-only, and copy others without their
 ACL. After each run, passed or failed, the runner starts 1 short container with the
-same image, user and limits, only `/cache` and `/output` mounted and no network,
-which as the owner of those folders gives an ACL-less folder its parent's default
-entries and raises each folder's mask, so you can write and delete every folder
-under the cache and `artifacts/`. Its result is `permissionsRepaired` in `run.json`
-(with `permissionsError` and `permissions.log` on failure); a failed repair exits
-nonzero and leaves `passed` as the validation run left it. A rootful daemon gets no
+same image, user and limits, only `artifacts/` and every cache key folder mounted
+(this run's key and every other key, including keys no run uses any more) and no
+network, which as the owner of those folders gives an ACL-less folder its parent's
+default entries and raises each folder's mask, so you can write and delete every
+folder under every cache key and `artifacts/`. It holds only this run's cache lock,
+since raising a mask in a key another run is using is harmless. A key folder the
+container cannot enter is skipped with 1 line in `permissions.log` and does not
+fail the repair. The repair's result is `permissionsRepaired` in `run.json` (with
+`permissionsError` on failure); a failed repair exits nonzero and leaves `passed`
+as the validation run left it. A rootful daemon gets no
 permission change. The validation container runs the existing desktop JavaScript
 tests, Rust library tests, installer build, bundled-engine checks and extracted
 Debian/AppImage checks. Downloads need network access; the

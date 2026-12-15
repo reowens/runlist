@@ -2,6 +2,10 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- Under a rootless Docker daemon, the folder permission repair after each `npm run check:linux` run reaches every cache key folder under `.runlist/docker/cache/`, not only the run's own, so folders left by keys no run uses any more become writable and removable by the host user again. It still takes only the run's own cache lock. A key folder the repair container cannot enter is skipped with 1 line in `permissions.log` and does not fail the run.
+
 ## 0.118.1 — 2026-12-14
 
 - `runlist show <file> --section "<heading>" --agent-brief` lists each cited file once under Code map, where it is first cited, with its `:line` suffixes merged in first-seen order (`a.mjs:1-2, :9`); a file cited only bare stays bare, and the limit of 40 counts files.

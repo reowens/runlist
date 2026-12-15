@@ -2,7 +2,7 @@
 import {createHash, randomUUID} from 'node:crypto';
 import {spawn, execFileSync} from 'node:child_process';
 import {createWriteStream, readFileSync, writeFileSync, mkdirSync, mkdtempSync,
-  lstatSync, chmodSync, utimesSync, rmSync, realpathSync} from 'node:fs';
+  lstatSync, chmodSync, utimesSync, rmSync, realpathSync, readdirSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -28,15 +28,25 @@ export function grantContainerRead(folder,mappedUid) {
   execFileSync('setfacl',['-R','-m',`u:${mappedUid}:rX`,folder],{stdio:['ignore','ignore','pipe']});
 }
 
+// Every key folder in the cache other than this run's, so the repair also reaches keys no run uses any more.
+export function otherCacheKeys(cacheRoot,key) {
+  let entries;
+  try{entries=readdirSync(cacheRoot,{withFileTypes:true});}catch(error){if(error.code==='ENOENT')return [];throw error;}
+  return entries.filter(entry=>entry.isDirectory()&&entry.name!==key&&/^[0-9a-f]{20}$/.test(entry.name)).map(entry=>entry.name).sort();
+}
+
 // Tools in the container create folders with an explicit mode, which cuts the ACL mask to r-x, or copy them
 // with their ACL dropped. Only the owner can fix either, so this runs as the container user after each run:
 // a folder with no ACL takes its parent's default entries, and every folder's mask goes back to rwx.
+// A folder given that the container cannot enter is skipped with 1 line and does not fail the repair.
 export const ownerRepair=`import os,stat,sys
 uid=os.getuid();failed=0
 def acl(path,kind):
   try:return os.getxattr(path,'system.posix_acl_'+kind)
   except OSError:return None
 for top in sys.argv[1:]:
+  try:os.scandir(top).close()
+  except OSError as error:print('Skipped '+top+': '+(error.strerror or str(error)));continue
   for folder,names,_ in os.walk(top):
     inherited=acl(folder,'default')
     for name in names:
@@ -180,8 +190,11 @@ if(process.argv[1]&&realpathSync(process.argv[1])===fileURLToPath(import.meta.ur
     // A run that never got the cache lock changed nothing; the run that holds it repairs.
     if(rootless&&report.imageId&&report['validation.log']?.exitCode!==75) {
       try {
+        // Raising a mask in a key another run is using is harmless, so only this key's lock is taken.
+        const others=otherCacheKeys(path.join(state,'cache'),key);
         await run(['run','--rm','--name',repairer,...limits,'--network','none',...mount(artifacts,'/output'),...mount(cache,'/cache'),
-          '--entrypoint','python3',report.imageId,'-c',ownerRepair,'/cache','/output'],'permissions.log',{lock:true});
+          ...others.flatMap(name=>mount(path.join(state,'cache',name),'/keys/'+name)),
+          '--entrypoint','python3',report.imageId,'-c',ownerRepair,'/cache','/output',...others.map(name=>'/keys/'+name)],'permissions.log',{lock:true});
         report.permissionsRepaired=true;
       } catch(error) {
         report.permissionsRepaired=false;report.permissionsError=error.message;

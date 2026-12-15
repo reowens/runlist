@@ -1,10 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync, chmodSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { rootlessHostUid, grantContainerAccess, grantContainerRead, ownerRepair } from '../scripts/check-linux-docker.mjs';
+import { rootlessHostUid, grantContainerAccess, grantContainerRead, ownerRepair, otherCacheKeys } from '../scripts/check-linux-docker.mjs';
 
 const subuid = '# subordinate ranges\nother:300000:65536\nbuilder:200000:65536\n';
 
@@ -30,6 +30,22 @@ describe('rootlessHostUid', () => {
   it('refuses a uid outside the range', () => {
     assert.throws(() => rootlessHostUid({ uid: 2000, user: 'builder', hostUid: 2000, subuid: 'builder:200000:1000\n' }),
       /outside builder's subordinate uid range/);
+  });
+});
+
+describe('otherCacheKeys', () => {
+  it('lists every other key folder, sorted, and leaves out files, links and other names', t => {
+    const cache = mkdtempSync(path.join(os.tmpdir(), 'runlist-keys-'));
+    t.after(() => rmSync(cache, { recursive: true, force: true }));
+    const own = '6cc4f89a29f55a7f85d8', older = ['f15ec5458262304d8e31', 'a04ddc156d10ef72380b'];
+    for (const name of [own, ...older, 'scratch', 'A04DDC156D10EF72380B']) mkdirSync(path.join(cache, name));
+    writeFileSync(path.join(cache, '0123456789abcdef0123'), '');
+    symlinkSync(path.join(cache, older[0]), path.join(cache, 'abcdefabcdefabcdefab'));
+    assert.deepEqual(otherCacheKeys(cache, own), [...older].sort());
+  });
+
+  it('returns nothing when the cache folder does not exist yet', () => {
+    assert.deepEqual(otherCacheKeys(path.join(os.tmpdir(), 'runlist-no-cache-' + process.pid), 'key'), []);
   });
 });
 
@@ -125,5 +141,32 @@ describe('ownerRepair', { skip: aclTools && has('python3') ? false : 'needs Linu
       assert.ok(entries.includes('other::r-x'), entries.join('\n'));
     }
     assert.ok(!acl(path.join(copied, 'module.so')).some(entry => entry.startsWith('user:200999')), 'files are left as they are');
+  });
+
+  it('repairs every key folder it is given and skips one it cannot enter with 1 line', t => {
+    if (process.getuid() === 0) return t.skip('root enters every folder');
+    const root = aclRoot(t);
+    if (!root) return;
+    const hostUid = process.getuid();
+    const [own, older, closed] = ['own', 'older', 'closed'].map(name => path.join(root, name));
+    for (const key of [own, older, closed]) {
+      mkdirSync(path.join(key, 'runtime'), { recursive: true });
+      grantContainerAccess([key, path.join(key, 'runtime')], 200999, hostUid);
+    }
+    const narrowed = [own, older].map(key => path.join(key, 'runtime', 'node'));
+    for (const folder of narrowed) {
+      mkdirSync(folder);
+      execFileSync('chmod', ['755', folder]);
+      assert.ok(acl(folder).includes('mask::r-x'));
+    }
+    chmodSync(closed, 0o000);
+    let log;
+    try {
+      log = execFileSync('python3', ['-c', ownerRepair, own, closed, older], { encoding: 'utf8' });
+    } finally {
+      chmodSync(closed, 0o755);
+    }
+    assert.deepEqual(log.trim().split('\n'), [`Skipped ${closed}: Permission denied`]);
+    for (const folder of narrowed) assert.ok(acl(folder).includes('mask::rwx'), `${path.relative(root, folder)}:\n${acl(folder).join('\n')}`);
   });
 });
