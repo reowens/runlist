@@ -2,6 +2,10 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- Runlist Desktop now uses a cobalt icon with stacked cards and a handoff arrow.
+
 ## 0.118.2 — 2026-12-14
 
 - Under a rootless Docker daemon, the folder permission repair after each `npm run check:linux` run reaches every cache key folder under `.runlist/docker/cache/`, not only the run's own, so folders left by keys no run uses any more become writable and removable by the host user again. It still takes only the run's own cache lock. A key folder the repair container cannot enter is skipped with 1 line in `permissions.log` and does not fail the run.

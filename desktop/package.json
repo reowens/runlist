@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "icons": "node scripts/icons.mjs",
     "prepare:bundle": "node scripts/prepare.mjs",
     "prepare:air-tests": "node scripts/prepare-air-tests.mjs",
     "build": "node scripts/build.mjs",
