@@ -201,6 +201,22 @@ describe('question IDs and codes', () => {
     const used = '---\nquestion_code: WXY\n---\n## Rulings\n\n- WXY-Q1 was ruled.\n\n## Questions\n\n1. **A?**\n';
     match(numberClash(used, planQuestions(used), planQuestions(used)[0], 'WXY'), /WXY-Q1 was already used on line 6/);
   });
+
+  it('counts a number as used only on a list item or row, never on a mention in prose, frontmatter or a code fence', () => {
+    const clash = text => numberClash(text, planQuestions(text), planQuestions(text)[0], 'WXY');
+    const prose = '---\nquestion_code: WXY\n---\n## Notes\n\nWXY-Q1 covers the task content. For the other screen it reads the same.\n\n## Questions\n\n1. WXY-Q1 Should the task name lead?\n';
+    strictEqual(clash(prose), null);
+    const front = '---\nquestion_code: WXY\nnext_step: >\n  WXY-Q4 determines the proof required. Before running it, read the notes.\nblocked_by:\n  - WXY-Q4 waits on the proof\n---\n## Questions\n\n4. WXY-Q4 How is the fix proved?\n';
+    strictEqual(clash(front), null);
+    const fenced = '---\nquestion_code: WXY\n---\n## Format\n\n```markdown\n2. WXY-Q2 An example question.\n```\n\n~~~\n- WXY-Q2 another example\n~~~\n\n## Questions\n\n2. WXY-Q2 Which format wins?\n';
+    strictEqual(clash(fenced), null);
+    const struck = '---\nquestion_code: WXY\n---\n## Withdrawn\n\n- ~~**WXY-Q1** An old question.~~\n\n## Questions\n\n1. **A new one?**\n';
+    match(clash(struck), /WXY-Q1 was already used on line 6/);
+    const listed = '---\nquestion_code: WXY\n---\n## Questions\n\n1. WXY-Q1 ~~An old question?~~ Withdrawn.\n1. **A new one?**\n';
+    match(clash(listed), /question 1 is listed 2 times/);
+    const row = '---\nquestion_code: WXY\n---\n## Rulings\n\n| 1 | WXY-Q1 the left door |\n\n## Questions\n\n1. **A?**\n';
+    match(clash(row), /WXY-Q1 was already used on line 6/);
+  });
 });
 
 describe('runlist questions and runlist question', () => {

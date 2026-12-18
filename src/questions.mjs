@@ -221,8 +221,8 @@ export function namesQuestion(line, number, code) {
 
 const OPEN_BOX = new RegExp(String.raw`^\s*${LIST_MARKER.source}\s+\[ \]`);
 
-/** The open boxes of a document, outside its frontmatter and code fences, as `{line, text}` with `line` 1-based in the file. */
-export function openBoxes(markdown) {
+/** The lines of a document's body, outside its frontmatter and code fences, as `[index, line]` with `index` 0-based in the file. */
+function bodyLines(markdown) {
   const lines = markdown.split('\n');
   const end = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
   const out = [];
@@ -231,9 +231,14 @@ export function openBoxes(markdown) {
     const l = lines[i];
     const f = /^\s*(`{3,}|~{3,})/.exec(l);
     if (f) { if (!fence) fence = f[1][0]; else if (f[1][0] === fence) fence = null; continue; }
-    if (!fence && OPEN_BOX.test(l)) out.push({ line: i + 1, text: l.replace(OPEN_BOX, '').trim() });
+    if (!fence) out.push([i, l]);
   }
   return out;
+}
+
+/** The open boxes of a document, outside its frontmatter and code fences, as `{line, text}` with `line` 1-based in the file. */
+export function openBoxes(markdown) {
+  return bodyLines(markdown).flatMap(([i, l]) => (OPEN_BOX.test(l) ? [{ line: i + 1, text: l.replace(OPEN_BOX, '').trim() }] : []));
 }
 
 function nextStepText(markdown) {
@@ -386,14 +391,19 @@ export function withIdOnLine(markdown, q, code) {
   return lines.join('\n');
 }
 
-/** Why question `q` cannot carry its number as an ID, or null: its number is listed twice, or was used on another line. */
+/**
+ * Why question `q` cannot carry its number as an ID, or null: its number is
+ * listed twice, or another list item or table row of the body starts with the
+ * ID. A line that only mentions it, in prose, frontmatter or a code fence, is
+ * not a use.
+ */
 export function numberClash(markdown, all, q, code) {
   const twins = all.filter(x => x.number === q.number && x.line !== q.line);
   if (twins.length) return `question ${q.number} is listed ${twins.length + 1} times (lines ${[q, ...twins].map(x => x.line).join(', ')}); give each its own number, the next free one, before raising it`;
   if (!code) return null;
-  const used = markdown.split('\n').findIndex((l, i) => i !== q.line - 1
-    && new RegExp(`^\\s*(?:[-*]|\\d+\\.|\\|[^|]*\\|)?\\s*(?:\\*\\*)?${code}-Q?${q.number}\\b(?!\\.\\d)`).test(l));
-  return used >= 0 ? `${questionId(code, q.number)} was already used on line ${used + 1}; a number is never reused, so give this question the next free number` : null;
+  const item = new RegExp(`^\\s*(?:(?:[-*]|\\d+\\.)\\s+|\\|[^|]*\\|\\s*)(?:~~)?(?:\\*\\*)?${code}-Q?${q.number}\\b(?!\\.\\d)`);
+  const used = bodyLines(markdown).find(([i, l]) => i !== q.line - 1 && item.test(l));
+  return used ? `${questionId(code, q.number)} was already used on line ${used[0] + 1}; a number is never reused, so give this question the next free number` : null;
 }
 
 // ── Raised questions ─────────────────────────────────────────────────────────

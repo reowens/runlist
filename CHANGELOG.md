@@ -5,6 +5,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 ## Unreleased
 
 - Runlist Desktop now uses a cobalt icon with stacked cards and a handoff arrow.
+- `runlist question raise` and `runlist question code` count a question's number as used only where a list item or table row of the plan body starts with its ID (`- WXY-Q1 was ruled.`, `- ~~**WXY-Q1** ...~~`). A paragraph that starts with the ID (`WXY-Q1 covers ...`), a frontmatter value and a line inside a code fence no longer refuse the question as a reused number.
 
 ## 0.118.2 — 2026-12-14
 
