@@ -518,7 +518,7 @@ export function checkRunlistBackPointers(docs, config) {
       const childPath = toRepoPath(resolved, config.repoRoot);
       const child = byPath.get(childPath);
       if (!child) continue;
-      if (skipDoc(child)) continue;
+      if (skipDoc(child) || child.errors?.some(e => e.meta?.kind === 'multiple-parents')) continue;
       const childParents = (child.refFields?.parent_plan ?? []).map(p => {
         const abs = resolveRefPath(p, path.dirname(path.join(config.repoRoot, child.path)), config.repoRoot);
         return abs ? toRepoPath(abs, config.repoRoot) : p;
@@ -527,7 +527,9 @@ export function checkRunlistBackPointers(docs, config) {
       warnings.push({
         path: child.path,
         level: 'warning',
-        message: `appears in runlist of \`${hub.path}\` but \`parent_plan:\` does not point back at it. Add \`parent_plan: ${hub.path}\` so reverse-link tooling (pickup-card Related:, graph) stays consistent.`,
+        message: childParents.length
+          ? `appears in the runlist of \`${hub.path}\` but already has \`parent_plan: ${childParents[0]}\`. Use \`related_plans\` for links or prefix the hub entry with \`>\` to rank it without changing its parent.`
+          : `appears in runlist of \`${hub.path}\` without a \`parent_plan:\`. Set it to the one owning plan or prefix the hub entry with \`>\` for ranking only.`,
         meta: {
           kind: childParents.length === 0 ? 'hub-membership-backref' : 'hub-membership-conflict',
           hub: hub.path,

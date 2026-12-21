@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { extractFrontmatter, parseSimpleFrontmatter, replaceFrontmatter } from './frontmatter.mjs';
-import { upsertFrontmatterField } from './parent-plan.mjs';
+import { PARENT_GUIDANCE, parentConflict, upsertFrontmatterField } from './parent-plan.mjs';
 import { mutateFileSet } from './atomic-mutation.mjs';
 import { authorizeManagedSource } from './managed-path.mjs';
 import { buildIndex, resolveDocArg } from './index.mjs';
@@ -33,8 +33,9 @@ export function isLivePlan(doc, config) {
 
 /** The repo path a document's `parent_plan` resolves to, or null. */
 export function parentPathOf(doc, config) {
-  const ref = normalizeStringList(doc.refFields?.parent_plan)[0];
-  if (!ref) return null;
+  const refs = normalizeStringList(doc.refFields?.parent_plan);
+  if (refs.length !== 1) return null;
+  const [ref] = refs;
   const clean = String(ref).replace(/^>\s*/, '').replace(/#.*$/, '').trim();
   if (!clean) return null;
   const abs = resolveRefPath(clean, path.dirname(path.join(config.repoRoot, doc.path)), config.repoRoot);
@@ -67,7 +68,7 @@ export function childRow(doc) {
     status: doc.status ?? null,
     type: doc.type ?? 'plan',
     title: doc.title ?? path.basename(doc.path, '.md'),
-    parentPlan: null,
+    parentPlan: normalizeStringList(doc.refFields?.parent_plan)[0] ?? null,
     missing: false,
     daysSinceUpdate: doc.daysSinceUpdate ?? null,
     nextStep: doc.nextStep ?? null,
@@ -155,7 +156,10 @@ export async function runParent(argv, config, { dryRun = false } = {}) {
   const raw = readFileSync(childAbs, 'utf8');
   const { frontmatter: fmRaw } = extractFrontmatter(raw);
   if (fmRaw == null) die(`${childPath} has no frontmatter.`);
-  const before = normalizeStringList(parseSimpleFrontmatter(fmRaw).parent_plan)[0] ?? null;
+  const warnings = [];
+  const fm = parseSimpleFrontmatter(fmRaw, warnings);
+  if (parentConflict(fm, warnings)) die(`${childPath}: ${PARENT_GUIDANCE}`);
+  const before = normalizeStringList(fm.parent_plan)[0] ?? null;
   const after = clear ? null : ref;
   const parentPath = parentAbs ? toRepoPath(parentAbs, config.repoRoot) : null;
   const result = { plan: childPath, parent: parentPath, previous: before, changed: before !== after, dryRun };

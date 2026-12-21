@@ -1,6 +1,6 @@
 import { describe, it, afterEach } from 'node:test';
-import { strictEqual, ok, match, doesNotMatch } from 'node:assert';
-import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync } from 'node:fs';
+import { strictEqual, deepStrictEqual, ok, match, doesNotMatch } from 'node:assert';
+import { existsSync, mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -84,6 +84,53 @@ describe('runlist children <plan>', () => {
     ok(at('second') < at('first') && at('first') < at('filed-only'), r.stdout);
     strictEqual(r.stdout.split('docs/plans/first.md').length, 2, 'a ranked child is listed once');
     match(r.stdout, /1 by parent_plan, after the ranked ones/);
+  });
+
+  it('keeps ranking and related links separate from ownership in both directions', () => {
+    const dir = setup();
+    plan(dir, 'area', { extra: 'hub: [owned.md, borrowed.md, "> loose.md", done.md, missing.md]\nrelated_plans: [peer.md]' });
+    plan(dir, 'portfolio', { body: '## Order of operations\n\n1. [Owned](owned.md)\n2. [Borrowed](borrowed.md)\n' });
+    plan(dir, 'owned', { parent: 'area.md', extra: 'related_plans: [area.md, portfolio.md]' });
+    plan(dir, 'borrowed', { parent: 'portfolio.md' });
+    plan(dir, 'loose');
+    plan(dir, 'peer');
+    plan(dir, 'done', { parent: 'area.md', status: 'archived' });
+    const paths = (command, slug) => JSON.parse(run([command, slug, '--json']).stdout).children.map(c => c.path);
+    deepStrictEqual(paths('children', 'area'), ['docs/plans/owned.md']);
+    deepStrictEqual(paths('child', 'portfolio'), ['docs/plans/borrowed.md']);
+    doesNotMatch(run(['children', 'area']).stdout, /borrowed|loose|peer|done|missing/);
+    const all = paths('hub', 'area');
+    ok(all.includes('docs/plans/peer.md'));
+    ok(all.includes('docs/plans/loose.md'));
+    ok(paths('hub', 'portfolio').includes('docs/plans/owned.md'));
+    const check = run(['check', '--verbose']);
+    match(check.stdout + check.stderr, /already has .*parent_plan: docs\/plans\/portfolio\.md.*related_plans/);
+    const pickup = run(['use', 'owned']);
+    strictEqual(pickup.status, 0, pickup.stderr);
+    match(pickup.stdout, /↑ parent docs\/plans\/area.md/);
+    doesNotMatch(pickup.stdout, /↔ docs\/plans\/area.md/);
+    match(pickup.stdout, /↔ docs\/plans\/portfolio.md/);
+  });
+
+  it('flags multiple declarations without silently choosing the first owner or dropping links', () => {
+    const dir = setup();
+    plan(dir, 'lead');
+    plan(dir, 'peer');
+    plan(dir, 'flow', { parent: '[lead.md, peer.md]' });
+    plan(dir, 'block', { extra: 'parent_plan:\n  - lead.md\n  - peer.md' });
+    plan(dir, 'duplicate', { parent: 'lead.md', extra: 'parent_plan: peer.md' });
+    const check = run(['check']);
+    strictEqual(check.status, 1);
+    match(check.stdout + check.stderr, /one parent.*related_plans/);
+    deepStrictEqual(JSON.parse(run(['children', 'lead', '--json']).stdout).children, []);
+    for (const slug of ['flow', 'block', 'duplicate']) {
+      const show = run(['show', slug, '--card']);
+      match(show.stdout, /one parent.*related_plans/);
+      doesNotMatch(show.stdout, /^parent_plan:/m);
+      const before = read(dir, slug);
+      strictEqual(run(['parent', slug, 'peer']).status, 1);
+      strictEqual(read(dir, slug), before);
+    }
   });
 
   it('leaves archived children out', () => {
@@ -231,6 +278,28 @@ describe('runlist new plan --parent', () => {
     match(r.stdout, /Under docs\/plans\/lead\.md/);
     match(read(dir, 'kid'), /^parent_plan: lead\.md$/m);
     strictEqual(read(dir, 'kid').match(/^parent_plan:/gm).length, 1);
+  });
+
+  it('rejects conflicting parents and recognizes a single parent supplied by the draft', () => {
+    const dir = setup();
+    plan(dir, 'lead');
+    plan(dir, 'peer');
+    const draft = fields => `---\n${fields}\nrelated_plans: [lead.md, peer.md]\n---\n# Kid\n`;
+    for (const args of [
+      ['--parent', 'lead', '--parent', 'peer'],
+      ['--body', draft('parent_plan: [lead.md, peer.md]')],
+      ['--body', draft('parent_plan: lead.md\nparent_plan: peer.md')],
+      ['--body', draft('parent_plan: lead.md'), '--parent', 'peer'],
+    ]) {
+      const r = run(['new', 'plan', 'kid', ...args]);
+      strictEqual(r.status, 1, r.stdout);
+      match(r.stderr, /one parent.*related_plans/);
+      ok(!existsSync(path.join(dir, 'kid.md')));
+    }
+    const r = run(['new', 'plan', 'kid', '--body', draft('parent_plan: lead.md')]);
+    strictEqual(r.status, 0, r.stderr);
+    match(r.stdout, /Under docs\/plans\/lead\.md/);
+    match(read(dir, 'kid'), /related_plans:[^]*peer\.md/);
   });
 
   it('says so when a new plan has no parent', () => {

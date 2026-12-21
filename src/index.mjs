@@ -1,3 +1,4 @@
+import { PARENT_GUIDANCE, parentConflict } from './parent-plan.mjs';
 import { inspectCloseout } from './section.mjs';
 import { referenceValues } from './reference-values.mjs';
 import { hubOrderConflict } from './hub.mjs';
@@ -360,7 +361,7 @@ function extractDocText(frontmatter, body) {
   return {
     shipsMetadataVersion: 1,
     parsedFrontmatter,
-    fmWarnings: fmWarnings.map(w => ({ message: w.message })),
+    fmWarnings,
     headingTitle: extractFirstHeading(body),
     bodySummary: extractSummary(body),
     bodyStatusSnapshot: extractStatusSnapshot(body),
@@ -517,7 +518,14 @@ export function parseDocFile(filePath, config, opts = {}) {
     errors: [],
   };
 
+  if (doc.type === 'plan' && parentConflict(parsedFrontmatter, fmWarnings)) {
+    // A malformed plan must not appear under an arbitrary owner in fast reads either.
+    refFields.parent_plan = [];
+    refFieldDirections.parent_plan = [];
+    doc.errors.push({ path: relativePath, level: 'error', message: PARENT_GUIDANCE, meta: { kind: 'multiple-parents' } });
+  }
   for (const w of fmWarnings) {
+    if (doc.type === 'plan' && w.key === 'parent_plan') continue;
     doc.warnings.push({ path: relativePath, level: 'warning', message: w.message });
   }
   if ((!doc.type || doc.type === 'plan') && hubOrderConflict(parsedFrontmatter)) {

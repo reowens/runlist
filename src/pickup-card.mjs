@@ -1,3 +1,4 @@
+import { parentConflict } from './parent-plan.mjs';
 import { referenceValues } from './reference-values.mjs';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
@@ -72,7 +73,8 @@ function readRelatedSummary(rawList, config, docDir) {
 // Build the structured card object. Pure: no IO beyond what's passed in.
 export function buildCard(filePath, raw, config) {
   const { frontmatter: fmRaw, body, bodyLineOffset } = extractFrontmatter(raw);
-  const fm = parseSimpleFrontmatter(fmRaw);
+  const warnings = [];
+  const fm = parseSimpleFrontmatter(fmRaw, warnings);
   const sections = walkSections(body);
 
   // Title + blurb
@@ -115,9 +117,12 @@ export function buildCard(filePath, raw, config) {
   // docDir lets the resolver try same-dir basenames first — graph/validate do this
   // already; pickup-card now matches.
   const docDir = path.dirname(filePath);
+  const parents = parentConflict(fm, warnings) ? [] : readRelatedSummary(fm.parent_plan, config, docDir);
   const related = [
-    ...readRelatedSummary(fm.parent_plan, config, docDir).map(r => ({ ...r, kind: 'parent' })),
-    ...readRelatedSummary(fm.related_plans, config, docDir).map(r => ({ ...r, kind: 'related' })),
+    ...parents.map(r => ({ ...r, kind: 'parent' })),
+    ...readRelatedSummary(fm.related_plans, config, docDir)
+      .filter(r => r.ref !== parents[0]?.ref)
+      .map(r => ({ ...r, kind: 'related' })),
   ];
 
   // Phases summary + active phase (pointer only, no body)

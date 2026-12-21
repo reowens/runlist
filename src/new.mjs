@@ -5,7 +5,7 @@ import { existsSync, readFileSync, mkdirSync, fstatSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runNewDecision } from './decision.mjs';
-import { toRepoPath, die, warn, nowIso, emitFilesFooter } from './util.mjs';
+import { normalizeStringList, resolveRefPath, toRepoPath, die, warn, nowIso, emitFilesFooter } from './util.mjs';
 import { green, dim, bold } from './color.mjs';
 import { isInteractive, promptText } from './prompt.mjs';
 import { assertPlanArchivable, regenIndex } from './lifecycle.mjs';
@@ -14,7 +14,7 @@ import { hubOrderConflict } from './hub.mjs';
 import { authorizeManagedDestination } from './managed-path.mjs';
 import { createFileExclusive, mutateFileSet, MutationConflictError } from './atomic-mutation.mjs';
 import { resolveDocArg } from './index.mjs';
-import { upsertFrontmatterField } from './parent-plan.mjs';
+import { PARENT_GUIDANCE, parentConflict, upsertFrontmatterField } from './parent-plan.mjs';
 import { assertPublishedPromptFolder, carriedOnto, carryLegacyPrompts, isHandoffsMode, planHandoffsConfig, planningRefusal, publishHandoffsConfig } from './handoffs-mode.mjs';
 import { PROMPT_DIR, rootIsWorkingFolder } from './naming.mjs';
 
@@ -270,12 +270,12 @@ Status markers (put in heading text):
 // duplicated title. We instead parse the leading block (if any), merge its
 // keys onto the scaffold, and use only what follows as body. See issue #12
 // trap 4. Returns `{ frontmatter: object|null, body: string }`.
-function splitBodyFrontmatter(rawBody) {
+function splitBodyFrontmatter(rawBody, warnings) {
   if (!rawBody || typeof rawBody !== 'string') return { frontmatter: null, body: rawBody };
   if (!normalizeEol(rawBody).startsWith('---\n')) return { frontmatter: null, body: rawBody };
   const { frontmatter: fmText, body } = extractFrontmatter(rawBody);
   if (!fmText) return { frontmatter: null, body: rawBody };
-  const parsed = parseSimpleFrontmatter(fmText);
+  const parsed = parseSimpleFrontmatter(fmText, warnings);
   return { frontmatter: parsed, body };
 }
 
@@ -865,7 +865,11 @@ export async function runNew(argv, config, opts = {}) {
       runlistArg = argv[++i];
       continue;
     }
-    if (argv[i] === '--parent' && argv[i + 1]) { parentArg = argv[++i]; continue; }
+    if (argv[i] === '--parent' && argv[i + 1]) {
+      if (parentArg !== null) die(PARENT_GUIDANCE);
+      parentArg = argv[++i];
+      continue;
+    }
     if (argv[i] === '--coordination') { coordination = true; continue; }
     if (argv[i] === '--roadmap') { roadmap = true; continue; }
     if (argv[i] === '--lite' || argv[i] === '--minimal') { lite = true; continue; }
@@ -980,7 +984,7 @@ export async function runNew(argv, config, opts = {}) {
   }
   if (parentArg !== null && typeName !== 'plan') die(`--parent only applies to plans. Use: runlist new plan <name> --parent <plan>`);
   const parentAbs = parentArg !== null ? resolveDocArg(parentArg, config, { dieOnMiss: true }) : null;
-  const parentRepoPath = parentAbs ? toRepoPath(parentAbs, config.repoRoot) : null;
+  let parentRepoPath = null;
   if (planShapes.length > 1) {
     die(`${planShapes.map(([f]) => f).join(' and ')} are mutually exclusive — a plan has one body shape. Pick one.`);
   }
@@ -1025,8 +1029,10 @@ export async function runNew(argv, config, opts = {}) {
   // two `---` blocks. See issue #12 trap 4.
   let bodyFrontmatter = null;
   if (bodyInput !== null) {
-    const split = splitBodyFrontmatter(bodyInput);
+    const warnings = [];
+    const split = splitBodyFrontmatter(bodyInput, warnings);
     if (split.frontmatter) {
+      if (typeName === 'plan' && parentConflict(split.frontmatter, warnings)) die(PARENT_GUIDANCE);
       bodyFrontmatter = split.frontmatter;
       bodyInput = split.body;
       if (Object.hasOwn(bodyFrontmatter, 'status') && !effective.has(bodyFrontmatter.status)) {
@@ -1109,6 +1115,10 @@ export async function runNew(argv, config, opts = {}) {
   const promptFolderOnly = typeName === 'prompt' && (!config.configFound || isHandoffsMode(config));
   const { namePart, slug, baseDir, filePath, repoPath } = resolveNewTarget(name, typeName, typeName === 'prompt' ? resolveTemplate('prompt', config) : template, config, rootName, { explainRoots: !promptFolderOnly });
   if (promptFolderOnly) assertPromptFolder({ filePath }, name, config);
+  const draftParent = normalizeStringList(bodyFrontmatter?.parent_plan)[0];
+  if (parentAbs && draftParent && resolveRefPath(draftParent, path.dirname(filePath), config.repoRoot) !== parentAbs) {
+    die(PARENT_GUIDANCE);
+  }
 
   // Title
   const docTitle = title ?? namePart.replace(/[-_]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
@@ -1218,7 +1228,14 @@ export async function runNew(argv, config, opts = {}) {
 
   if (typeName === 'plan') {
     const { frontmatter, body } = extractFrontmatter(content);
-    const plan = parseSimpleFrontmatter(frontmatter);
+    const warnings = [];
+    const plan = parseSimpleFrontmatter(frontmatter, warnings);
+    if (parentConflict(plan, warnings)) die(PARENT_GUIDANCE);
+    const parent = normalizeStringList(plan.parent_plan)[0];
+    if (parent) {
+      const resolved = resolveRefPath(parent, path.dirname(filePath), config.repoRoot);
+      parentRepoPath = resolved ? toRepoPath(resolved, config.repoRoot) : parent;
+    }
     if (hubOrderConflict(plan)) die('Conflicting hub: and runlist: membership in the new plan. Reconcile the ordered lists first.');
     // A draft can supply its own status, overriding the command-line default.
     if (config.lifecycle.archiveStatuses.has(plan.status)) assertPlanArchivable(plan, body, repoPath, config);

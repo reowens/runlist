@@ -4,6 +4,12 @@ import { extractFrontmatter, parseSimpleFrontmatter, replaceFrontmatter } from '
 import { MutationConflictError } from './atomic-mutation.mjs';
 import { escapeRegex, normalizeStringList, nowIso, resolveRefPath, toRepoPath } from './util.mjs';
 
+export const PARENT_GUIDANCE = 'A plan can have only one parent. Keep one parent_plan entry and put other links in related_plans.';
+
+export function parentConflict(fm, warnings) {
+  return normalizeStringList(fm.parent_plan).length > 1 || warnings.some(w => w.key === 'parent_plan');
+}
+
 // Replace a top-level frontmatter field (its `key:` line + any indented
 // continuation block) with `serialized`, or append it when absent. Shared by
 // runlist mutations and the membership back-reference fixer so both paths
@@ -23,7 +29,9 @@ export function planChildParentUpdate(childAbs, hubAbs, config) {
   const raw = readFileSync(childAbs, 'utf8');
   const { frontmatter: fmRaw } = extractFrontmatter(raw);
   if (fmRaw == null) return { wrote: false, reason: 'missing-frontmatter', raw };
-  const fm = parseSimpleFrontmatter(fmRaw);
+  const warnings = [];
+  const fm = parseSimpleFrontmatter(fmRaw, warnings);
+  if (parentConflict(fm, warnings)) return { wrote: false, reason: 'multiple-parents', raw };
   const childDir = path.dirname(childAbs);
   const existingRefs = normalizeStringList(fm.parent_plan);
   if (existingRefs.length > 0) {

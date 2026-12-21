@@ -23,6 +23,24 @@ it('connects hub membership and parents without treating arbitrary citations as 
  write('hub','---\ntype: plan\nstatus: active\nexecution_mode: coordination\nrunlist:\n  - child.md\n---\n# Hub\n');write('child','---\ntype: plan\nstatus: partial\nparent_plan: hub.md\n---\n# Child\n');write('backref','---\ntype: plan\nstatus: planned\nparent_plan: hub.md\n---\n# Backref\n');write('citation','---\ntype: plan\nstatus: active\n---\n# Citation\n');
  const library=createDocumentLibrary(f.config);await library.refresh();const relations=library.relations('docs/plans/hub.md',{type:'plan',execution_mode:'coordination',runlist:['child.md']},'## Ranked queue\n\n| Child | Status |\n| --- | --- |\n| [Child](child.md) | partial |\n\n## References\n\n[Citation](citation.md)\n');deepStrictEqual(relations.filter(r=>r.label==='Hub members').map(r=>r.target.path).sort(),['docs/plans/backref.md','docs/plans/child.md']);strictEqual(library.resolve('../prompts/private.md','docs/plans/hub.md'),null);strictEqual(library.relations('docs/plans/hub.md',{type:'plan',runlist:Array.from({length:80},(_,i)=>`missing-${i}.md`)},'').filter(r=>r.label==='Hub members').length,82);
 });
+it('keeps ambiguous parents out of the library in both directions', async () => {
+  const { root, config } = await fixture();
+  for (const [name, fields] of [
+    ['lead', 'execution_mode: coordination'],
+    ['peer', 'execution_mode: coordination'],
+    ['multi', 'parent_plan: [lead.md, peer.md]'],
+    ['duplicate', 'parent_plan: lead.md\nparent_plan: peer.md'],
+  ]) {
+    writeFileSync(path.join(root, 'docs/plans', name + '.md'), `---\ntype: plan\nstatus: active\n${fields}\n---\n# ${name}\n`);
+  }
+  const library = createDocumentLibrary(config);
+  await library.refresh();
+  const hub = 'docs/plans/lead.md';
+  deepStrictEqual(library.relations(hub, { type: 'plan', execution_mode: 'coordination' }, ''), []);
+  const child = { type: 'plan', parent_plan: ['lead.md', 'peer.md'], related_plans: ['peer.md'] };
+  const links = library.relations('docs/plans/multi.md', child, '');
+  deepStrictEqual(links.map(link => link.label), ['Related plans']);
+});
 it('reads small headers on demand without truncating split headings or long CRLF frontmatter',async()=>{
  const f=await fixture(),write=(name,source)=>writeFileSync(path.join(f.root,'docs/plans',name+'.md'),source);
  write('small','---\ntype: plan\nstatus: active\ntitle: Small explicit title\n---\n# Heading\n'+'Unrelated body. '.repeat(20_000));

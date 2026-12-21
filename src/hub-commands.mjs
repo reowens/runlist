@@ -22,7 +22,8 @@ import { bold, cyan, dim, green, red, yellow } from './color.mjs';
 import { authorizeManagedDestination, authorizeManagedSource } from './managed-path.mjs';
 import { mutateFileSet, MutationConflictError } from './atomic-mutation.mjs';
 import { pickupFactsForDoc } from './pickup.mjs';
-import { planChildParentUpdate, upsertFrontmatterField } from './parent-plan.mjs';
+import { referenceValues } from './reference-values.mjs';
+import { PARENT_GUIDANCE, planChildParentUpdate, upsertFrontmatterField } from './parent-plan.mjs';
 import { byStatusThenAge, childRow, childrenByParent, isLivePlan, loadIndex } from './children.mjs';
 
 // A child is the runlist's NEXT PICKUP only when a session could start it right
@@ -377,7 +378,7 @@ function readRunlistChildren(hubAbsPath, config) {
   const refs = readOrderedRefs(fm, toRepoPath(hubAbsPath, config.repoRoot));
 
   if (refs.length > 0) {
-    return { children: resolveRunlistRefs(refs, hubAbsPath, config), source: 'frontmatter' };
+    return { children: resolveRunlistRefs(referenceValues(refs).paths, hubAbsPath, config), source: 'frontmatter' };
   }
 
   const bodyRefs = detectBodyRunlistRefs(body);
@@ -411,7 +412,11 @@ function cutLine(text, width) {
 
 function renderRunlist(hubRepoPath, children, opts = {}) {
   const lines = [];
-  lines.push(bold(`runlist: ${hubRepoPath}`));
+  lines.push(bold(`${opts.childrenOnly ? 'children' : 'runlist'}: ${hubRepoPath}`));
+  if (children.length === 0 && opts.childrenOnly) {
+    lines.push(dim('  (no children: no live plan names this plan as its parent_plan)'));
+    return lines.join('\n') + '\n';
+  }
   if (children.length === 0) {
     lines.push(dim('  (no children: no live plan names this one as its parent_plan, and it ranks none in a `hub:` or `runlist:` field or under `## Order of operations`. Put one under it with `runlist parent <plan> <this-plan>`)'));
     return lines.join('\n') + '\n';
@@ -603,6 +608,7 @@ async function runRunlistAdd(positional, config, { dryRun, json, testHooks }) {
       if (!json) process.stdout.write(`${prefix}  ${green('+')} ${c.repoPath} ${dim('(scaffolded · planned)')}\n`);
     } else {
       const planned = planChildParentUpdate(c.abs, hubAbs, config);
+      if (planned.reason === 'multiple-parents') die(`${c.repoPath}: ${PARENT_GUIDANCE}`);
       if (planned.reason === 'different-parent') {
         warn(`${c.repoPath} already has parent_plan: ${planned.existing} — left as-is (not pointing it at the hub).`);
       }
@@ -893,20 +899,27 @@ async function runRunlistReorder(argv, config, { dryRun, json, testHooks }) {
 // body order), then the live plans whose parent_plan names it, by status and
 // age, less any the list already ranks. Pass `index` and `kids` to reuse them
 // across hubs.
-export function listPlans(hubAbs, config, { index = loadIndex(config), kids = childrenByParent(index, config), related = false } = {}) {
+export function listPlans(hubAbs, config, { index = loadIndex(config), kids = childrenByParent(index, config), related = false, childrenOnly = false } = {}) {
   const hubRepoPath = toRepoPath(hubAbs, config.repoRoot);
   const runlist = readRunlistChildren(hubAbs, config);
   const byPath = new Map(index.docs.map(d => [d.path, d]));
-  const listed = runlist.children.map(c => {
+  // Ranking affects order, never ownership. A portfolio may rank another hub's work.
+  const owned = kids.get(hubRepoPath) ?? [];
+  let ranked = runlist.children;
+  if (childrenOnly) {
+    const remaining = new Set(owned.map(doc => doc.path));
+    ranked = ranked.filter(c => remaining.delete(c.path));
+  }
+  const listed = ranked.map(c => {
     const doc = c.path ? byPath.get(c.path) : null;
     return doc ? { ...c, daysSinceUpdate: doc.daysSinceUpdate ?? null, nextStep: doc.nextStep ?? null } : c;
   });
   const listedPaths = new Set(listed.map(c => c.path).filter(Boolean));
-  const byParent = (kids.get(hubRepoPath) ?? [])
+  const byParent = owned
     .filter(doc => !listedPaths.has(doc.path))
     .map(childRow);
-  const source = byParent.length === 0 ? runlist.source
-    : runlist.source === 'empty' ? 'parent' : `${runlist.source}+parent`;
+  const source = !listed.length ? (byParent.length ? 'parent' : 'empty')
+    : byParent.length ? `${runlist.source}+parent` : runlist.source;
   if (!related) return { children: [...listed, ...byParent], source };
   // A runlist also names its plans in related_plans; the live ones it does not
   // already rank or hold by parent_plan follow, by status and age.
@@ -961,7 +974,7 @@ export async function runHub(argv, config, opts = {}) {
   const hubRepoPath = toRepoPath(hubAbs, config.repoRoot);
 
   const archiveStatuses = config.lifecycle?.archiveStatuses ?? new Set(['archived']);
-  const { children, source } = listPlans(hubAbs, config, { related: Boolean(opts.related) });
+  const { children, source } = listPlans(hubAbs, config, { related: Boolean(opts.related), childrenOnly: opts.childrenOnly });
 
   if (sub === 'show') {
     if (json) {
@@ -972,7 +985,7 @@ export async function runHub(argv, config, opts = {}) {
       }, null, 2) + '\n');
       return;
     }
-    process.stdout.write(renderRunlist(hubRepoPath, children, { archiveStatuses, source, config }));
+    process.stdout.write(renderRunlist(hubRepoPath, children, { archiveStatuses, source, config, childrenOnly: opts.childrenOnly }));
     return;
   }
 

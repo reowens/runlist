@@ -1345,9 +1345,20 @@ runlist doctor --migrate-hubs          # preview changes to live ordered hubs
 runlist doctor --migrate-hubs --apply  # write the changes
 ```
 
-For a child of an ordinary plan, use `runlist parent <child-plan> <plan>` to set
-the child's `parent_plan`. In a coordination hub, link the plan from the hub and
-set the plan's `parent_plan` to the hub.
+A plan can have **one parent** or stand on its own. Set the owner with
+`runlist parent <child-plan> <plan>`. Put other relevant plans in
+`related_plans`. For example, a checkout plan can belong to payments while
+a launch hub ranks it and a reporting plan links to it.
+
+```yaml
+parent_plan: payments.md
+related_plans: [launch.md, reporting.md]
+```
+
+Only `runlist children payments` includes checkout in this example.
+`runlist hub launch` still shows it in the launch order. If a plan names
+multiple parents, `runlist check` reports an error. Keep the owner in
+`parent_plan` and move the other references to `related_plans`.
 
 Archived children count as complete. Parked children (`blocked`, `partial`,
 `paused`, `awaiting`, and `queued-after`) are skipped when choosing the next

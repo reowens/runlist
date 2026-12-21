@@ -204,7 +204,7 @@ Then:
 
 All three take `--dry-run` / `--json`.
 
-Each child should set `parent_plan:` pointing back at the hub — `runlist doctor` warns when it doesn't (the mutation verbs set it for you). Order is authoritative from `runlist:`; `parent_plan` keeps the existing reverse-link semantics (pickup-card Related:, graph).
+A plan has at most one `parent_plan:`. Use `related_plans:` for other links. `runlist children` follows only the parent field. A hub can rank a plan owned elsewhere with a `>`-prefixed entry. Each child owned by the hub should set `parent_plan:` pointing back at it — `runlist doctor` warns when it doesn't (the mutation verbs set it for you). Order is authoritative from `runlist:`; `parent_plan` keeps the existing reverse-link semantics (pickup-card Related:, graph).
 
 #### Coordination hubs (prose-first area maps)
 

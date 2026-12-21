@@ -39,9 +39,11 @@ export function createCheckoutService({config,initialPath=null,actor=localActor(
   const editor = createSourceEditor({ config, allowStageEdits:true, domainPrepare:prepareNativeAction, legacyTypes:[...(config.validTypes ?? ['plan','doc'])].filter(t=>t!=='prompt'),allowUnconfiguredRead:true, authenticate: req => authenticate(req), authorize: ({ actor: candidate, path: filePath }) => ({ allowed: candidate.kind === 'human' && candidate.id === actor.id && !path.relative(config.repoRoot,filePath).split(path.sep).some(p=>p==='prompts'||p==='.git'||config.excludeDirs?.has(p)) && filePath!==config.indexPath && (config.docsRoots ?? [config.docsRoot]).some(root => contained(path.resolve(root), filePath)) }) });
   function openDocument(req, documentPath) {
     const opened = editor.read(req, { path: documentPath });
-    const fm = parseSimpleFrontmatter(extractFrontmatter(opened.source).frontmatter);
+    const { frontmatter, body } = extractFrontmatter(opened.source);
+    const warnings = [];
+    const fm = parseSimpleFrontmatter(frontmatter, warnings);
     const repoPath = relative(opened.path, config), ownership = readPlanOwnership(repoPath, config);
-    return { ...opened, path: repoPath, title: (fm.record_schema==='runlist.record/v1'&&fm.question) || fm.title || extractFirstHeading(extractFrontmatter(opened.source).body) || path.basename(opened.path, '.md'), status: fm.status, type:fm.type??'untyped',kind:libraryKind(fm,repoPath),stageDefinitions:getStageDefinitions(config),relationships:library.relations(repoPath,fm,extractFrontmatter(opened.source).body),metadata: fm, claim: ownership ? { corrupt: ownership.corrupt, state: ownership.state, sessionId: ownership.sessionId, liveness: ownershipLiveness(ownership) } : null };
+    return { ...opened, path: repoPath, title: (fm.record_schema==='runlist.record/v1'&&fm.question) || fm.title || extractFirstHeading(body) || path.basename(opened.path, '.md'), status: fm.status, type:fm.type??'untyped',kind:libraryKind(fm,repoPath),stageDefinitions:getStageDefinitions(config),relationships:library.relations(repoPath,fm,body,warnings),metadata: fm, claim: ownership ? { corrupt: ownership.corrupt, state: ownership.state, sessionId: ownership.sessionId, liveness: ownershipLiveness(ownership) } : null };
   }
   const records=createRecordLibrary({config,library,readSource:(req,path)=>editor.read(req,{path})});
   const lifecycle=createAppLifecycle({config,read:openDocument,actor:req=>authenticate(req)});

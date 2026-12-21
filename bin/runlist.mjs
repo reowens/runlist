@@ -2104,9 +2104,9 @@ Alias: \`runlist child\`.
 
 Lists the live plans whose \`parent_plan\` names the plan, by status and then
 the most recently updated, each with its age and the start of its next step.
-A plan that ranks plans in a \`hub:\` or \`runlist:\` array, or under \`## Order of
-operations\`, shows those first. To start, add, remove or reorder
-a hub's plans, use \`runlist hub\`. To move a plan under a parent, use
+Ranked children appear first. Each plan can have one parent. Use
+\`related_plans\` for other links and \`runlist hub <hub>\` for the full list,
+including plans ranked under a different owner. To move a plan, use
 \`runlist parent <plan> <parent>\`.
 
   runlist children <plan>          The plan's children, one line each.
@@ -2138,7 +2138,7 @@ array still works. A coordination hub can rank plans with links under
   runlist hub next <hub> [--json]       Start the first available plan and print its card.
                                        Skips archived and parked plans.
   runlist hub add <hub> <plan...>       Add existing plans or scaffold bare slugs.
-                                       Sets each added plan's parent_plan.
+                                       Sets parent_plan only when the plan has no parent.
   runlist hub remove <hub> <plan...>    Remove plans from the order.
                                        --clear-parent also clears their back-references.
   runlist hub reorder <hub> <plan> --before|--after <other>
@@ -2878,7 +2878,7 @@ async function main() {
     const sub = restArgs.find(a => !a.startsWith('-'));
     if (['next', 'add', 'remove', 'reorder'].includes(sub)) die(`\`runlist children\` only lists a plan's children. To ${sub} a hub's plans: runlist hub ${sub} <hub> ...`);
     const { runHub } = await import('../src/hub-commands.mjs');
-    await runHub(restArgs, config, { dryRun });
+    await runHub(restArgs, config, { dryRun, childrenOnly: true });
     return;
   }
   if (command === 'parent') { const { runParent } = await import('../src/children.mjs'); await runParent(restArgs, config, { dryRun }); return; }

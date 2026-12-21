@@ -47,8 +47,10 @@ export function showDoc(abs, config) {
   const dir = path.dirname(abs);
   const seen = new Set([doc.path]);
 
+  const parentIssue = doc.errors.find(e => e.meta?.kind === 'multiple-parents');
   const related = [];
   for (const field of relatedFields(config)) {
+    if (field === 'parent_plan' && parentIssue) continue;
     for (const entry of normalizeStringList(fm[field])) {
       const ref = String(entry).replace(/^>\s*/, '').replace(/#.*$/, '').trim();
       if (!ref) continue;
@@ -75,6 +77,7 @@ export function showDoc(abs, config) {
   return {
     path: doc.path,
     ...(overages.length && { overages }),
+    ...(parentIssue && { parentIssue: parentIssue.message }),
     type: doc.type,
     title: doc.title,
     status: doc.status,
@@ -351,6 +354,7 @@ export function runShow(args, config) {
       const excess = unit === 'lines' ? `line cap by ${over}` : `KB cap by ${formatCount(over, unit)}`;
       out.push(`${formatCount(count, unit)}, over the ${excess}`);
     }
+    if (c.parentIssue) out.push(c.parentIssue);
     if (c.nextStep) out.push(`Next: ${c.brief ? cut(c.nextStep, NEXT_STEP_WIDTH) : c.nextStep}`);
     for (const b of c.blockers) out.push(`Blocker: ${b}`);
     if (single && c.brief) out.push(pointer(c));

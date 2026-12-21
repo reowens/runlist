@@ -2,6 +2,7 @@ import { open, lstat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import path from 'node:path';
 import { setImmediate as yieldThread } from 'node:timers/promises';
+import { parentConflict } from './parent-plan.mjs';
 import { collectDocFiles } from './index.mjs';
 import { authorizeManagedSource } from './managed-path.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
@@ -87,6 +88,11 @@ export function createDocumentLibrary(config,{refreshMs=15_000}={}) {
         const {source,bytesRead}=await readHeader(fd,stamp.size);headersRead++;headerBytesRead+=bytesRead;
         if(!same(stamp,await fd.stat())||!same(stamp,await lstat(file)))throw Error('Document changed while reading.');
         const parts=extractFrontmatter(source),warnings=[],fm=parseSimpleFrontmatter(parts.frontmatter,warnings);
+        if (fm.type === 'plan' && parentConflict(fm, warnings)) {
+          // Do not index ambiguous ownership as multiple back-pointers.
+          delete fm.parent_plan;
+          if (!warnings.some(w => w.key === 'parent_plan')) warnings.push({ key: 'parent_plan' });
+        }
         let row=null;
         if(fm.type!=='prompt') {
           const type=typeof fm.type==='string'?fm.type.slice(0,100):'untyped';
@@ -119,8 +125,9 @@ export function createDocumentLibrary(config,{refreshMs=15_000}={}) {
     const candidates=[path.posix.normalize(path.posix.join(path.posix.dirname(from),clean)),path.posix.normalize(clean.replace(/^\//,''))];
     return candidates.map(p=>byPath.get(p)).find(Boolean)??null;
   }
-  function relations(documentPath,fm,body) {
-    const parentRefs=normalizeStringList(fm.parent_plan),members=[...new Set([...normalizeStringList(fm[hubOrderField(fm)]),...(libraryKind(fm,documentPath)==='hub'?detectBodyRunlistRefs(body):[])])];
+  function relations(documentPath,fm,body,warnings=[]) {
+    const parentRefs = parentConflict(fm, warnings) ? [] : normalizeStringList(fm.parent_plan);
+    const members=[...new Set([...normalizeStringList(fm[hubOrderField(fm)]),...(libraryKind(fm,documentPath)==='hub'?detectBodyRunlistRefs(body):[])])];
     const groups=[['Parent hub',parentRefs],['Hub members',members],['Related plans',normalizeStringList(fm.related_plans)],['Related documents',normalizeStringList(fm.related_docs)]];
     const result=groups.flatMap(([label,refs])=>refs.map(ref=>({label,ref,target:resolve(ref,documentPath)})));
     // Parent back-pointers are membership evidence, not arbitrary body links.
