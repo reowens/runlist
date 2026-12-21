@@ -1448,6 +1448,7 @@ Set either cap or both in `runlist.config.mjs`. Each defaults to off.
 export const limits = {
   planLines: 300,
   planKB: 50,
+  exclude: ['plans/roadmap.md', 'plans/**/*-hub.md', 'plans/reference/**'],
   planLinesBaseline: 'plan-lines.json', // optional
   planKBBaseline: 'plan-kb.json',       // optional
 };
@@ -1459,6 +1460,14 @@ UTF-8 bytes, including line endings. A file exactly at the limit passes.
 The caps cover live plans, including hubs and quiet statuses. Archived
 paths and plans with archive or terminal statuses are exempt. The existing
 `planSize.warnKB` and `planSize.problemKB` warnings work independently.
+
+Use `limits.exclude` to exempt matching files from both caps. Runlist still
+indexes and validates them. Patterns match the full path relative to the
+repository or the file's configured docs root. For example, with roots
+`docs` and `notes`, `plans/roadmap.md` matches in either root, while
+`docs/plans/roadmap.md` targets one. Use `/` as the separator. A `*` matches
+within one path segment, `?` matches one character within a segment, and
+`**/` matches zero or more directories.
 
 `runlist show <plan>` and `--card` show how far the plan exceeds each cap.
 `runlist doctor` includes the report. Run `runlist doctor --caps` for just
@@ -1485,10 +1494,11 @@ baseline every overage fails.
 
 Only initial creation records all current overages. After shortening plans,
 repeat the preview and write commands to lower their recorded counts and
-drop entries that now fit, have closed or have disappeared. Commit the
-updated files, even when empty. Subsequent writes never raise counts or add
-plans. Allowances use repository-relative paths, so a renamed plan is checked
-at its new path. The report and cards still show grandfathered overages.
+drop entries that now fit, have closed, have disappeared or match an
+exclusion. Commit the updated files, even when empty. Subsequent writes
+never raise counts or add plans. Allowances use repository-relative paths,
+so a renamed plan is checked at its new path. The report and cards still
+show grandfathered overages.
 
 ### Plan Homes And Filing Checks
 

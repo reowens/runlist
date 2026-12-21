@@ -85,6 +85,65 @@ test('caps apply to live plans, including quiet plans, with archive and terminal
   doesNotMatch(run('show', 'done', '--card').stdout, /over the line cap/);
 });
 
+test('limits.exclude skips both caps on cards and in doctor while ordinary validation still sees the plans', t => {
+  const exclude = ['plans/roadmap.md', 'plans/**/*-hub.md', 'plans/reference/**', './docs/plans/log-?.md'];
+  const { write, caps, run, baseline } = project(t, { ...both, exclude }, 'export const planSize = { warnKB: 1 };');
+  const oversized = plan('work\n' + 'x'.repeat(1100));
+  for (const name of ['roadmap', 'area-hub', 'nested/area-hub', 'reference/sub/notes', 'log-a']) {
+    write(`docs/plans/${name}.md`, oversized);
+  }
+  for (const report of JSON.parse(caps(0, '--check', '--json')).caps) deepStrictEqual(report.plans, []);
+  const doctor = run('doctor');
+  strictEqual(doctor.status, 0, doctor.stderr);
+  match(doctor.stdout, /Plan line cap: 6 lines, 0 over cap/);
+  match(doctor.stdout, /Plan KB cap: 1 KB, 0 over cap/);
+  for (const args of [[], ['--card']]) {
+    const card = run('show', 'roadmap', ...args);
+    strictEqual(card.status, 0, card.stderr);
+    match(card.stdout, /docs\/plans\/roadmap.md/);
+    doesNotMatch(card.stdout, /over the .* cap/);
+  }
+  const checked = JSON.parse(run('check', '--dry-run', '--json').stdout);
+  strictEqual(checked.warnings.filter(issue => issue.meta?.kind === 'plan-size').length, 5);
+  write('docs/plans/log-ab.md', oversized);
+  write('docs/other/roadmap.md', oversized);
+  const expected = ['docs/other/roadmap.md', 'docs/plans/log-ab.md'];
+  for (const report of JSON.parse(caps(1, '--check', '--json')).caps) {
+    deepStrictEqual(report.plans.map(row => row.path), expected);
+  }
+  caps(0, '--write-baseline', '--apply');
+  for (const file of [lineFile, byteFile]) deepStrictEqual(Object.keys(baseline(file)), expected);
+});
+
+test('exclusions can target one docs root and baseline refresh removes only matching allowances', t => {
+  const { write, caps, baseline } = project(t, both);
+  const config = exclude => write('runlist.config.mjs', `
+    export const root = ['docs', 'notes'];
+    export const limits = ${JSON.stringify({ ...both, exclude })};
+  `);
+  const oversized = plan('work\n' + 'x'.repeat(1100));
+  config([]);
+  for (const root of ['docs', 'notes']) write(`${root}/plans/work.md`, oversized);
+  caps(0, '--write-baseline', '--apply');
+  config(['notes\\plans\\*']);
+  write('notes/plans/work.md', oversized + '\nmore');
+  caps(0, '--check');
+  match(caps(0, '--write-baseline'), /Remove allowance for notes\/plans\/work.md/);
+  caps(0, '--write-baseline', '--apply');
+  for (const file of [lineFile, byteFile]) deepStrictEqual(Object.keys(baseline(file)), ['docs/plans/work.md']);
+  config(['plans/*']);
+  for (const report of JSON.parse(caps(0, '--json')).caps) deepStrictEqual(report.plans, []);
+  config([]);
+  match(caps(1, '--check'), /FAIL notes\/plans\/work.md/);
+});
+
+test('invalid exclusion lists fail visibly', t => {
+  for (const exclude of ['*.md', [''], [false], ['../outside.md'], ['/absolute.md']]) {
+    const { caps } = project(t, { planLines: 10, exclude });
+    match(caps(1, '--check'), /limits\.exclude/);
+  }
+});
+
 test('KB-only checks compare raw UTF-8 bytes and rank by bytes, including CRLF and a final unterminated line', t => {
   const { write, caps, run } = project(t, { planKB: 1 }, 'export const planSize = false;');
   const prefix = plan('## Long\na\nb\nc\n## Wide\né').replaceAll('\n', '\r\n');

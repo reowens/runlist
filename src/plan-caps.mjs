@@ -2,18 +2,29 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { mutateFileSet } from './atomic-mutation.mjs';
 import { fileLineCount, sectionMeasurements } from './brief.mjs';
+import { matchesAnyGlob } from './code-refs.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { collectDocFiles } from './index.mjs';
-import { authorizeRepoGeneratedPath } from './managed-path.mjs';
+import { authorizeRepoGeneratedPath, findLexicalDocsRoot } from './managed-path.mjs';
 import { asString, isArchivedPath, toRepoPath } from './util.mjs';
 import { applyScanFloor } from './validate.mjs';
 
 const schema = 'runlist.plan-caps/v1';
 
+function excludedFromCaps(repoPath, config) {
+  const patterns = config.planCapExcludes;
+  if (!patterns?.length) return false;
+  if (matchesAnyGlob(repoPath, patterns)) return true;
+  const file = path.resolve(config.repoRoot, repoPath);
+  const root = findLexicalDocsRoot(file, config);
+  return Boolean(root && root !== config.repoRoot && matchesAnyGlob(toRepoPath(file, root), patterns));
+}
+
 export function planOverages(doc, raw, config) {
   if (!config.planCaps?.length || doc.type !== 'plan' || isArchivedPath(doc.path, config)) return [];
   if (doc.status === 'archived' || config.lifecycle.isArchive(doc.status, doc.type)
     || config.lifecycle.isTerminal(doc.status, doc.type)) return [];
+  if (excludedFromCaps(doc.path, config)) return [];
   const overages = [];
   for (const { unit, limit } of config.planCaps) {
     const count = unit === 'lines' ? fileLineCount(raw) : Buffer.byteLength(raw);

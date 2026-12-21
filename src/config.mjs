@@ -396,6 +396,11 @@ function findConfigFile(startDir) {
 const VALID_CONFIG_KEYS = new Set(Object.keys(DEFAULTS));
 
 function resolvePlanCaps(limits, repoRoot) {
+  const exclude = limits?.exclude ?? [];
+  if (!Array.isArray(exclude) || exclude.some(pattern => typeof pattern !== 'string' || !pattern.trim()
+    || path.win32.isAbsolute(pattern) || pattern.split(/[\\/]/).includes('..'))) {
+    throw new Error('limits.exclude must be a list of relative path globs.');
+  }
   const caps = [];
   for (const [key, unit] of [['planLines', 'lines'], ['planKB', 'bytes']]) {
     const value = limits?.[key];
@@ -422,7 +427,8 @@ function resolvePlanCaps(limits, repoRoot) {
     }
     caps.push({ unit, limit: unit === 'bytes' ? value * 1024 : value, baseline });
   }
-  return caps;
+  const planCapExcludes = exclude.map(pattern => path.posix.normalize(pattern.replaceAll('\\', '/')));
+  return { planCaps: caps, planCapExcludes };
 }
 
 function validatePlanSizeConfig(value) {
@@ -662,7 +668,7 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
   const config = deepMerge(DEFAULTS, userConfig);
   // Derived status sets belong to this project, even when lifecycle was omitted.
   config.lifecycle = { ...config.lifecycle };
-  const planCaps = resolvePlanCaps(config.limits, repoRoot);
+  const { planCaps, planCapExcludes } = resolvePlanCaps(config.limits, repoRoot);
   if (promptTrackingSource === 'legacy-default') config.promptTracking = 'local';
   // Replacement links remain repairable even with custom reference-field lists
   // or after the repository turns off goal display.
@@ -893,6 +899,7 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
     referenceFields: config.referenceFields,
     filing: config.filing,
     planCaps,
+    planCapExcludes,
     yardstick: config.yardstick,
     planSize: config.planSize,
     citations: config.citations,

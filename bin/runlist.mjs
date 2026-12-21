@@ -1023,6 +1023,7 @@ remaining issues.
 Modes:
   --caps                 List live plans over limits.planLines or limits.planKB
                          with the three largest sections for each exceeded cap.
+                         limits.exclude globs exempt plans from both caps.
                          Also shown by ordinary doctor.
   --caps --check         Exit 1 for new overages or growth above the baseline.
   --caps --write-baseline

@@ -164,9 +164,11 @@ export const excludeDirs = ['evidence'];
 // To grandfather existing plans, configure a baseline for that cap and run
 // `runlist doctor --caps --write-baseline --apply`. Commit the JSON files.
 // Later writes only lower or remove recorded allowances.
+// Exclusion globs match paths relative to the repository or a docs root.
 // export const limits = {
 //   planLines: 300,
 //   planKB: 50,
+//   exclude: ['plans/roadmap.md', 'plans/**/*-hub.md', 'plans/reference/**'],
 //   planLinesBaseline: 'plan-lines.json',
 //   planKBBaseline: 'plan-kb.json',
 // };
