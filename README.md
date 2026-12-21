@@ -1560,8 +1560,15 @@ created before `## Version History` when there is none) as one numbered item,
 `question_code:`, given first as `runlist question code` gives one when the plan
 has none, and the next number no question of the plan has used. `--answers`
 is added to the record's end. It refuses an empty record, and a title or
-record start that would read as answered. Raise the question with
-`runlist question raise <plan> <n>`.
+record start that would read as answered.
+
+Run `runlist question raise <plan> <n>` in the agent session that should see
+the question. In a shell with no session ID, pass `--session <id>` explicitly.
+`runlist questions --raised` lists open questions raised across sessions in
+this project on this machine. Add `--session <id>` to see just one session,
+as the [optional Claude Code mod](#optional-raised-questions-in-claude-code)
+does. Once you record the answer in the plan, the question drops out of
+the next read.
 
 Decision records a plan already holds stay as written, and `runlist decisions`
 still reads them; `new decision` no longer writes a `D` record or a register

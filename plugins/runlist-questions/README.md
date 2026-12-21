@@ -64,19 +64,23 @@ Copy **only** [hooks/questions.ts](hooks/questions.ts) into your own plugin's
 This is a source API. It has no registration, timer, storage or package imports
 at runtime. Do not load [hooks/register.ts](hooks/register.ts) in the host.
 
-The host owns one state per registration, its existing ten-second timer, event
-handlers and a single `AbovePrompt` hook. Merge the following calls into those
-handlers. The example uses a placeholder for an existing card.
+The host owns one state per registration, one ten-second timer and one
+`AbovePrompt` hook. The example shows the full lifecycle with a placeholder
+card. If your host already polls, add `refreshQuestions($, state)` to its
+existing timer and merge the other calls into its handlers.
 
 ```ts
-import type { On, RenderElement } from 'claude-code'
+import type { On, RenderElement, Timer } from 'claude-code'
 import { createQuestions, clearQuestions, refreshQuestions, renderQuestions } from './questions.ts'
 
 export function register(on: On) {
   const state = createQuestions()
+  let poll: Timer | undefined
   on('session.start', ($, e, next) => {
+    poll?.cancel()
+    clearQuestions(state)
+    poll = $.clock.every(10_000, () => refreshQuestions($, state))
     void refreshQuestions($, state)
-    $.clock.every(10_000, () => refreshQuestions($, state))
     return next(e)
   })
   on('prompt.submit', async ($, e, next) => {
@@ -86,6 +90,8 @@ export function register(on: On) {
   })
   on('session.end', ($, e, next) => {
     clearQuestions(state)
+    if (e.reason === 'clear' || e.reason === 'resume') $.ui.invalidate('ui.render')
+    else poll?.cancel()
     return next(e)
   })
   on('session.load', async ($, e, next) => {
@@ -116,8 +122,10 @@ export function register(on: On) {
   optional `machine`. Invalid responses can throw.
 - `renderQuestions($, state, props, above = null): Promise<RenderElement | null>`
   checks the live scope again. Pass `e.props` and the current card or null.
-  It returns the card followed by dim rows, the card alone if questions are
-  absent or fail, or null for a survey. Pass a null result to `next(e)`.
+  It returns the card followed by dim rows, including any cached rows and
+  warning after a failed read. If there are no rows or rendering fails, it
+  returns the card alone. A survey always returns null. When the result is
+  null, call `next(e)`.
 - `clearQuestions(state): void` discards rows, warnings and outstanding results.
   Call it on session end, including clear and resume. Keep the shared timer
   through a swap and cancel it on unload. Refresh after the new ID binds.
