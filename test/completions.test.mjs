@@ -68,13 +68,13 @@ describe('runlist completions', () => {
     it(`${shell} output derives options and subcommands from the schema`, () => {
       tmpDir = mkdtempSync(path.join(os.tmpdir(), 'dotmd-comp-'));
       const out = run(['completions', shell]).stdout;
-      for (const command of ['roadmap', 'hubs', 'hub', 'lists', 'bulk-tag', 'new', 'statuses']) {
+      for (const command of ['roadmap', 'hubs', 'hub', 'lists', 'bulk-tag', 'new', 'statuses', 'doctor']) {
         for (const word of commandCompletionWords(command)) {
           ok(out.includes(word), `${shell} completion missing ${command} word ${word}`);
         }
       }
       ok(out.includes('--print'), `${shell} completion should expose index --print`);
-      ok(!out.includes('--write'), `${shell} completion should not expose removed index --write`);
+      ok(!/--write(?![\w-])/.test(out), `${shell} completion should not expose removed index --write`);
     });
   }
 });

@@ -159,8 +159,20 @@ export const excludeDirs = ['evidence'];
 //   },
 // };
 
-// Plan size. `runlist check` and `runlist doctor` warn about a live plan over
-// warnKB and report a problem (an error) over problemKB, each naming the plan's
+// Optional whole-plan caps. Enable either or both. One KB is 1,024 bytes.
+// `runlist doctor --caps --check` fails on new or grown overages.
+// To grandfather existing plans, configure a baseline for that cap and run
+// `runlist doctor --caps --write-baseline --apply`. Commit the JSON files.
+// Later writes only lower or remove recorded allowances.
+// export const limits = {
+//   planLines: 300,
+//   planKB: 50,
+//   planLinesBaseline: 'plan-lines.json',
+//   planKBBaseline: 'plan-kb.json',
+// };
+
+// Independent size warnings. `runlist check` and `runlist doctor` warn about
+// a live plan over warnKB and flag a problem over problemKB, each naming the plan's
 // largest `sections` so you know what to split or archive. Archived plans are
 // skipped and nothing is edited. Set a tier to null to turn it off, or
 // `planSize = false` for both.

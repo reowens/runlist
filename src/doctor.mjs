@@ -8,6 +8,7 @@ import { syncHubStatuses } from './sync-status.mjs';
 import { fixMembershipBackrefs } from './fix-membership.mjs';
 import { runSet, runTouch } from './lifecycle.mjs';
 import { buildIndex, collectDocFiles } from './index.mjs';
+import { runPlanCaps } from './plan-caps.mjs';
 import { writeRenderedIndex } from './index-file.mjs';
 import { renderCheck, renderManualFixes } from './render.mjs';
 import { bold, dim, green, red, yellow } from './color.mjs';
@@ -259,6 +260,7 @@ function runDoctorSession(argv) {
 }
 
 export function runDoctor(argv, config, opts = {}) {
+  if (argv.includes('--caps')) return runPlanCaps(argv, config, opts);
   if (argv.includes('--prompts')) {
     const index=buildIndex(config,{fast:true,invokeHooks:false});
     const result=diagnosePromptParents(index.docs.filter(doc=>doc.type==='prompt'),config);
@@ -394,6 +396,10 @@ export function runDoctor(argv, config, opts = {}) {
   process.stdout.write('\n' + bold(issueLabel) + '\n');
   const freshIndex = buildIndex(config);
   process.stdout.write(renderCheck(freshIndex, config));
+  if (config.planCaps?.length) {
+    process.stdout.write('\n');
+    runPlanCaps([], config);
+  }
   const manual = renderManualFixes(freshIndex);
   if (manual.trim()) {
     process.stdout.write('\n' + bold('Closeout guidance') + '\n');

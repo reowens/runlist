@@ -356,6 +356,7 @@ Analyze:
 
 Validate & Fix:
   doctor [--apply]                  Auto-fix everything: refs, membership, lint, long fields, dates, index (preview by default)
+  doctor --caps [--check]           Report plan line and KB overages and optionally fail on regressions
   doctor --transactions             Report/clear wedged mutation transactions (run this if mutations refuse repo-wide)
   doctor --migrate-hubs [--apply]    Preview migrating ordered hub fields (apply writes)
   doctor --claims                   Report/release plan claims held by sessions that are gone ("busy in another session")
@@ -1020,6 +1021,14 @@ sync hub status rows, sync dates from git, regenerate the index, then show
 remaining issues.
 
 Modes:
+  --caps                 List live plans over limits.planLines or limits.planKB
+                         with the three largest sections for each exceeded cap.
+                         Also shown by ordinary doctor.
+  --caps --check         Exit 1 for new overages or growth above the baseline.
+  --caps --write-baseline
+                         Preview creating or lowering limits.planLinesBaseline
+                         and limits.planKBBaseline for the configured caps.
+                         Add --apply to write. All --caps modes support --json.
   --hosts                Unified Claude/Codex/OpenCode inventory: executables,
                          profiles/shared stores, installed/expected versions,
                          source parity and unknown live-session loading.
@@ -1943,7 +1952,8 @@ Metadata and lifecycle changes continue through the CLI. Ctrl+C stops the app.
                                 --section, the file from that line, under the
                                 same caps
       --all                     every open box, not the first 30
-      --card                    the card only
+      --card                    the card only, including any overage above
+                                limits.planLines or limits.planKB
       --frontmatter             the frontmatter as written, long values collapsed
       --json                    the same as data; a section read is
                                 { path, query, heading, from, to, next, rows, others }
@@ -2269,7 +2279,7 @@ function changesDocuments(command, args) {
   // Not the transaction, claim and session tools: they are how a stuck move or
   // claim is resolved, so nothing may run ahead of them. Hub migration also
   // needs to preflight its full batch before any document changes.
-  if (command === 'doctor') return (args.includes('--apply') || args.includes('--yes')) && !args.some(arg => ['--transactions', '--claims', '--session', '--migrate-hubs'].includes(arg));
+  if (command === 'doctor') return (args.includes('--apply') || args.includes('--yes')) && !args.some(arg => ['--transactions', '--claims', '--session', '--migrate-hubs', '--caps'].includes(arg));
   return false;
 }
 
@@ -2429,6 +2439,15 @@ async function main() {
     const { runCompletions } = await import('../src/completions.mjs');
     runCompletions(restArgs);
     return;
+  }
+
+  if (command === 'doctor' && restArgs.some(arg => ['--caps', '--check', '--write-baseline'].includes(arg))) {
+    if (!restArgs.includes('--caps')) die('Use --check or --write-baseline with runlist doctor --caps.');
+    if (rootArg || typeArg || restArgs.some(arg => !['--caps', '--check', '--write-baseline', '--apply', '--yes', '--json'].includes(arg))) {
+      die('runlist doctor --caps checks all plan roots and runs separately from other doctor modes.');
+    }
+    if (restArgs.includes('--check') && restArgs.includes('--write-baseline')) die('Choose either --check or --write-baseline.');
+    if (doctorExplicitApply && !restArgs.includes('--write-baseline')) die('Only --write-baseline accepts --apply with --caps.');
   }
 
   // Host diagnostics must work before project setup and with a broken project

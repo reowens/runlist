@@ -5,6 +5,7 @@ import path from 'node:path';
 import { extractFrontmatter, normalizeEol, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { buildBrief, collapseFrontmatter, cut, LIMITS, readFrom, readSection, SURVEY_LIMITS } from './brief.mjs';
 import { buildIndex, parseDocFile, resolveDocArg } from './index.mjs';
+import { formatCount, planOverages } from './plan-caps.mjs';
 import { childLine, childrenByParent, loadIndex } from './children.mjs';
 import { resolveBodyLinkTarget } from './body-link.mjs';
 import { stripTally } from './section.mjs';
@@ -39,8 +40,9 @@ function brief(abs, config) {
 
 /** The card for one document, by absolute path. */
 export function showDoc(abs, config) {
-  const doc = parseDocFile(abs, config, { fast: true });
   const raw = readFileSync(abs, 'utf8');
+  const doc = parseDocFile(abs, config, { fast: true, source: raw });
+  const overages = planOverages(doc, raw, config);
   const fm = parseSimpleFrontmatter(extractFrontmatter(raw).frontmatter ?? '', []);
   const dir = path.dirname(abs);
   const seen = new Set([doc.path]);
@@ -72,6 +74,7 @@ export function showDoc(abs, config) {
 
   return {
     path: doc.path,
+    ...(overages.length && { overages }),
     type: doc.type,
     title: doc.title,
     status: doc.status,
@@ -344,6 +347,10 @@ export function runShow(args, config) {
   cards.forEach((c, n) => {
     if (n) process.stdout.write('\n');
     const out = [`${c.title}  (${c.status ?? 'no status'})`, c.path];
+    for (const { unit, count, over } of c.overages ?? []) {
+      const excess = unit === 'lines' ? `line cap by ${over}` : `KB cap by ${formatCount(over, unit)}`;
+      out.push(`${formatCount(count, unit)}, over the ${excess}`);
+    }
     if (c.nextStep) out.push(`Next: ${c.brief ? cut(c.nextStep, NEXT_STEP_WIDTH) : c.nextStep}`);
     for (const b of c.blockers) out.push(`Blocker: ${b}`);
     if (single && c.brief) out.push(pointer(c));

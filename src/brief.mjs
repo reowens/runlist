@@ -28,6 +28,31 @@ function fileLines(text) {
   return lines;
 }
 
+export function fileLineCount(raw) {
+  return fileLines(raw).length;
+}
+
+// Each line belongs to its nearest preceding heading. A single wrapping
+// title would otherwise compete with the sections the author can move.
+export function sectionMeasurements(raw) {
+  const { body, bodyLineOffset } = extractFrontmatter(raw);
+  const sections = walkSections(body);
+  const lines = fileLines(raw);
+  if (sections.length > 1 && sections[0].level === 1 && sections[0].lineEnd === sections.at(-1).lineEnd) {
+    sections.shift();
+  }
+  return sections.map(({ heading, lineStart }, i) => {
+    const line = lineStart + bodyLineOffset;
+    const next = sections[i + 1];
+    const end = next ? next.lineStart + bodyLineOffset - 1 : lines.length;
+    // fileLines retains the CR of a CRLF pair. Count each actual LF too.
+    let bytes = 0;
+    for (let n = line - 1; n < end; n++) bytes += Buffer.byteLength(lines[n]) + 1;
+    if (!next && !raw.endsWith('\n')) bytes--;
+    return { heading, line, lines: end - line + 1, bytes };
+  });
+}
+
 // Headings with file coordinates: `line` is the heading, `end` the last line of
 // its section (the line before the next heading at the same or a higher level).
 // A phase heading also carries `phase`: its marker, its own checklist tally,

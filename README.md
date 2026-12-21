@@ -1419,6 +1419,56 @@ the comparison with an explanation when assessment changes are unavailable.
 These controls are included in the public desktop package.
 `runlist update` updates an existing Mac app alongside the CLI and integrations.
 
+### Plan Line And KB Caps
+
+Set either cap or both in `runlist.config.mjs`. Each defaults to off.
+
+```js
+export const limits = {
+  planLines: 300,
+  planKB: 50,
+  planLinesBaseline: 'plan-lines.json', // optional
+  planKBBaseline: 'plan-kb.json',       // optional
+};
+```
+
+Both caps cover the whole file, including frontmatter and blank lines. A
+final newline ends the last line. KB uses 1,024 bytes and counts the actual
+UTF-8 bytes, including line endings. A file exactly at the limit passes.
+The caps cover live plans, including hubs and quiet statuses. Archived
+paths and plans with archive or terminal statuses are exempt. The existing
+`planSize.warnKB` and `planSize.problemKB` warnings work independently.
+
+`runlist show <plan>` and `--card` show how far the plan exceeds each cap.
+`runlist doctor` includes the report. Run `runlist doctor --caps` for just
+the overages, or add `--json` for counts in lines and bytes. For each cap,
+the report ranks the three largest sections by that measure. A line belongs
+to its closest preceding heading, so nested sections count once. Move dated
+receipts and history to the plan's assets folder or Git history, and move
+deferred work to a deferred child plan.
+
+To adopt a cap with existing oversized plans, choose a separate repository-relative
+JSON path for each baseline you want to keep. Preview the allowances, write
+them, then commit the generated files with the config.
+
+```sh
+runlist doctor --caps --write-baseline
+runlist doctor --caps --write-baseline --apply
+runlist doctor --caps --check
+```
+
+Use the last command in CI. It exits 1 when a live plan exceeds a cap
+without an allowance or grows past its recorded count. Otherwise it exits 0.
+Invalid baselines and incomplete scans also fail the check. Without a
+baseline every overage fails.
+
+Only initial creation records all current overages. After shortening plans,
+repeat the preview and write commands to lower their recorded counts and
+drop entries that now fit, have closed or have disappeared. Commit the
+updated files, even when empty. Subsequent writes never raise counts or add
+plans. Allowances use repository-relative paths, so a renamed plan is checked
+at its new path. The report and cards still show grandfathered overages.
+
 ### Plan Homes And Filing Checks
 
 This policy is available in CLI 0.93.0. From a source checkout, invoke the

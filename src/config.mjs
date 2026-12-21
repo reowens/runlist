@@ -2,7 +2,7 @@ import { workspaceForRepo } from './workspace-config.mjs';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { die, findGitRoot, warn } from './util.mjs';
+import { die, findGitRoot, toRepoPath, warn } from './util.mjs';
 import { CONFIG_FILENAMES } from './naming.mjs';
 import { validateStageDefinitions } from './stages.mjs';
 import { validateFilingConfig } from './filing.mjs';
@@ -34,6 +34,7 @@ const DEFAULTS = {
   externalBodyLinkRoots: [],
   records: null,
   filing: null,
+  limits: {},
   yardstick: null,
   // Floor under the scan surface; null = off. See `applyScanFloor` in validate.mjs.
   minDocs: null,
@@ -205,6 +206,7 @@ function normalizeRichStatuses(config, userConfig) {
   const derived = {
     startableStatuses: [],
     archiveStatuses: [],
+    archiveStatusesByType: {},
     skipStaleFor: [],
     skipWarningsFor: [],
     // Same membership as `skipWarningsFor`, but kept per declaring type. The flat
@@ -243,6 +245,7 @@ function normalizeRichStatuses(config, userConfig) {
     // declared its statuses and suppresses nothing", which must not fall back to
     // the global union. Absent entirely means "type never declared rich statuses".
     derived.skipWarningsForByType[typeName] ??= [];
+    derived.archiveStatusesByType[typeName] ??= [];
     derived.terminalStatusesByType[typeName] ??= [];
     const statusNames = [];
     const typeContext = { expanded: [], listed: [], counted: [] };
@@ -278,7 +281,10 @@ function normalizeRichStatuses(config, userConfig) {
         warn(`runlist config: status "${typeName}.${name}" has skipWarnings: true and requiresModule: true — the module requirement can never fire. Drop one to silence this warning.`);
       }
 
-      if (p.archive && !derived.archiveStatuses.includes(name)) derived.archiveStatuses.push(name);
+      if (p.archive) {
+        if (!derived.archiveStatuses.includes(name)) derived.archiveStatuses.push(name);
+        derived.archiveStatusesByType[typeName].push(name);
+      }
       if (p.startable && !derived.startableStatuses.includes(name)) derived.startableStatuses.push(name);
       if ((p.skipStale || quietImpliesSkipStale) && !derived.skipStaleFor.includes(name)) derived.skipStaleFor.push(name);
       if (p.skipWarnings || quietImpliesSkipWarnings) {
@@ -342,10 +348,6 @@ function applyDerivedConfig(config, userConfig, derived) {
   if (!userConfig.lifecycle?.skipStaleFor && derived.skipStaleFor.length) {
     config.lifecycle.skipStaleFor = derived.skipStaleFor;
   }
-  // Assigned on BOTH branches, never conditionally: `config.lifecycle` can be the
-  // module-level DEFAULTS.lifecycle object itself (deepMerge shallow-copies, so a
-  // user config with no `lifecycle` key shares the reference), and a conditional
-  // write would leave a previous resolveConfig call's map in place.
   if (!userConfig.lifecycle?.skipWarningsFor && derived.skipWarningsFor.length) {
     config.lifecycle.skipWarningsFor = derived.skipWarningsFor;
     config.lifecycle.skipWarningsForByType = derived.skipWarningsForByType;
@@ -392,6 +394,36 @@ function findConfigFile(startDir) {
 }
 
 const VALID_CONFIG_KEYS = new Set(Object.keys(DEFAULTS));
+
+function resolvePlanCaps(limits, repoRoot) {
+  const caps = [];
+  for (const [key, unit] of [['planLines', 'lines'], ['planKB', 'bytes']]) {
+    const value = limits?.[key];
+    if (value == null) continue;
+    if (unit === 'lines' && (!Number.isSafeInteger(value) || value < 1)) {
+      throw new Error('limits.planLines must be a positive integer.');
+    }
+    if (unit === 'bytes' && (!Number.isFinite(value) || value <= 0 || !Number.isFinite(value * 1024))) {
+      throw new Error('limits.planKB must be a positive number.');
+    }
+    const name = limits[key + 'Baseline'];
+    let baseline = null;
+    if (name != null) {
+      if (typeof name !== 'string' || !name.trim() || path.isAbsolute(name) || path.win32.isAbsolute(name)) {
+        throw new Error(`limits.${key}Baseline must be a repository-relative path.`);
+      }
+      baseline = toRepoPath(path.resolve(repoRoot, name), repoRoot);
+      if (!baseline || baseline === '..' || baseline.startsWith('../') || !baseline.endsWith('.json')) {
+        throw new Error(`limits.${key}Baseline must name a JSON file inside the repository.`);
+      }
+      if (caps.some(cap => cap.baseline === baseline)) {
+        throw new Error('Use separate baseline files for lines and KB.');
+      }
+    }
+    caps.push({ unit, limit: unit === 'bytes' ? value * 1024 : value, baseline });
+  }
+  return caps;
+}
 
 function validatePlanSizeConfig(value) {
   if (value === false || value == null) return [];
@@ -628,6 +660,9 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
   }
 
   const config = deepMerge(DEFAULTS, userConfig);
+  // Derived status sets belong to this project, even when lifecycle was omitted.
+  config.lifecycle = { ...config.lifecycle };
+  const planCaps = resolvePlanCaps(config.limits, repoRoot);
   if (promptTrackingSource === 'legacy-default') config.promptTracking = 'local';
   // Replacement links remain repairable even with custom reference-field lists
   // or after the repository turns off goal display.
@@ -725,6 +760,10 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
   // Lifecycle config
   const lifecycle = config.lifecycle;
   const archiveStatuses = new Set(lifecycle.archiveStatuses);
+  const isArchive = (status, type) => {
+    const own = !userConfig.lifecycle?.archiveStatuses && derived?.archiveStatusesByType[type];
+    return own ? own.includes(status) : archiveStatuses.has(status);
+  };
   const startableStatuses = new Set(lifecycle.startableStatuses ?? ['active', 'planned']);
   const skipStaleFor = new Set(lifecycle.skipStaleFor);
   const skipWarningsFor = new Set(lifecycle.skipWarningsFor);
@@ -823,7 +862,10 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
       roots: Array.isArray(config.codeRoots) ? config.codeRoots : [],
       extensions: Array.isArray(config.codeExtensions) ? config.codeExtensions : null,
       excludes: Array.isArray(config.codeExcludes) ? config.codeExcludes : null,
-      untouched: Array.isArray(config.codeRefsUntouched) ? config.codeRefsUntouched : [],
+      untouched: [
+        ...(Array.isArray(config.codeRefsUntouched) ? config.codeRefsUntouched : []),
+        ...planCaps.map(cap => cap.baseline).filter(Boolean),
+      ],
     },
 
     statusOrder,
@@ -834,7 +876,7 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
     rootValidStatuses,
     staleDaysByStatus,
 
-    lifecycle: { archiveStatuses, startableStatuses, skipStaleFor, skipWarningsFor, skipWarningsForByType, skipsWarnings, terminalStatuses, terminalStatusesByType, isTerminal, filedStatuses, archiveNestedTypes, closedBoxesRule },
+    lifecycle: { archiveStatuses, isArchive, startableStatuses, skipStaleFor, skipWarningsFor, skipWarningsForByType, skipsWarnings, terminalStatuses, terminalStatusesByType, isTerminal, filedStatuses, archiveNestedTypes, closedBoxesRule },
 
     validSurfaces,
     validModules,
@@ -850,6 +892,7 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
     display: config.display,
     referenceFields: config.referenceFields,
     filing: config.filing,
+    planCaps,
     yardstick: config.yardstick,
     planSize: config.planSize,
     citations: config.citations,

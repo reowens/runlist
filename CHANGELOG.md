@@ -2,6 +2,10 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- Projects can set `limits.planLines` and `limits.planKB` independently. Plan cards show overages and `runlist doctor` lists the largest sections. Use `runlist doctor --caps --check` in CI and `--caps --write-baseline --apply` to record or lower allowances for existing oversized plans.
+
 ## 0.118.3 — 2026-12-18
 
 - Runlist Desktop now uses a cobalt icon with stacked cards and a handoff arrow.
