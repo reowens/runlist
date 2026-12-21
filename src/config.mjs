@@ -610,6 +610,8 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
         }
         userConfig[key] = value;
         promptTrackingSource = 'config';
+      } else if (key === 'owedDeploys' && typeof value !== 'function') {
+        throw new Error('Config: owedDeploys must be a synchronous function.');
       } else if (typeof value === 'function') {
         hooks[key] = value;
       } else {

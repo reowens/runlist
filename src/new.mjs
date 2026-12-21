@@ -8,7 +8,7 @@ import { runNewDecision } from './decision.mjs';
 import { toRepoPath, die, warn, nowIso, emitFilesFooter } from './util.mjs';
 import { green, dim, bold } from './color.mjs';
 import { isInteractive, promptText } from './prompt.mjs';
-import { regenIndex } from './lifecycle.mjs';
+import { assertPlanArchivable, regenIndex } from './lifecycle.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter, normalizeEol } from './frontmatter.mjs';
 import { hubOrderConflict } from './hub.mjs';
 import { authorizeManagedDestination } from './managed-path.mjs';
@@ -239,7 +239,7 @@ Status markers (put in heading text):
 
 ## Closeout
 
-<!-- Filled on archive: what shipped, key commits, deferrals dispositioned. -->
+<!-- Before archiving, record what shipped or why the plan closed, key commits and any deferrals. -->
 `;
     },
   },
@@ -1216,8 +1216,12 @@ export async function runNew(argv, config, opts = {}) {
     content = `---\n${fm}\n---\n${body}`;
   }
 
-  if (typeName === 'plan' && hubOrderConflict(parseSimpleFrontmatter(extractFrontmatter(content).frontmatter))) {
-    die('Conflicting hub: and runlist: membership in the new plan. Reconcile the ordered lists first.');
+  if (typeName === 'plan') {
+    const { frontmatter, body } = extractFrontmatter(content);
+    const plan = parseSimpleFrontmatter(frontmatter);
+    if (hubOrderConflict(plan)) die('Conflicting hub: and runlist: membership in the new plan. Reconcile the ordered lists first.');
+    // A draft can supply its own status, overriding the command-line default.
+    if (config.lifecycle.archiveStatuses.has(plan.status)) assertPlanArchivable(plan, body, repoPath, config);
   }
 
   if (opts.render) return { filePath, repoPath, content, title: docTitle };

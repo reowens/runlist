@@ -1089,6 +1089,7 @@ runlist plans
 runlist use docs/plans/auth-refresh.md
 runlist set awaiting docs/plans/auth-refresh.md --note "Need API owner decision"
 runlist set active docs/plans/auth-refresh.md --note "Decision received"
+# Write what shipped or why the plan closed under ## Closeout in the plan.
 runlist archive docs/plans/auth-refresh.md --note "Shipped and verified"
 ```
 
@@ -1096,6 +1097,22 @@ Use `runlist set <status> [<file>]` for lifecycle changes rather than editing a
 `status:` line. It validates the status for the document type, updates history,
 runs lifecycle hooks, repairs references after moves, and synchronizes the
 index.
+
+Before archiving a plan, write a short outcome under `## Closeout`. If the
+section is missing, `runlist archive <file> --closeout-template` adds it and
+leaves the plan in place. Fill it in and run `runlist archive <file>` again.
+Comments, empty template labels and a `--note` in Version History do not count.
+This requirement also applies to `set archived` and bulk archives.
+
+An open `[!]` box marked `blocked: deploy: ...` prevents archival. If your
+repository tracks deploys separately, export a synchronous, read-only
+`owedDeploys({ path, status })` function from `runlist.config.mjs`. It receives
+the repository-relative plan path and current status. Return an array of open
+receipt IDs or descriptions, or an empty array when clear. Throw if the records
+cannot be read. Runlist checks this during archive previews and again before
+writing. Open records, errors and invalid responses block archival even with
+`--force`. Without a reader, `ready-to-deploy` blocks archival until the plan's
+status changes. A mention of deployment in prose does not establish a debt.
 
 Ordinary status changes, including `paused`, keep the document in its current
 folder. Archiving still moves it into `archived/`. Repositories that want

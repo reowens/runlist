@@ -374,6 +374,12 @@ export const presets = {
 //   return doc;
 // }
 
+// Optional read-only archive check. Called during previews and again before
+// writing. Return an array of open deploy IDs, [] if clear, or throw on error.
+// export function owedDeploys({ path, status }) {
+//   return readOpenDeployIds(path);
+// }
+
 // Lifecycle callbacks — fire after the operation completes.
 // export function onArchive(doc, { oldPath, newPath }) {}
 // export function onStatusChange(doc, { oldStatus, newStatus, path }) {}

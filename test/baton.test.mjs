@@ -173,7 +173,7 @@ describe('runlist baton', () => {
   });
 
   for (const tracked of [true, false]) it(`commits an archived ${tracked ? 'tracked' : 'untracked'} plan with only the required paths`, () => {
-    writePlan('demo', { tracked, body: 'Synthetic progress detail.\n'.repeat(30) });
+    writePlan('demo', { tracked, body: 'Synthetic progress detail.\n'.repeat(30) + '## Closeout\nShipped.' });
     const r = run(['baton', 'docs/plans/demo.md', '--status', 'archived', '--message', 'resume']);
     const command = executeCommitHint(r);
     strictEqual(command, tracked
@@ -197,7 +197,7 @@ describe('runlist baton', () => {
   });
 
   it('omits ignored rewritten files while staging other untracked rewritten files', () => {
-    writePlan('demo');
+    writePlan('demo', { body: '## Closeout\nShipped.' });
     mkdirSync(path.join(docsDir, 'scratch'));
     writeFileSync(path.join(tmpDir, '.gitignore'), 'docs/scratch/\n');
     const note = '---\ntype: doc\nstatus: active\n---\nSee [demo](../plans/demo.md).\n';
@@ -248,7 +248,7 @@ describe('runlist baton', () => {
 
   it('prints no commit when an ignored untracked move leaves no committable paths', () => {
     writeFileSync(path.join(tmpDir, '.gitignore'), 'docs/\n');
-    writePlan('demo', { tracked: false });
+    writePlan('demo', { tracked: false, body: '## Closeout\nShipped.' });
     const r = run(['baton', 'docs/plans/demo.md', '--status', 'archived', '--message', 'resume']);
     strictEqual(r.status, 0, r.stderr);
     match(r.stderr, /no commit needed/);
@@ -285,7 +285,7 @@ describe('runlist baton', () => {
 
   for (const archived of [false, true]) it(`does not call the commit hook for an ignored source plan${archived ? ' moved into a non-ignored directory' : ''}`, () => {
     writeFileSync(path.join(tmpDir, '.gitignore'), archived ? 'docs/plans/\n' : 'docs/\n');
-    writePlan('demo', { tracked: false });
+    writePlan('demo', { tracked: false, body: '## Closeout\nShipped.' });
     appendFileSync(configPath, `
 import { writeFileSync } from 'node:fs';
 export function batonCommitCommand(message, paths) {
@@ -304,7 +304,7 @@ export function batonCommitCommand(message, paths) {
 
   it('prints no commit for an ignored source archived into a non-ignored directory', () => {
     writeFileSync(path.join(tmpDir, '.gitignore'), 'docs/plans/\n');
-    writePlan('demo', { tracked: false });
+    writePlan('demo', { tracked: false, body: '## Closeout\nShipped.' });
     const r = run(['baton', 'docs/plans/demo.md', '--status', 'archived', '--message', 'resume']);
     strictEqual(r.status, 0, r.stderr);
     match(r.stderr, /docs\/plans\/demo.md is gitignored — no commit needed\./);
@@ -316,7 +316,7 @@ export function batonCommitCommand(message, paths) {
 
   for (const command of ['ls-files', 'ls-tree', 'check-ignore']) it(`falls back to the plain commit hint when ${command} classification fails`, () => {
     const tracked = command === 'ls-tree';
-    writePlan('demo', { tracked });
+    writePlan('demo', { tracked, body: '## Closeout\nShipped.' });
     const preload = path.join(tmpDir, 'fail-classification.mjs');
     // Fail only classification, after normal lifecycle work has completed.
     writeFileSync(preload, `
@@ -1832,6 +1832,7 @@ describe('runlist baton: the plan update after the prompt, and the name last', (
     // At the docs root, where restoring the archived copy puts it back.
     const plan = writePlanAt('docs/latch.md', { title: 'latch', nextStep: 'first' });
     strictEqual(run(['baton', 'docs/latch.md', '--message', 'resume']).status, 0);
+    appendFileSync(path.join(tmpDir, 'docs/latch.md'), '\n## Closeout\nShipped.\n');
     strictEqual(run(['archive', 'docs/latch.md']).status, 0);
     const archived = path.join(docsDir, 'archived', 'latch.md');
     ok(existsSync(archived), 'archive moved the plan');
@@ -1870,6 +1871,7 @@ syncBuiltinESMExports();
   it('a write refused for an archived plan names baton --status archived', () => {
     writePlanAt('docs/plans/hasp.md', { title: 'hasp', nextStep: 'first' });
     strictEqual(run(['baton', 'docs/plans/hasp.md', '--message', 'resume']).status, 0);
+    appendFileSync(path.join(tmpDir, 'docs/plans/hasp.md'), '\n## Closeout\nShipped.\n');
     strictEqual(run(['archive', 'docs/plans/hasp.md']).status, 0);
     for (const target of ['docs/plans/hasp.md', 'docs/archived/hasp.md']) {
       const r = run(['baton', '--done', target, '--next-step', 'second']);

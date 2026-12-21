@@ -525,19 +525,19 @@ status: active
 title: Extract
 parent_plan: auth-revamp.md
 updated: ${daysAgoDate(6)}
-next_step: pull auth code into its own module`);
+next_step: pull auth code into its own module`, '## Closeout\nShipped.\n');
   writeDoc(plans, 'auth-revamp-02-rewrite.md', `type: plan
 status: planned
 title: Rewrite
 parent_plan: auth-revamp.md
 updated: ${daysAgoDate(7)}
-next_step: rewrite the token refresh flow`);
+next_step: rewrite the token refresh flow`, '## Closeout\nShipped.\n');
   writeDoc(plans, 'auth-revamp-03-cleanup.md', `type: plan
 status: planned
 title: Cleanup
 parent_plan: auth-revamp.md
 updated: ${daysAgoDate(9)}
-next_step: delete the legacy auth shims`);
+next_step: delete the legacy auth shims`, '## Closeout\nShipped.\n');
   writeDoc(plans, 'unrelated-plan.md', `type: plan
 status: active
 title: Unrelated

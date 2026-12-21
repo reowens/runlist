@@ -67,9 +67,23 @@ export const types = {
 };
 `;
 
+  it('requires a completed closeout for custom archive statuses and in-place repairs', () => {
+    init(config);
+    const draft = '---\ntype: plan\nstatus: active\n---\n## Closeout\n';
+    for (const file of ['docs/plans/feature.md', 'docs/archived/drift.md']) {
+      writeDoc(file, draft);
+      for (const args of [['set', 'done', file], ['archive', file]]) {
+        const result = run(args);
+        strictEqual(result.status, 1, result.stderr);
+        ok(result.stderr.includes('## Closeout'));
+        strictEqual(readFileSync(path.join(tmpDir, file), 'utf8'), draft);
+      }
+    }
+  });
+
   it('writes the exact target status, not a hard-coded "archived"', () => {
     init(config);
-    writeDoc('docs/plans/feature.md', `---\ntype: plan\nstatus: active\ntitle: Feature\nupdated: 2026-01-01T00:00:00Z\n---\n# Feature\n`);
+    writeDoc('docs/plans/feature.md', `---\ntype: plan\nstatus: active\ntitle: Feature\nupdated: 2026-01-01T00:00:00Z\n---\n# Feature\n\n## Closeout\nShipped.\n`);
     commit();
 
     const r = run(['set', 'done', 'docs/plans/feature.md']);
@@ -94,7 +108,7 @@ describe('archiving rewrites all outbound ref shapes from the moved file', () =>
       `---\ntype: plan\nstatus: active\ntitle: Hub\nupdated: 2026-01-01T00:00:00Z\nrelated_plans: [child.md]\n---\n# Hub\n`);
     // Child uses every shape the old code missed.
     writeDoc('docs/plans/child.md',
-      `---\ntype: plan\nstatus: active\ntitle: Child\nupdated: 2026-01-01T00:00:00Z\nparent_plan: hub.md\nrelated_plans: [hub.md]\n---\n# Child\n\nSee [the hub](hub.md#goals) for context.\n`);
+      `---\ntype: plan\nstatus: active\ntitle: Child\nupdated: 2026-01-01T00:00:00Z\nparent_plan: hub.md\nrelated_plans: [hub.md]\n---\n# Child\n\nSee [the hub](hub.md#goals) for context.\n\n## Closeout\nShipped.\n`);
     commit();
   }
 
@@ -134,7 +148,7 @@ describe('archiving rewrites all outbound ref shapes from the moved file', () =>
     writeDoc('docs/plans/hub.md',
       `---\ntype: plan\nstatus: active\ntitle: Hub\nupdated: 2026-01-01T00:00:00Z\n---\n# Hub\n`);
     writeDoc('docs/plans/child.md',
-      `---\ntype: plan\nstatus: active\ntitle: Child\nupdated: 2026-01-01T00:00:00Z\nparent_plan: "hub.md"\n---\n# Child\n`);
+      `---\ntype: plan\nstatus: active\ntitle: Child\nupdated: 2026-01-01T00:00:00Z\nparent_plan: "hub.md"\n---\n# Child\n\n## Closeout\nShipped.\n`);
     commit();
 
     const r = run(['archive', 'docs/plans/child.md']);

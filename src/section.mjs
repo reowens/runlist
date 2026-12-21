@@ -141,7 +141,7 @@ export function boxMark(line) {
 }
 
 // Lines outside code fences and HTML comments: a box in either is not work.
-function eachLiveLine(lines, visit) {
+function eachLiveLine(lines, visit, { keepInlineText = false } = {}) {
   let inComment = false;
   eachUnfencedLine(lines, (line, i) => {
     let rest = line, live = '';
@@ -156,8 +156,28 @@ function eachLiveLine(lines, visit) {
         live += rest.slice(0, start); inComment = true; rest = rest.slice(start + 4);
       }
     }
-    if (live === line) visit(line, i);
+    if (keepInlineText || live === line) visit(live, i);
   });
+}
+
+// A plan can use prose or bullets. The new-plan comment and the empty
+// labels from archive --closeout-template are instructions, not a result.
+export function inspectCloseout(body) {
+  let present = false, complete = false, inCloseout = false, historyLine = null;
+  eachLiveLine(body.split('\n'), (line, i) => {
+    if (/^#{1,2}(?:\s|$)/.test(line)) {
+      inCloseout = /^##\s+Closeout(?:\s+[-–—]\s+.+|\s*#*)$/i.test(line);
+      if (inCloseout) present = true;
+      if (/^##\s+Version History\s*#*\s*$/i.test(line)) historyLine ??= i;
+      return;
+    }
+    if (!inCloseout || complete || /^#{3,6}\s/.test(line)) return;
+    const text = line.replace(/[*_`]/g, '').trim()
+      .replace(/^[-+]\s+/, '').replace(/^(outcomes?|key commits?|deferrals?)\s*:\s*/i, '');
+    if (/^>\s*Filled on archiv(?:e|al):/i.test(text)) return;
+    if (/[\p{L}\p{N}]/u.test(text) && !/^(?:todo|tbd|pending|fixme)\b[\s.!:…-]*$/i.test(text)) complete = true;
+  }, { keepInlineText: true });
+  return { present, complete, historyLine };
 }
 
 // Checklist boxes outside code fences and comments, with body-relative

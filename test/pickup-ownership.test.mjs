@@ -1,6 +1,6 @@
 import { afterEach, describe, it } from 'node:test';
 import { deepStrictEqual, match, ok, rejects, strictEqual, throws } from 'node:assert';
-import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { spawn, spawnSync } from 'node:child_process';
 import os from 'node:os';
@@ -615,9 +615,49 @@ describe('durable lifecycle ownership', () => {
     ok(!existsSync(secondPrompt));
   });
 
+  it('keeps an unfinished plan claimed and saves no prompt on refused archive', () => {
+    setup();
+    const file = plan('no-closeout');
+    strictEqual(run(['use', file]).status, 0);
+    const owner = readFileSync(ownershipFile(), 'utf8');
+    const before = readFileSync(file, 'utf8');
+    for (const args of [
+      ['archive', file],
+      ['set', 'archived'],
+      ['baton', file, '--status', 'archived', '--message', 'resume'],
+    ]) {
+      const result = run(args);
+      strictEqual(result.status, 1, result.stderr);
+      match(result.stderr, /## Closeout/);
+      strictEqual(readFileSync(ownershipFile(), 'utf8'), owner);
+      strictEqual(readFileSync(file, 'utf8'), before);
+      deepStrictEqual(readdirSync(path.join(tmp, 'docs/prompts')), []);
+    }
+  });
+
+  it('preserves the claim and prompt queue when a completed plan still owes a deploy', () => {
+    setup("export function owedDeploys({status}) { return status === 'in-session' ? ['receipt R17'] : []; }");
+    const file = plan('deploy-owed');
+    appendFileSync(file, '\n## Closeout\nImplementation complete.\n');
+    strictEqual(run(['use', file]).status, 0);
+    const owner = readFileSync(ownershipFile(), 'utf8');
+    const before = readFileSync(file, 'utf8');
+    for (const args of [
+      ['set', 'archived'], ['baton', file, '--status', 'archived', '--message', 'resume'],
+    ]) {
+      const result = run(args);
+      strictEqual(result.status, 1, result.stderr);
+      match(result.stderr, /receipt R17/);
+      strictEqual(readFileSync(ownershipFile(), 'utf8'), owner);
+      strictEqual(readFileSync(file, 'utf8'), before);
+      deepStrictEqual(readdirSync(path.join(tmp, 'docs/prompts')), []);
+    }
+  });
+
   it('rolls archive move and ownership release back together on ordinary failure', async () => {
     setup();
     const file = plan('archive-rollback');
+    appendFileSync(file, '\n## Closeout\nShipped.\n');
     strictEqual(run(['use', file], 'A').status, 0);
     const config = await resolveConfig(tmp, path.join(tmp, 'dotmd.config.mjs'));
     const beforePlan = readFileSync(file, 'utf8');
@@ -996,6 +1036,7 @@ describe('durable lifecycle ownership', () => {
     const indexPath = path.join(tmp, 'docs', 'README.md');
     mkdirSync(indexPath);
     const file = plan('pending-dry-run');
+    appendFileSync(file, '\n## Closeout\nShipped.\n');
     ok(run(['use', file], 'A').status !== 0);
     const before = {
       plan: readFileSync(file, 'utf8'),

@@ -15,7 +15,7 @@ import { documentYardstick } from '../assets/app/document-yardstick.mjs';
 
 const roots = [], owner = { kind: 'human', id: 'human:yardstick-test', label: 'Fixture owner' };
 const previousGlobals = Object.fromEntries(['document', 'localStorage', 'Option'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
-const source = '---\ntype: plan\nstatus: active\nupdated: 2026-10-09\ndelivers: Find project documents.\n---\n# Plan\n\nKeep this body.\n';
+const source = '---\ntype: plan\nstatus: active\nupdated: 2026-10-09\ndelivers: Find project documents.\n---\n# Plan\n\nKeep this body.\n\n## Closeout\nShipped.\n';
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   for (const [key, descriptor] of Object.entries(previousGlobals)) if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key];

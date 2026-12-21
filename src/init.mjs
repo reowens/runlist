@@ -110,8 +110,12 @@ against the type, and runs the lifecycle hooks.
 
 ## Phases
 
-- [ ] Delete this file: \`runlist archive ${planPath}\`
+- [ ] Fill in \`## Closeout\`, then run \`runlist archive ${planPath}\`.
 - [ ] Write a real one: \`runlist new plan <name>\`
+
+## Closeout
+
+<!-- Record the outcome here before archiving the example. -->
 
 ## Version History
 

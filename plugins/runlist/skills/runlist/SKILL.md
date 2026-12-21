@@ -54,7 +54,7 @@ This repo's plans, reference docs, and saved prompts are managed by the **runlis
 - **Create from a draft:** `runlist new plan <slug> @<draft-file>` or `runlist new doc <slug> @<draft-file>`. Draft headings become the body; opening frontmatter supplies scaffold fields while the command fixes `type`.
 - **Start a plan:** `runlist use <plan-file>` — marks it `in-session` and prints the plan card.
 - **Single status verb:** `runlist set <status> [<file>]` writes the status, validates it against the doc's type, runs lifecycle hooks, fixes refs, and syncs the index. **Never hand-edit a `status:` line.** Add `--note "why"` to record the reason in `## Version History` in the same call. `--next-step "…"` and `--current-state "…"` write those fields, with or without a status (`runlist set <file> --next-step "…"`).
-- **Close to match reality:** `archived` (shipped) · `partial` (tail deferred — link the successor) · `active` (more work later) · `awaiting` (needs a human decision) · `blocked` (external arrival you can't speed up). Parking a plan with a known next step? Leave a baton in the same breath — never narrate the next pickup into chat.
+- **Close to match reality:** `archived` (shipped, `## Closeout` filled, no deploy owed) · `partial` (tail deferred — link the successor) · `active` (more work later) · `awaiting` (needs a human decision) · `blocked` (external arrival you can't speed up). Parking a plan with a known next step? Leave a baton in the same breath — never narrate the next pickup into chat.
 - **Hand off / save a resume prompt:** `runlist baton [<plan-or-slug>] @<draft-file>` — write the resume to a file first; saves the prompt and releases the in-session plan (a slug with no plan just saves `resume-<slug>`). Never paste a "here's how to resume" block into chat.
 - **Child handoff:** for unfinished work, `runlist baton --subagent <task-slug> @<draft-file> --parent resume-<parent>`. Under a parent-owned plan, use a distinct task slug that does not resolve to a plan; preserve the parent's claim. Return completed results to the parent.
 - **Put a question to the person:** `runlist new decision <plan> --question "…" @<record-file>` adds `<CODE>-Q<n>` to the plan's `## Questions` with the record (situation, what exists today, what each answer leaves in place); `--answers "…"` is added to its end. `runlist questions` lists the open ones, and existing decision records are read by `runlist decisions`.
@@ -74,7 +74,7 @@ This repo's plans, reference docs, and saved prompts are managed by the **runlis
 One verb handles starting, transitioning, and closing — it writes the new status to frontmatter, validates it against the doc's type, runs lifecycle hooks, fixes refs, and keeps the index in sync. **Never edit a `status:` line by hand** — direct edits skip all of that.
 
 Closure decision tree for a plan:
-- Fully shipped → `runlist set archived <file>` (or `runlist archive <file>` — also moves it + fixes refs).
+- Fully shipped → complete `## Closeout` and confirm no deploy is owed, then `runlist set archived <file>` (or `runlist archive <file>` — also moves it + fixes refs).
 - Shipped, tail deferred → `runlist set partial <file>` (reference the successor plan in the body).
 
 Add `--note "why"` to any `set`/`archive` to append the reason to `## Version History` in the same call — one tool call instead of status-change + body edit. Example: `runlist set partial x --note "tail tracked in y.md"`.

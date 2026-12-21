@@ -70,6 +70,9 @@ function setup() {
     '### D2  Which cord?',
     '',
     'Disposition: RULED 2025-02-01: the cloth one.',
+    '',
+    '## Closeout',
+    'Installed the lamp.',
   ].join('\n')));
   write('docs/plans/shelf.md', plan('Shelf', '', 'Superseded by [the lamp](lamp.md).'));
   write('docs/plans/archived/bulb.md', plan('Bulb').replace('status: active', 'status: archived'));

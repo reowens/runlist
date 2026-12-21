@@ -265,6 +265,20 @@ describe('parseDocFile', () => {
     strictEqual(doc.hasCloseout, true);
   });
 
+  it('warns on archived plans with only template instructions, and recognizes dated closeouts', async () => {
+    const docsDir = setup();
+    mkdirSync(path.join(docsDir, 'archived'));
+    const config = await resolveConfig(tmpDir);
+    const file = 'archived/a.md';
+    const fm = 'type: plan\nstatus: archived';
+    writeDoc(docsDir, file, fm, '# A\n## Closeout\n<!-- Fill this in -->\n- **Outcomes:**\n');
+    const draft = parseDocFile(path.join(docsDir, file), config);
+    strictEqual(draft.hasCloseout, false);
+    ok(draft.warnings.some(w => w.message.includes('## Closeout')));
+    writeDoc(docsDir, file, fm, '# A\n## Closeout — 2026-12-20\nShipped. <!-- details -->\n');
+    strictEqual(parseDocFile(path.join(docsDir, file), config).hasCloseout, true);
+  });
+
   it('sets hasCloseout false when absent', async () => {
     const docsDir = setup();
     writeDoc(docsDir, 'a.md', 'status: active', '# A\nNo closeout');

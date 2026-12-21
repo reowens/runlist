@@ -65,7 +65,7 @@ describe('auto Version History on lifecycle commands', () => {
 
   it('runArchive appends "Archived." entry', () => {
     const docsDir = setupProject();
-    const planPath = writePlan(docsDir, 'plan.md', 'type: plan\nstatus: active\nupdated: 2026-05-13T00:00:00Z', baseBody);
+    const planPath = writePlan(docsDir, 'plan.md', 'type: plan\nstatus: active\nupdated: 2026-05-13T00:00:00Z', baseBody + 'Shipped.\n');
 
     const r = runCli(['archive', planPath]);
     strictEqual(r.status, 0, `archive failed: ${r.stderr}`);

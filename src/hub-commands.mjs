@@ -455,7 +455,7 @@ function renderRunlist(hubRepoPath, children, opts = {}) {
       ? `  No pickup-able child — ${parked.length} parked. Unstick one (e.g. \`runlist set active <child>\`) to continue.`
       : missing > 0
         ? `  No pickup-able child — ${missing} missing. Fix or remove the missing ${missing === 1 ? 'link' : 'links'} before reading this hub as done.`
-        : '  All children archived. Hub is ready for archive.'));
+        : '  All children archived. Complete `## Closeout` before archiving the hub.'));
   }
   return lines.join('\n') + '\n';
 }
@@ -1000,7 +1000,7 @@ export async function runHub(argv, config, opts = {}) {
     }
     const allArchived = children.some(c => !c.missing) && children.every(c => c.missing || archiveStatuses.has(c.status));
     if (allArchived) {
-      die(`All children in runlist ${hubRepoPath} are archived. Hub is ready for \`runlist archive ${hubRepoPath}\`.`);
+      die(`All children in runlist ${hubRepoPath} are archived. Complete the hub’s \`## Closeout\`, then run \`runlist archive ${hubRepoPath}\`.`);
     }
     const missing = children.filter(c => c.missing).map(c => c.ref);
     die(`No pickup-able child in runlist ${hubRepoPath}. Unresolved refs: ${missing.join(', ')}`);

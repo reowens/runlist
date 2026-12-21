@@ -1999,7 +1999,7 @@ describe('atomic lifecycle moves', () => {
     writeFileSync(configPath, `export const root = 'docs';\n`);
     const source = path.join(root, 'docs', 'plans', 'plan.md');
     const inbound = path.join(root, 'docs', 'other.md');
-    const sourceRaw = `---\ntype: plan\nstatus: active\nupdated: 2026-01-01\nrelated_docs:\n  - ../other.md\n---\n# Plan\n`;
+    const sourceRaw = `---\ntype: plan\nstatus: active\nupdated: 2026-01-01\nrelated_docs:\n  - ../other.md\n---\n# Plan\n\n## Closeout\nShipped.\n`;
     const inboundRaw = `---\ntype: doc\nstatus: active\nupdated: 2026-01-01\nrelated_plans:\n  - plans/plan.md\n---\n[Plan](plans/plan.md)\n`;
     writeFileSync(source, sourceRaw);
     writeFileSync(inbound, inboundRaw);
@@ -2020,7 +2020,7 @@ describe('atomic lifecycle moves', () => {
     const configPath = path.join(root, 'dotmd.config.mjs');
     writeFileSync(configPath, `export const root = 'docs';\n`);
     const source = path.join(plans, 'plan.md');
-    const initial = `---\ntype: plan\nstatus: active\nupdated: 2026-01-01\n---\n# Plan\n\n## Version History\n\n- **2026-01-01** Created.\n`;
+    const initial = `---\ntype: plan\nstatus: active\nupdated: 2026-01-01\n---\n# Plan\n\n## Version History\n\n- **2026-01-01** Created.\n\n## Closeout\nShipped.\n`;
     writeFileSync(source, initial);
     const config = await resolveConfig(root, configPath);
     runArchive([source, '--closeout-template', '--no-index'], config, {
@@ -2033,6 +2033,21 @@ describe('atomic lifecycle moves', () => {
     match(archived, /Archived\./);
   });
 
+  it('refuses a closeout removed between archive preflight and the move snapshot', async () => {
+    const root = setup();
+    mkdirSync(path.join(root, 'docs'), { recursive: true });
+    writeFileSync(path.join(root, 'runlist.config.mjs'), "export const root = 'docs';\n");
+    const source = path.join(root, 'docs/plan.md');
+    const empty = '---\ntype: plan\nstatus: active\n---\n## Closeout\n';
+    writeFileSync(source, empty + 'Shipped.\n');
+    const config = await resolveConfig(root);
+    throws(() => runArchive([source, '--no-index'], config, {
+      testHooks: { beforeMoveSnapshot: () => writeFileSync(source, empty) },
+    }), /## Closeout/);
+    strictEqual(readFileSync(source, 'utf8'), empty);
+    strictEqual(existsSync(path.join(root, 'docs/archived/plan.md')), false);
+  });
+
   it('preserves git staging semantics for a tracked move', async () => {
     const root = setup();
     mkdirSync(path.join(root, 'docs', 'plans'), { recursive: true });
@@ -2040,7 +2055,7 @@ describe('atomic lifecycle moves', () => {
     const configPath = path.join(root, 'dotmd.config.mjs');
     writeFileSync(configPath, `export const root = 'docs';\n`);
     const source = path.join(root, 'docs', 'plans', 'plan.md');
-    writeFileSync(source, `---\ntype: plan\nstatus: active\nupdated: 2026-01-01\n---\n# Plan\n\n## Version History\n`);
+    writeFileSync(source, `---\ntype: plan\nstatus: active\nupdated: 2026-01-01\n---\n# Plan\n\n## Version History\n\n## Closeout\nShipped.\n`);
     spawnSync('git', ['init', '-q'], { cwd: root });
     spawnSync('git', ['config', 'user.email', 'test@example.com'], { cwd: root });
     spawnSync('git', ['config', 'user.name', 'Test'], { cwd: root });
@@ -2061,7 +2076,7 @@ describe('atomic lifecycle moves', () => {
     const configPath = path.join(root, 'dotmd.config.mjs');
     writeFileSync(configPath, `export const root = 'docs';\n`);
     const source = path.join(root, 'docs', 'plans', 'plan.md');
-    writeFileSync(source, `---\ntype: plan\nstatus: active\nupdated: 2026-01-01\n---\n# Initial\n`);
+    writeFileSync(source, `---\ntype: plan\nstatus: active\nupdated: 2026-01-01\n---\n# Initial\n\n## Closeout\nShipped.\n`);
     spawnSync('git', ['init', '-q'], { cwd: root });
     spawnSync('git', ['config', 'user.email', 'test@example.com'], { cwd: root });
     spawnSync('git', ['config', 'user.name', 'Test'], { cwd: root });
@@ -2089,7 +2104,7 @@ describe('atomic lifecycle moves', () => {
     writeFileSync(configPath, `export const root = 'docs';\n`);
     const source = path.join(root, 'docs', 'plans', 'plan.md');
     const concurrent = path.join(root, 'concurrent.txt');
-    writeFileSync(source, `---\ntype: plan\nstatus: active\nupdated: 2026-01-01\n---\n# Plan\n`);
+    writeFileSync(source, `---\ntype: plan\nstatus: active\nupdated: 2026-01-01\n---\n# Plan\n\n## Closeout\nShipped.\n`);
     writeFileSync(concurrent, 'initial');
     spawnSync('git', ['init', '-q'], { cwd: root });
     spawnSync('git', ['config', 'user.email', 'test@example.com'], { cwd: root });

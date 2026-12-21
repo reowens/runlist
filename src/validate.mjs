@@ -236,9 +236,9 @@ export function validateDoc(doc, frontmatter, headingTitle, config, options = {}
     doc.warnings.push({ path: doc.path, level: 'warning', message: 'Missing `next_step`; command output will omit a clear immediate action.' });
   }
 
-  // Archived plans must have a ## Closeout section
+  // Archived plans must have a completed ## Closeout section
   if (config.lifecycle.archiveStatuses.has(doc.status) && doc.type === 'plan' && !doc.hasCloseout) {
-    doc.warnings.push({ path: doc.path, level: 'warning', message: 'Archived plan missing `## Closeout` section.' });
+    doc.warnings.push({ path: doc.path, level: 'warning', message: 'Archived plan missing a completed `## Closeout` section.' });
   }
 
   // Archive drift: a doc with an archive-flagged status (`status: archived` by

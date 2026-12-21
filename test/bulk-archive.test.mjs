@@ -22,7 +22,7 @@ function setup() {
     export const index = { path: 'docs/docs.md', startMarker: '<!-- START -->', endMarker: '<!-- END -->' };
   `);
   writeFileSync(path.join(root, 'docs', 'docs.md'), '# Index\n\n<!-- START -->\n\n<!-- END -->\n');
-  for (const name of ['good', 'busy']) writeFileSync(path.join(root, 'docs', 'plans', `${name}.md`), `---\ntype: plan\nstatus: active\nupdated: 2026-01-01\n---\n# ${name}\n`);
+  for (const name of ['good', 'busy']) writeFileSync(path.join(root, 'docs', 'plans', `${name}.md`), `---\ntype: plan\nstatus: active\nupdated: 2026-01-01\n---\n# ${name}\n\n## Closeout\nShipped.\n`);
   spawnSync('git', ['init', '-q'], { cwd: root });
   spawnSync('git', ['config', 'user.email', 'test@example.com'], { cwd: root });
   spawnSync('git', ['config', 'user.name', 'Test'], { cwd: root });
@@ -34,6 +34,23 @@ function setup() {
 afterEach(() => { if (root) rmSync(root, { recursive: true, force: true }); });
 
 describe('bulk archive per-item result contract', () => {
+  it('reports incomplete plans in both preview and apply and archives eligible peers', () => {
+    setup();
+    const file = path.join(root, 'docs/plans/unfinished.md');
+    const raw = '---\ntype: plan\nstatus: active\n---\n## Closeout\n<!-- to fill -->\n';
+    writeFileSync(file, raw);
+    for (const dryRun of [true, false]) {
+      const result = run(['bulk', 'archive', '--json', file, 'docs/plans/good.md', ...(dryRun ? ['--dry-run'] : [])], 'owner');
+      strictEqual(result.status, 1, result.stderr);
+      const { items } = JSON.parse(result.stdout);
+      strictEqual(items[0].result, 'failed');
+      ok(items[0].error.includes('## Closeout'));
+      strictEqual(items[1].result, dryRun ? 'would-archive' : 'archived');
+      strictEqual(readFileSync(file, 'utf8'), raw);
+      strictEqual(existsSync(path.join(root, 'docs/plans/good.md')), dryRun);
+    }
+  });
+
   it('returns partial JSON, exits nonzero, and normalizes files from a subdirectory', () => {
     setup();
     const result = run(['bulk', 'archive', '--json', 'plans/good.md', 'plans/busy.md'], 'other', path.join(root, 'docs'));

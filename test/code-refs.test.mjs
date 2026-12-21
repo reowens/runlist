@@ -300,7 +300,7 @@ describe('runlist refs repair', () => {
 describe('archive and rename print the code-reference count', () => {
   it('archive reports the count and takes --fix-refs', async () => {
     setupProject();
-    writeDoc('docs/plans/beacon-rollout.md', 'type: plan\nstatus: active\nupdated: 2026-08-01', '# Beacon Rollout\n');
+    writeDoc('docs/plans/beacon-rollout.md', 'type: plan\nstatus: active\nupdated: 2026-08-01', '# Beacon Rollout\n\n## Closeout\nShipped.\n');
     writeCode('packages/atrium/src/a.ts', '// owner: docs/plans/beacon-rollout.md\n');
 
     const reported = run(['archive', 'docs/plans/beacon-rollout.md']);
@@ -309,7 +309,7 @@ describe('archive and rename print the code-reference count', () => {
     match(reported.stdout, /runlist refs docs\/plans\/beacon-rollout\.md docs\/archived\/beacon-rollout\.md --fix/);
     strictEqual(readFileSync(path.join(tmpDir, 'packages/atrium/src/a.ts'), 'utf8').includes('archived'), false);
 
-    writeDoc('docs/plans/kiosk-intake.md', 'type: plan\nstatus: active\nupdated: 2026-08-01', '# Kiosk Intake\n');
+    writeDoc('docs/plans/kiosk-intake.md', 'type: plan\nstatus: active\nupdated: 2026-08-01', '# Kiosk Intake\n\n## Closeout\nShipped.\n');
     writeCode('packages/atrium/src/b.ts', '// owner: docs/plans/kiosk-intake.md\n');
     const fixed = run(['archive', 'docs/plans/kiosk-intake.md', '--fix-refs']);
     strictEqual(fixed.status, 0, fixed.stderr);

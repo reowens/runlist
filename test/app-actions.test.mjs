@@ -9,7 +9,7 @@ import {createAppLifecycle} from '../src/app-lifecycle.mjs';
 import {setTimeout as pause} from 'node:timers/promises';
 const dirs=[],apps=[],bin=path.resolve(import.meta.dirname,'../bin/runlist.mjs');
 afterEach(async()=>{for(const app of apps.splice(0))await app.close();for(const dir of dirs.splice(0))rmSync(dir,{recursive:true,force:true});});
-const plan='---\ntype: plan\nstatus: active\nupdated: 2026-10-05T00:00:00Z\ncustom: retained\n---\n# Fixture plan\n\n## Work\n\nOriginal context.\n\n## Version History\n\n- Earlier entry.\n';
+const plan='---\ntype: plan\nstatus: active\nupdated: 2026-10-05T00:00:00Z\ncustom: retained\n---\n# Fixture plan\n\n## Work\n\nOriginal context.\n\n## Version History\n\n- Earlier entry.\n\n## Closeout\nShipped.\n';
 async function fixture(configSource="export const root='docs';\n"){
   const repo=mkdtempSync(path.join(os.tmpdir(),'runlist-app-actions-'));dirs.push(repo);for(const dir of ['docs/plans','docs/decisions','docs/prompts'])mkdirSync(path.join(repo,dir),{recursive:true});
   const file=path.join(repo,'docs/plans/fixture.md');writeFileSync(file,plan);writeFileSync(path.join(repo,'runlist.config.mjs'),configSource);writeFileSync(path.join(repo,'docs/plans/hub.md'),'---\ntype: plan\nstatus: active\nexecution_mode: coordination\nrunlist: [fixture.md]\n---\n# Hub\n\n[Work](fixture.md)\n');

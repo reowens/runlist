@@ -678,7 +678,7 @@ describe('archive into a gitignored docs root', () => {
 
   function writePlan(name) {
     const file = path.join(repo, 'docs', 'plans', `${name}.md`);
-    writeFileSync(file, `---\ntype: plan\nstatus: active\ntitle: ${name}\n---\n# ${name}\n\nbody\n`);
+    writeFileSync(file, `---\ntype: plan\nstatus: active\ntitle: ${name}\n---\n# ${name}\n\nbody\n\n## Closeout\nShipped.\n`);
     return file;
   }
 

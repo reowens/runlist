@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { collectDocFiles } from './index.mjs';
 import { toRepoPath, die, warn, resolveDocPath } from './util.mjs';
-import { writeFrontmatter } from './lifecycle.mjs';
+import { assertPlanArchivable, writeFrontmatter } from './lifecycle.mjs';
 import { green, dim, yellow } from './color.mjs';
 import { authorizeManagedSweep, findLexicalDocsRoot } from './managed-path.mjs';
 
@@ -97,7 +97,7 @@ export function runBulkTag(argv, config, opts = {}) {
     if (inArchive(filePath)) continue;
     let raw;
     try { raw = readFileSync(filePath, 'utf8'); } catch (err) { warn(`Could not read ${filePath}: ${err.message}`); continue; }
-    const { frontmatter } = extractFrontmatter(raw);
+    const { frontmatter, body } = extractFrontmatter(raw);
     const parsed = frontmatter ? parseSimpleFrontmatter(frontmatter) : {};
     const hasType = typeof parsed.type === 'string' && parsed.type.length > 0;
     const hasStatus = typeof parsed.status === 'string' && parsed.status.length > 0;
@@ -109,6 +109,8 @@ export function runBulkTag(argv, config, opts = {}) {
     const newType = hasType ? parsed.type : (args.typeOverride ?? inferTypeFromPath(filePath, root));
     const defaultStatus = DEFAULT_STATUS_BY_TYPE[newType] ?? 'draft';
     const newStatus = hasStatus ? parsed.status : (args.statusOverride ?? defaultStatus);
+
+    if (config.lifecycle.archiveStatuses.has(newStatus)) assertPlanArchivable({ type: newType, status: newStatus }, body, toRepoPath(filePath, config.repoRoot), config);
 
     const updates = {};
     if (!hasType) updates.type = newType;

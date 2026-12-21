@@ -291,7 +291,7 @@ describe('setup carries runlist artifacts written before configuration', () => {
   it('carries plans archived before setup from the shared default archive', async () => {
     put('draft', '# Synthetic plan\n\nInspect the exporter.\n');
     // Nothing creates a plan before setup; one an older build saved.
-    put('plans/sample.md', '---\ntype: plan\nstatus: planned\ncreated: 2026-10-01\nupdated: 2026-10-01\n---\n# Sample\n\n## Problem\n\nInspect the exporter.\n');
+    put('plans/sample.md', '---\ntype: plan\nstatus: planned\ncreated: 2026-10-01\nupdated: 2026-10-01\n---\n# Sample\n\n## Problem\n\nInspect the exporter.\n\n## Closeout\nShipped.\n');
     okCli(['archive', 'sample']);
     assert.ok(has('archived/sample.md'));
     const { report } = await setup(['--yes']);
@@ -766,7 +766,7 @@ describe('carry-over transaction safety', () => {
   for (const phase of ['ownership-publication', 'canonical-commit']) it(`recovers a carried plan and its ownership after a kill at ${phase}`, async () => {
     put('draft', '# Synthetic plan\n\nInspect the exporter.\n');
     // Nothing creates a plan before setup; one an older build saved.
-    put('plans/sample.md', '---\ntype: plan\nstatus: planned\ncreated: 2026-10-01\nupdated: 2026-10-01\n---\n# Sample\n\n## Problem\n\nInspect the exporter.\n');
+    put('plans/sample.md', '---\ntype: plan\nstatus: planned\ncreated: 2026-10-01\nupdated: 2026-10-01\n---\n# Sample\n\n## Problem\n\nInspect the exporter.\n\n## Closeout\nShipped.\n');
     const session = availableSessionId();
     okCli(['use', 'sample'], session);
     const { config, moves } = await planned();

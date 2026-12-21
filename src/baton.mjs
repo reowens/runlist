@@ -4,7 +4,7 @@ import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { asString, toRepoPath, die, warn, isArchivedPath, resolveRefPath, nowIso, shellQuote } from './util.mjs';
 import { buildIndex, resolveDocArg } from './index.mjs';
 import { preparePromptDocument, promptDirectory, runNew, readBodyInput, readPipedBodyInput, slugify, unconfiguredPromptHint } from './new.mjs';
-import { ensurePlanCompletionBeforeRelease, planHasPendingCompletion, renderLifecycleMutation, runSet } from './lifecycle.mjs';
+import { assertPlanArchivable, ensurePlanCompletionBeforeRelease, planHasPendingCompletion, renderLifecycleMutation, runSet } from './lifecycle.mjs';
 import { green, dim, yellow } from './color.mjs';
 import { handoffNotDoneLine, recordPendingHandoff, runBatonDone } from './handoff-record.mjs';
 import { authorizeManagedDestination, authorizeManagedSource } from './managed-path.mjs';
@@ -384,7 +384,7 @@ export async function runBaton(argv, config, opts = {}) {
     planPath = authorizeManagedSource(planPath, config, { kind: 'Baton plan source' }).path;
     repoPath = toRepoPath(planPath, config.repoRoot);
     const raw = readFileSync(planPath, 'utf8');
-    const { frontmatter: fmRaw } = extractFrontmatter(raw);
+    const { frontmatter: fmRaw, body: planBody } = extractFrontmatter(raw);
     if (!fmRaw) {
       die(`${repoPath} has no frontmatter block — baton can't flip its status.\nFix the doc first (\`runlist bulk-tag ${repoPath} --type plan --status in-session\`), or save the prompt without a status flip: runlist baton ${path.basename(planPath, '.md')} @<draft-file>`);
     }
@@ -425,6 +425,9 @@ export async function runBaton(argv, config, opts = {}) {
       status = currentStatus;
       planGuard = { path: planPath, expectedContent: raw };
       if (note) warn('--note ignored — the plan\'s status is unchanged, so there is no transition to record.');
+    }
+    if (status !== oldStatus && config.lifecycle.archiveStatuses.has(status)) {
+      assertPlanArchivable(fm, planBody, repoPath, config);
     }
     // Before the plan-completion step: a refusal must leave nothing changed.
     resolvePending();

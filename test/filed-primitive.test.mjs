@@ -52,7 +52,7 @@ function writePlan(name, status = 'active', currentState = 'live') {
     '  - none',
     `current_state: ${currentState}`,
   ].join('\n');
-  writeFileSync(file, `---\n${fm}\n---\n# ${name}\n`);
+  writeFileSync(file, `---\n${fm}\n---\n# ${name}\n\n## Closeout\nShipped.\n`);
   spawnSync('git', ['add', file], { cwd: tmpDir });
   spawnSync('git', ['commit', '-qm', `add ${name}`], { cwd: tmpDir });
   return file;

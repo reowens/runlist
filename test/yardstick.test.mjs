@@ -31,7 +31,7 @@ async function project({ goal = '# Product goal\n\nKeep project documents useful
   return { root, config, goalFile: path.join(root, 'docs/goal.md') };
 }
 
-function plan(p, name = 'a', fields = '', body = '# Plan\n\nKeep this body.\n') {
+function plan(p, name = 'a', fields = '', body = '# Plan\n\nKeep this body.\n\n## Closeout\nShipped.\n') {
   const file = path.join(p.root, `docs/plans/${name}.md`);
   writeFileSync(file, `---\ntype: plan\nstatus: planned\nupdated: 2026-10-09\n${fields}---\n${body}`);
   return file;
@@ -143,7 +143,7 @@ test('a close preview can heal archive-status drift in place', async () => {
   const p = await project();
   mkdirSync(path.join(p.root, 'docs/archived'));
   const file = path.join(p.root, 'docs/archived/drift.md');
-  writeFileSync(file, '---\ntype: plan\nstatus: active\n---\n# Archived path\n');
+  writeFileSync(file, '---\ntype: plan\nstatus: active\n---\n# Archived path\n\n## Closeout\nShipped.\n');
   const before = readFileSync(file, 'utf8');
   const preview = await call(p, ['close', file, '--reason', 'No longer needed.'], { dryRun: true });
   assert.equal(preview.path, 'docs/archived/drift.md');

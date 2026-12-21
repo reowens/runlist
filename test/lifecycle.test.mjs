@@ -288,6 +288,48 @@ describe('archive command (dry-run)', () => {
   });
 });
 
+describe('plan archive closeout requirement', () => {
+  it('prevents creating or tagging a plan as archived without a closeout', () => {
+    const docsDir = setupProject();
+    const bin = path.resolve(import.meta.dirname, '..', 'bin', 'runlist.mjs');
+    const file = path.join(docsDir, 'untagged.md');
+    writeFileSync(file, '# Draft\n');
+    for (const args of [
+      ['new', 'plan', 'unclosed', '--status', 'archived'],
+      ['bulk-tag', file, '--type', 'plan', '--status', 'archived'],
+    ]) {
+      const result = spawnSync(process.execPath, [bin, ...args], { cwd: tmpDir, encoding: 'utf8' });
+      strictEqual(result.status, 1, result.stderr);
+      match(result.stderr, /## Closeout/);
+    }
+    strictEqual(readFileSync(file, 'utf8'), '# Draft\n');
+    ok(!existsSync(path.join(docsDir, 'plans', 'unclosed.md')));
+  });
+
+  it('refuses missing, empty, commented, example and placeholder closeouts before moving or writing', () => {
+    const docsDir = setupProject();
+    const file = path.join(docsDir, 'plan.md');
+    const bin = path.resolve(import.meta.dirname, '..', 'bin', 'runlist.mjs');
+    for (const [body, args] of [
+      ['# Plan', ['archive', file, '--force', '--note', 'shipped']],
+      ['## Closeout\n> Filled on archival: what shipped and what moved.', ['archive', file]],
+      ['## Closeout\n\n## Version History\nCreated.', ['set', 'archived', file]],
+      ['## Closeout\n<!-- Filled on archive: what shipped, key commits, deferrals dispositioned. -->', ['archive', file]],
+      ['~~~md\n## Closeout\nExample\n~~~', ['archive', file, '--dry-run']],
+      ['<!--\n## Closeout\nExample\n-->', ['status', file, 'archived']],
+      ['## Closeout\n- **Outcomes:** TODO\n- **Key commits:**\n- **Deferrals:**', ['archive', file, '--closeout-template']],
+    ]) {
+      const original = `---\ntype: plan\nstatus: active\n---\n${body}\n`;
+      writeFileSync(file, original);
+      const result = spawnSync(process.execPath, [bin, ...args], { cwd: tmpDir, encoding: 'utf8' });
+      strictEqual(result.status, 1, body);
+      match(result.stderr, /## Closeout/);
+      strictEqual(readFileSync(file, 'utf8'), original);
+      ok(!existsSync(path.join(docsDir, 'archived', 'plan.md')));
+    }
+  });
+});
+
 describe('archive --closeout-template (issue #10 finding #5)', () => {
   it('injects skeleton when plan body lacks `## Closeout`', () => {
     const docsDir = setupProject();
@@ -301,14 +343,17 @@ describe('archive --closeout-template (issue #10 finding #5)', () => {
     strictEqual(result.status, 0, `stderr: ${result.stderr}`);
     ok(result.stdout.includes('Injected `## Closeout`'), `expected injection hint; got: ${result.stdout}`);
 
-    const archived = readFileSync(path.join(docsDir, 'archived', 'ship-it.md'), 'utf8');
-    ok(archived.includes('## Closeout'), 'archived file has Closeout section');
-    ok(archived.includes('**Outcomes:**'), 'skeleton has Outcomes bullet');
-    ok(archived.includes('**Key commits:**'), 'skeleton has Key commits bullet');
-    ok(archived.includes('**Deferrals:**'), 'skeleton has Deferrals bullet');
-    // Placement: Closeout sits ABOVE Version History.
-    ok(archived.indexOf('## Closeout') < archived.indexOf('## Version History'),
-      `Closeout should land above Version History; got:\n${archived}`);
+    const source = path.join(docsDir, 'ship-it.md');
+    const draft = readFileSync(source, 'utf8');
+    match(draft, /^status: active$/m);
+    ok(!existsSync(path.join(docsDir, 'archived', 'ship-it.md')));
+    for (const label of ['Outcomes', 'Key commits', 'Deferrals']) ok(draft.includes(`**${label}:**`));
+    ok(draft.indexOf('## Closeout') < draft.indexOf('## Version History'));
+    const retry = () => spawnSync(process.execPath, [bin, 'archive', source], { cwd: tmpDir, encoding: 'utf8' });
+    strictEqual(retry().status, 1, 'untouched scaffold cannot be archived');
+    writeFileSync(source, draft.replace('**Outcomes:**', '**Outcomes:** Shipped the export.'));
+    strictEqual(retry().status, 0);
+    ok(existsSync(path.join(docsDir, 'archived', 'ship-it.md')));
   });
 
   it('is a no-op when `## Closeout` already exists', () => {
@@ -344,11 +389,8 @@ describe('archive --closeout-template (issue #10 finding #5)', () => {
       { cwd: tmpDir, encoding: 'utf8' });
     strictEqual(result.status, 0, `stderr: ${result.stderr}`);
 
-    const archived = readFileSync(path.join(docsDir, 'archived', 'no-vh.md'), 'utf8');
-    ok(archived.includes('## Closeout'), 'has Closeout section');
-    // Closeout is the LAST H2 in the body.
-    const lastH2 = archived.match(/^##\s+(.+)$/gm).pop();
-    ok(lastH2.includes('Closeout'), `Closeout should be the trailing H2; last H2 was: ${lastH2}`);
+    const draft = readFileSync(path.join(docsDir, 'no-vh.md'), 'utf8');
+    strictEqual(draft.match(/^##\s+(.+)$/gm).pop(), '## Closeout');
   });
 
   it('--dry-run previews the injection without writing', () => {
@@ -365,20 +407,6 @@ describe('archive --closeout-template (issue #10 finding #5)', () => {
     ok(result.stdout.includes('Would inject `## Closeout`'), `expected dry-run preview line; got: ${result.stdout}`);
     const after = readFileSync(filePath, 'utf8');
     strictEqual(after, before, 'file is byte-identical in dry-run');
-  });
-
-  it('plain `runlist archive` (no flag) does NOT inject — back-compat', () => {
-    const docsDir = setupProject();
-    writeDoc(docsDir, 'no-flag.md',
-      'type: plan\nstatus: active\nupdated: 2026-05-26',
-      '# No Flag\n\n## Problem\nBody.\n');
-    const bin = path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs');
-    const result = spawnSync('node',
-      [bin, 'archive', path.join(docsDir, 'no-flag.md'), '--config', path.join(tmpDir, 'dotmd.config.mjs')],
-      { cwd: tmpDir, encoding: 'utf8' });
-    strictEqual(result.status, 0, `stderr: ${result.stderr}`);
-    const archived = readFileSync(path.join(docsDir, 'archived', 'no-flag.md'), 'utf8');
-    ok(!archived.includes('## Closeout'), 'no Closeout injected without --closeout-template');
   });
 });
 
@@ -529,7 +557,7 @@ describe('archive fixes inbound refs (updateRefsAfterMove)', () => {
     const docsDir = setupProject();
     mkdirSync(path.join(docsDir, 'plans'), { recursive: true });
     mkdirSync(path.join(docsDir, 'rfcs'), { recursive: true });
-    writeDoc(docsDir, 'plans/child.md', 'type: plan\nstatus: active\nupdated: 2025-01-01', '# Child\n');
+    writeDoc(docsDir, 'plans/child.md', 'type: plan\nstatus: active\nupdated: 2025-01-01', '# Child\n\n## Closeout\nShipped.\n');
     return docsDir;
   }
 
@@ -622,7 +650,7 @@ describe('runStatus moves fix inbound refs (deprecated status / set unarchive)',
     const docsDir = setupProject();
     mkdirSync(path.join(docsDir, 'plans'), { recursive: true });
     mkdirSync(path.join(docsDir, 'rfcs'), { recursive: true });
-    writeDoc(docsDir, 'plans/child.md', 'type: plan\nstatus: active\nupdated: 2025-01-01', '# Child\n');
+    writeDoc(docsDir, 'plans/child.md', 'type: plan\nstatus: active\nupdated: 2025-01-01', '# Child\n\n## Closeout\nShipped.\n');
     writeDoc(docsDir, 'rfcs/spec.md',
       'type: doc\nstatus: active\nupdated: 2025-01-01\nrelated_plans:\n  - docs/plans/child.md',
       '# Spec\n\nBody: [child](docs/plans/child.md).\n');
@@ -742,7 +770,7 @@ describe('archive resolves bare slugs (like `runlist use`)', () => {
     // Nest the plan a level down so a bare slug can't resolve via the
     // repo-root / docs-root fast paths — only the basename fallback finds it.
     mkdirSync(path.join(docsDir, 'plans'), { recursive: true });
-    writeDoc(docsDir, path.join('plans', 'lonely.md'), 'type: plan\nstatus: active\nupdated: 2025-01-01', '# Lonely\n');
+    writeDoc(docsDir, path.join('plans', 'lonely.md'), 'type: plan\nstatus: active\nupdated: 2025-01-01', '# Lonely\n\n## Closeout\nShipped.\n');
 
     const result = spawnSync('node', [bin, 'archive', 'lonely', '--config', cfg], { cwd: tmpDir, encoding: 'utf8' });
     strictEqual(result.status, 0, `archive by slug failed: ${result.stderr}`);
@@ -881,7 +909,7 @@ describe('set/archive --note appends to Version History', () => {
   it('archive --note records the reason on the archived file', () => {
     const docsDir = setupProject();
     const cfg = path.join(tmpDir, 'dotmd.config.mjs');
-    writeDoc(docsDir, 'done.md', 'type: plan\nstatus: active\nupdated: 2025-01-01', '# Done\n\n## Version History\n\n- **2025-01-01** Created.\n');
+    writeDoc(docsDir, 'done.md', 'type: plan\nstatus: active\nupdated: 2025-01-01', '# Done\n\n## Version History\n\n- **2025-01-01** Created.\n\n## Closeout\nShipped.\n');
 
     const result = spawnSync('node', [bin, 'archive', 'done', '--note', 'all phases shipped', '--config', cfg], { cwd: tmpDir, encoding: 'utf8' });
     strictEqual(result.status, 0, result.stderr);
@@ -965,7 +993,7 @@ describe('runlist set — status write', () => {
 
   it('archive transition: `runlist set archived <f>` moves file and updates refs', () => {
     const docsDir = setupProject();
-    const filePath = writeDoc(docsDir, 'a.md', 'type: plan\nstatus: active\nupdated: 2025-01-01', '# A\n');
+    const filePath = writeDoc(docsDir, 'a.md', 'type: plan\nstatus: active\nupdated: 2025-01-01', '# A\n\n## Closeout\nShipped.\n');
 
     const result = runCli(['set', 'archived', filePath]);
     strictEqual(result.status, 0, `set archived should succeed: ${result.stderr}`);
@@ -1039,7 +1067,7 @@ describe('--no-index flag (issue #10 finding #3)', () => {
 
   it('archive --no-index leaves docs/README.md untouched', () => {
     const docsDir = setupWithIndex();
-    const filePath = writeDoc(docsDir, 'plan-x.md', 'type: plan\nstatus: active\nupdated: 2026-05-01', '# Plan X\n');
+    const filePath = writeDoc(docsDir, 'plan-x.md', 'type: plan\nstatus: active\nupdated: 2026-05-01', '# Plan X\n\n## Closeout\nShipped.\n');
     const indexBefore = readFileSync(path.join(docsDir, 'README.md'), 'utf8');
 
     const bin = path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs');
@@ -1058,7 +1086,7 @@ describe('--no-index flag (issue #10 finding #3)', () => {
   it('archive (default) rewrites docs/README.md', () => {
     // Inverse: confirm we didn't accidentally make --no-index the new default.
     const docsDir = setupWithIndex();
-    const filePath = writeDoc(docsDir, 'plan-y.md', 'type: plan\nstatus: active\nupdated: 2026-05-01', '# Plan Y\n');
+    const filePath = writeDoc(docsDir, 'plan-y.md', 'type: plan\nstatus: active\nupdated: 2026-05-01', '# Plan Y\n\n## Closeout\nShipped.\n');
     const indexBefore = readFileSync(path.join(docsDir, 'README.md'), 'utf8');
 
     const bin = path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs');
@@ -1089,7 +1117,7 @@ describe('--no-index flag (issue #10 finding #3)', () => {
 
   it('archive --show-files emits files footer naming touched paths', () => {
     const docsDir = setupWithIndex();
-    const filePath = writeDoc(docsDir, 'showme.md', 'type: plan\nstatus: active\nupdated: 2026-05-01', '# Showme\n');
+    const filePath = writeDoc(docsDir, 'showme.md', 'type: plan\nstatus: active\nupdated: 2026-05-01', '# Showme\n\n## Closeout\nShipped.\n');
 
     const bin = path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs');
     const result = spawnSync('node', [bin, 'archive', filePath, '--show-files', '--config', path.join(tmpDir, 'dotmd.config.mjs')], {
@@ -1107,7 +1135,7 @@ describe('--no-index flag (issue #10 finding #3)', () => {
 
   it('archive without --show-files does NOT emit files footer (default behavior)', () => {
     const docsDir = setupWithIndex();
-    const filePath = writeDoc(docsDir, 'silentme.md', 'type: plan\nstatus: active\nupdated: 2026-05-01', '# Silentme\n');
+    const filePath = writeDoc(docsDir, 'silentme.md', 'type: plan\nstatus: active\nupdated: 2026-05-01', '# Silentme\n\n## Closeout\nShipped.\n');
 
     const bin = path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs');
     const result = spawnSync('node', [bin, 'archive', filePath, '--config', path.join(tmpDir, 'dotmd.config.mjs')], {
@@ -1172,7 +1200,7 @@ describe('--no-index flag (issue #10 finding #3)', () => {
     // (a line for some other plan). Agent B runs `dotmd archive plan-b --no-index`.
     // B's archive must NOT touch A's uncommitted edit.
     const docsDir = setupWithIndex();
-    const filePath = writeDoc(docsDir, 'plan-b.md', 'type: plan\nstatus: active\nupdated: 2026-05-01', '# Plan B\n');
+    const filePath = writeDoc(docsDir, 'plan-b.md', 'type: plan\nstatus: active\nupdated: 2026-05-01', '# Plan B\n\n## Closeout\nShipped.\n');
 
     // Simulate agent A's uncommitted edit (the "sentinel-row-must-survive" row).
     const readmePath = path.join(docsDir, 'README.md');
@@ -1202,9 +1230,9 @@ describe('type-aware archive destination (lifecycle.archiveNestedTypes)', () => 
     mkdirSync(path.join(tmpDir, 'docs', 'plans'), { recursive: true });
     mkdirSync(path.join(tmpDir, 'docs', 'prompts'), { recursive: true });
     writeFileSync(path.join(tmpDir, 'dotmd.config.mjs'), configBody);
-    const mk = (rel, fm) => {
+    const mk = (rel, fm, body = '# body\n') => {
       const p = path.join(tmpDir, 'docs', rel);
-      writeFileSync(p, `---\n${fm}\n---\n# body\n`);
+      writeFileSync(p, `---\n${fm}\n---\n${body}`);
       spawnSync('git', ['add', p], { cwd: tmpDir });
       spawnSync('git', ['commit', '-qm', `add ${rel}`], { cwd: tmpDir });
       return p;
@@ -1223,7 +1251,7 @@ describe('type-aware archive destination (lifecycle.archiveNestedTypes)', () => 
 
   it('keeps plans in the shared docs/archived/', () => {
     const mk = setupTyped();
-    mk('plans/p.md', 'type: plan\nstatus: active');
+    mk('plans/p.md', 'type: plan\nstatus: active', '## Closeout\nShipped.\n');
     const r = cli(['archive', 'docs/plans/p.md']);
     strictEqual(r.status, 0, r.stderr);
     ok(existsSync(path.join(tmpDir, 'docs', 'archived', 'p.md')), 'plan in shared archive');
@@ -1309,7 +1337,7 @@ describe('set — baton-on-exit nudge', () => {
 
   it('does NOT nudge on a fully-done archive (terminal close)', () => {
     setup();
-    plan('epsilon.md', 'next_step: more later');
+    writeDoc(docsDir, 'epsilon.md', 'type: plan\nstatus: in-session\nnext_step: more later', '## Closeout\nShipped.\n');
     const r = runCli(['set', 'archived', 'docs/epsilon.md']);
     strictEqual(r.status, 0, r.stderr);
     ok(!NUDGE.test(r.stderr), `unexpected nudge: ${r.stderr}`);

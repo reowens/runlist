@@ -638,6 +638,7 @@ Writes the new status into the file's frontmatter. In-session plans carry a
 local, gitignored ownership record under .runlist/ so one session cannot release
 another session's work.
   - target is an archive status → archive the file (move + ref update)
+    Plans require a completed \`## Closeout\` section.
   - everything else             → plain frontmatter status bump
 
 <file-or-slug> resolves like \`runlist use\`/\`archive\`: exact path first, then
@@ -776,6 +777,13 @@ Options:
 Sets status to 'archived', moves to the archive directory, auto-updates
 references in other docs, and regenerates the index.
 
+For a plan, write what shipped or why it closed under \`## Closeout\` first.
+A history note, comments and blank template labels do not count. The same
+requirement applies with \`--force\` and custom archive statuses.
+Open deploy blockers and deployments still owed according to the repository's
+\`owedDeploys\` reader prevent archival. Without a reader, plans still marked
+\`ready-to-deploy\` cannot be archived.
+
 <file-or-slug> resolves like \`runlist use\`: an exact path wins, but a bare
 slug / basename (e.g. \`archive resume-foo\`) falls back to a recursive
 basename match under the doc roots. An ambiguous basename (the same name in
@@ -794,13 +802,9 @@ Options:
                          (deduped, sorted, repo-relative). Lets agents do
                           \`git add\` with the exact set instead of guessing.
   --force                Recover another session's plan (explicit path required).
-  --closeout-template    Inject a \`## Closeout\` skeleton into the plan body
-                         before archiving — bullets for outcomes, key
-                         commits, deferrals. No-op if a \`## Closeout\`
-                         section already exists. Placed just before
-                         \`## Version History\` if present, else at end
-                         of body. Fill it in after archive (the archived
-                         file is still editable).
+  --closeout-template    If the plan lacks \`## Closeout\`, add a template
+                         in place and stop. Fill it in, then rerun archive.
+                         A completed closeout is preserved when archiving.
   --dry-run, -n          Preview changes without writing anything.`,
 
   yardstick: `runlist yardstick — compare a plan with the owner's product goal
@@ -815,7 +819,7 @@ Configure one repository-relative Markdown source:
   runlist yardstick clear <plan>
 
 Show is read-only. Pickup cards display the same goal and literal delivers field.
-Close/fold actually archive the plan through the existing lifecycle workflow.
+Close/fold archive the plan and require a completed \`## Closeout\` section.
 Clear removes an assessment; it does not reopen an archived plan. Assessment
 commands record explicit owner choices and never infer fit. Changed goal bodies
 label older assessments for review. Writes support --dry-run, --json and
@@ -2070,7 +2074,8 @@ fix is to delete the explicit \`lifecycle\` block so flags take effect.`,
 Archives each file in an independent per-item transaction: sets status to
 archived, moves to archive directory, and updates references. This is explicitly
 not all-or-none; --json reports archived/failed for every item. The index is
-regenerated once after all item attempts.
+regenerated once after all item attempts. Plans without a completed
+\`## Closeout\` fail individually, including in previews.
 
 Use --dry-run (-n) to preview changes without writing anything.`,
 

@@ -105,7 +105,7 @@ Each stop-status maps to a distinct **unstuck-action** — that's the test for w
 - **`queued-after`** — *Unstuck-action: check predecessor.* Sequenced behind another plan; can start once that one ships. Quiet.
 - **`archived`** — No longer relevant, moved to archive directory.
 
-To finish work, archive directly: `runlist archive <plan-file>`. The legacy `done` status was dropped from defaults — `archived` is the closure state.
+To finish work, record what shipped or why the plan closed under `## Closeout`, then run `runlist archive <plan-file>`. The legacy `done` status was dropped from defaults — `archived` is the closure state.
 
 ### Working with plans (for Claude instances)
 
@@ -117,7 +117,7 @@ To finish work, archive directly: `runlist archive <plan-file>`. The legacy `don
 - **Create from a draft:** `runlist new plan <slug> @<draft-file>` or `runlist new doc <slug> @<draft-file>`. Draft headings become the body; opening frontmatter supplies scaffold fields while the command fixes `type`.
 - **Start a plan:** `runlist use <plan-file>` — marks it `in-session` and prints the plan card.
 - **Single status verb:** `runlist set <status> [<file>]` writes the status, validates it against the doc's type, runs lifecycle hooks, fixes refs, and syncs the index. **Never hand-edit a `status:` line.** Add `--note "why"` to record the reason in `## Version History` in the same call. `--next-step "…"` and `--current-state "…"` write those fields, with or without a status (`runlist set <file> --next-step "…"`).
-- **Close to match reality:** `archived` (shipped) · `partial` (tail deferred — link the successor) · `active` (more work later) · `awaiting` (needs a human decision) · `blocked` (external arrival you can't speed up). Parking a plan with a known next step? Leave a baton in the same breath — never narrate the next pickup into chat.
+- **Close to match reality:** `archived` (shipped, `## Closeout` filled, no deploy owed) · `partial` (tail deferred — link the successor) · `active` (more work later) · `awaiting` (needs a human decision) · `blocked` (external arrival you can't speed up). Parking a plan with a known next step? Leave a baton in the same breath — never narrate the next pickup into chat.
 - **Hand off / save a resume prompt:** `runlist baton [<plan-or-slug>] @<draft-file>` — write the resume to a file first; saves the prompt and releases the in-session plan (a slug with no plan just saves `resume-<slug>`). Never paste a "here's how to resume" block into chat.
 - **Child handoff:** for unfinished work, `runlist baton --subagent <task-slug> @<draft-file> --parent resume-<parent>`. Under a parent-owned plan, use a distinct task slug that does not resolve to a plan; preserve the parent's claim. Return completed results to the parent.
 - **Put a question to the person:** `runlist new decision <plan> --question "…" @<record-file>` adds `<CODE>-Q<n>` to the plan's `## Questions` with the record (situation, what exists today, what each answer leaves in place); `--answers "…"` is added to its end. `runlist questions` lists the open ones, and existing decision records are read by `runlist decisions`.
@@ -130,7 +130,7 @@ To finish work, archive directly: `runlist archive <plan-file>`. The legacy `don
 1. Get oriented: `runlist plans` for a compact view; use `runlist agent-context` when structured state is needed.
 2. Start work on a plan: `runlist use <plan-file>` (marks in-session + prints the plan card). To set the status without printing, `runlist set in-session <plan-file>`.
 3. When done — pick the closure status that matches reality:
-   - Fully shipped → `runlist set archived <plan-file>` (also: `runlist archive <plan-file>`)
+   - Fully shipped → complete `## Closeout`, then `runlist set archived <plan-file>` (also: `runlist archive <plan-file>`)
    - Shipped + tail deferred → `runlist set partial <plan-file>` (reference the successor plan in the body)
    - Need more work later → `runlist set active <plan-file>`
    - Stuck on a human decision → `runlist set awaiting <plan-file>`

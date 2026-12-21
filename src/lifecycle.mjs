@@ -1,3 +1,4 @@
+import { BLOCKED_RE } from './validate.mjs';
 import { gateLines } from './gates.mjs';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -11,7 +12,7 @@ import { writeRenderedIndex } from './index-file.mjs';
 import { green, dim } from './color.mjs';
 import { isInteractive, promptChoice } from './prompt.mjs';
 import { buildCard, renderCard } from './pickup-card.mjs';
-import { walkSections, findSection, walkChecklist } from './section.mjs';
+import { walkSections, findSection, walkChecklist, inspectCloseout } from './section.mjs';
 import { authorizeManagedDestination, authorizeManagedSource, authorizeManagedSweep } from './managed-path.mjs';
 import { withPathLocks, snapshotFile, replaceSnapshot, moveFileAtomic, mutateFile, mutateFileSet } from './atomic-mutation.mjs';
 import { configuredReferenceFields, createReferenceIdentitySet, rewriteDocumentReferences } from './reference-planner.mjs';
@@ -108,7 +109,10 @@ export function applyFieldUpdates(raw, fields) {
 
 function commitLifecycleMutation(filePath, targetPath, config, updates, historyForOldStatus, options = {}) {
   const render = sourceContent => {
-    const currentFm = parseSimpleFrontmatter(extractFrontmatter(sourceContent).frontmatter);
+    const { frontmatter, body } = extractFrontmatter(sourceContent);
+    const currentFm = parseSimpleFrontmatter(frontmatter);
+    // Recheck the snapshot being committed. The source may have changed since preview.
+    if (options.archiving) assertPlanArchivable(currentFm, body, toRepoPath(filePath, config.repoRoot), config);
     const currentOldStatus = asString(currentFm.status) ?? 'unknown';
     let content = renderLifecycleMutation(options.sourceTransform ? options.sourceTransform(sourceContent) : sourceContent,
       updates, historyForOldStatus(currentOldStatus), options);
@@ -354,12 +358,38 @@ export function pickupCandidates(index, config, sessionId) {
   return index.docs.filter(doc => pickupFactsForDoc(doc, config, { sessionId }).pickupable);
 }
 
-// Pick an archive destination that won't clobber an existing record. If
-// `<dir>/<basename>` is free, returns it unchanged; otherwise appends a
-// numeric suffix (`-2`, `-3`, …) so the slug → path mapping stays readable
-// across re-archives (issue #10 finding #6). The pre-0.39.5 behavior used a
-// UTC timestamp on collision, which made the second archive's path
-// non-deterministic and harder to cross-reference against the original.
+// This is a synchronous read, including during preview and again on the
+// source snapshot. An unavailable reader cannot establish that a plan is clear.
+export function assertPlanArchivable(fm, body, repoPath, config) {
+  if (asString(fm.type) !== 'plan') return;
+  const refusal = `Cannot archive ${repoPath}.`;
+  if (!inspectCloseout(body).complete) {
+    die(`${refusal} Complete \`## Closeout\` with what shipped or why the plan was closed, then retry.`);
+  }
+  const blocked = walkChecklist(body).find(box => box.mark === '!' && box.text.match(BLOCKED_RE)?.[1] === 'deploy');
+  if (blocked) die(`${refusal} Resolve the deploy blocker first: ${blocked.text}`);
+
+  const status = asString(fm.status);
+  const read = config.hooks?.owedDeploys;
+  if (!read) {
+    if (status === 'ready-to-deploy') die(`${refusal} The plan is still ready-to-deploy. Confirm deployment and update its status first.`);
+    return;
+  }
+  let owed;
+  try {
+    owed = read({ path: repoPath, status });
+    if (!Array.isArray(owed) || !owed.every(item => asString(item))) {
+      throw new Error('owedDeploys must return an array of nonempty strings.');
+    }
+  } catch (error) {
+    die(`${refusal} Could not verify owed deploys: ${error.message}`);
+  }
+  if (owed.length) {
+    const count = owed.length === 1 ? 'a deploy' : `${owed.length} deploys`;
+    die(`${refusal} This plan still owes ${count}: ${owed.join(', ')}. Clear the outstanding work and retry.`);
+  }
+}
+
 // Closeout skeleton injected by `runlist archive --closeout-template`. Loose
 // bullet shape (not sub-headings) matches the freeform prose-and-bullets style
 // of existing in-repo closeouts — agents replace bullets with prose when that
@@ -378,13 +408,12 @@ const CLOSEOUT_SKELETON = `## Closeout
 // Placement: just before `## Version History` (so the closeout reads as work
 // content, not appendix); falls back to end-of-body if VH is absent.
 export function planCloseoutInjection(body) {
-  if (/^##\s+Closeout\s*$/mi.test(body)) {
-    return { action: 'skip' };
-  }
-  const vhMatch = body.match(/^##\s+Version History\s*$/mi);
-  if (vhMatch && vhMatch.index !== undefined) {
-    const before = body.slice(0, vhMatch.index).replace(/\s+$/, '');
-    const rest = body.slice(vhMatch.index);
+  const { present, historyLine } = inspectCloseout(body);
+  if (present) return { action: 'skip' };
+  if (historyLine !== null) {
+    const lines = body.split('\n');
+    const before = lines.slice(0, historyLine).join('\n').trimEnd();
+    const rest = lines.slice(historyLine).join('\n');
     return {
       action: 'inject',
       placement: 'before `## Version History`',
@@ -399,6 +428,12 @@ export function planCloseoutInjection(body) {
   };
 }
 
+// Pick an archive destination that won't clobber an existing record. If
+// `<dir>/<basename>` is free, returns it unchanged; otherwise appends a
+// numeric suffix (`-2`, `-3`, …) so the slug → path mapping stays readable
+// across re-archives (issue #10 finding #6). The pre-0.39.5 behavior used a
+// UTC timestamp on collision, which made the second archive's path
+// non-deterministic and harder to cross-reference against the original.
 function uniqueArchiveTarget(targetDir, basename) {
   const base = path.join(targetDir, basename);
   if (!existsSync(base)) return base;
@@ -444,7 +479,7 @@ export async function runStatus(argv, config, opts = {}) {
 
   // Determine type-specific or root-specific valid statuses
   const raw = readFileSync(filePath, 'utf8');
-  const { frontmatter: fmRaw } = extractFrontmatter(raw);
+  const { frontmatter: fmRaw, body } = extractFrontmatter(raw);
   const parsedFm = parseSimpleFrontmatter(fmRaw);
   const docType = asString(parsedFm.type) ?? null;
   const fileRoot = sourceAuthorization.root.lexicalPath;
@@ -516,7 +551,9 @@ export async function runStatus(argv, config, opts = {}) {
   const relFromFilingRoot = path.relative(filingRoot, filePath);
   const relSegments = relFromFilingRoot.split(path.sep);
   const inArchive = isArchivedPath(toRepoPath(filePath, config.repoRoot), config);
-  const isArchiving = config.lifecycle.archiveStatuses.has(newStatus) && !inArchive;
+  const archiveStatus = config.lifecycle.archiveStatuses.has(newStatus);
+  if (archiveStatus) assertPlanArchivable(parsedFm, body, toRepoPath(filePath, config.repoRoot), config);
+  const isArchiving = archiveStatus && !inArchive;
   const isUnarchiving = !config.lifecycle.archiveStatuses.has(newStatus) && inArchive;
 
   // F15 filing: a status with `filed: true` lives in `<root>/<dirName>/`. The
@@ -587,6 +624,7 @@ export async function runStatus(argv, config, opts = {}) {
     const currentTransition = `Status: ${currentOld} → ${newStatus}`;
     return note ? `${currentTransition} — ${note}` : `${currentTransition}.`;
   }, {
+    archiving: archiveStatus,
     createSection: Boolean(note),
     sourceTransform: opts.sourceTransform,
     additionalUpdates: opts.additionalUpdates,
@@ -835,14 +873,6 @@ export function runArchive(argv, config, opts = {}) {
     && (oldStatus === 'in-session' || archiveOwnership?.state === 'owned' || archiveOwnership?.corrupt);
   const releaseSessionId = releasingOwnership ? authoritativeSessionId() : null;
   if (releasingOwnership) assertPlanMutationAuthorized(archiveRepoPath, config, { sessionId: releaseSessionId, force });
-  if (releasingOwnership && !dryRun) ensurePlanCompletionBeforeRelease(archiveRepoPath, config, { testHooks: opts.testHooks });
-  if (releasingOwnership && dryRun && planHasPendingCompletion(archiveRepoPath, config)) {
-    out.write(`${dim('[dry-run]')} Pending claim completion would block this release.\n`);
-  }
-  const releaseUpdate = releasingOwnership
-    ? prepareOwnershipRelease(archiveRepoPath, config, { sessionId: releaseSessionId, force })
-    : null;
-
   // Preserve a configured custom archive status (e.g. `done` with archive:true)
   // when one is threaded through from `runlist set <archive-status>`. Fall back to
   // the canonical `archived`, or — if the config has no `archived` at all — its
@@ -854,13 +884,32 @@ export function runArchive(argv, config, opts = {}) {
     : (archiveStatuses.values().next().value ?? 'archived');
   const targetStatus = opts.archiveStatus ?? defaultArchiveStatus;
 
-  // Heal stuck frontmatter (issue #13): file is under archiveDir/ but its
-  // status hasn't been flipped. Flip in place; don't try to move (it's already
-  // archived on disk) and don't refuse — refusal leaves the drift permanent.
-  if (inArchiveDir) {
-    if (oldStatus === targetStatus) {
-      die(`Already archived: ${toRepoPath(filePath, config.repoRoot)}`);
+  if (inArchiveDir && oldStatus === targetStatus) die(`Already archived: ${archiveRepoPath}`);
+
+  const closeoutAction = closeoutTemplate ? planCloseoutInjection(body) : null;
+  if (asString(parsed.type) === 'plan' && closeoutAction?.action === 'inject') {
+    // Scaffolding is a separate edit. Keep the status, claim and references intact.
+    if (!dryRun) {
+      mutateFile(filePath, { repoRoot: config.repoRoot }, current => {
+        if (current !== raw) throw new Error(`${archiveRepoPath} changed while preparing the closeout. Retry.`);
+        return renderLifecycleMutation(current, {}, null, { bodyTransform: () => closeoutAction.newBody });
+      });
     }
+    out.write(`${dryRun ? '[dry-run] Would inject' : 'Injected'} \`## Closeout\` template in ${archiveRepoPath} (${closeoutAction.placement}). Plan remains in place. Fill it in and rerun archive.\n`);
+    if (!dryRun && showFiles) emitFilesFooter([archiveRepoPath], config);
+    return { action: 'template', dryRun, touched: dryRun ? [] : [archiveRepoPath] };
+  }
+  assertPlanArchivable(parsed, body, archiveRepoPath, config);
+  if (releasingOwnership && !dryRun) ensurePlanCompletionBeforeRelease(archiveRepoPath, config, { testHooks: opts.testHooks });
+  if (releasingOwnership && dryRun && planHasPendingCompletion(archiveRepoPath, config)) {
+    out.write(`${dim('[dry-run]')} Pending claim completion would block this release.\n`);
+  }
+  const releaseUpdate = releasingOwnership
+    ? prepareOwnershipRelease(archiveRepoPath, config, { sessionId: releaseSessionId, force })
+    : null;
+
+  // Heal stuck frontmatter in place when the file is already under archiveDir/.
+  if (inArchiveDir) {
     const today = nowIso();
     const repoPathHeal = toRepoPath(filePath, config.repoRoot);
     if (dryRun) {
@@ -872,6 +921,7 @@ export function runArchive(argv, config, opts = {}) {
     commitLifecycleMutation(filePath, null, config, { status: targetStatus, updated: today },
       currentOld => `Archived (frontmatter healed in place from \`${currentOld}\`)${note ? ` — ${note}` : '.'}`,
       {
+        archiving: true,
         createSection: Boolean(note),
         additionalUpdates: [...(opts.additionalUpdates ?? []), ...(releaseUpdate ? [releaseUpdate] : [])],
         creations: opts.creations,
@@ -892,7 +942,6 @@ export function runArchive(argv, config, opts = {}) {
     };
   }
 
-  const closeoutAction = closeoutTemplate ? planCloseoutInjection(body) : null;
   let committedCloseoutAction = closeoutAction;
 
   const today = nowIso();
@@ -945,6 +994,7 @@ export function runArchive(argv, config, opts = {}) {
 
   const mutationResult = commitLifecycleMutation(filePath, targetPath, config, { status: targetStatus, updated: today },
     () => note ? `Archived — ${note}` : 'Archived.', {
+      archiving: true,
       createSection: Boolean(note),
       testHooks: opts.testHooks,
       additionalUpdates: [...(opts.additionalUpdates ?? []), ...(releaseUpdate ? [releaseUpdate] : [])],
@@ -1159,20 +1209,6 @@ export async function runSet(argv, config, opts = {}) {
 
   if (newStatus && newStatus !== asString(oldFm?.status)) assertClosedBoxes(filePath, repoPath, newStatus, asString(oldFm?.type), config, { force });
 
-  const releasing = claimed;
-  if (releasing) {
-    // opts.sessionId lets a repair caller supply the operator identity. Only
-    // `doctor --claims` passes it: releasing a claim stamps the id into the
-    // tombstone as provenance and takes nothing, so demanding an *authoritative*
-    // one of the repairer is backwards for the command that exists to unwedge
-    // sessions — it made the recovery path unusable from any shell without a
-    // session of its own (a bare login shell, cron, CI).
-    sessionId ??= opts.sessionId ?? authoritativeSessionId();
-    assertPlanMutationAuthorized(repoPath, config, { sessionId, force });
-    if (!dryRun) ensurePlanCompletionBeforeRelease(repoPath, config, { testHooks: opts.testHooks });
-    else if (planHasPendingCompletion(repoPath, config)) process.stderr.write(`${dim('[dry-run]')} Pending claim completion would block this release.\n`);
-  }
-
   const inArchive = isArchivedPath(toRepoPath(filePath, config.repoRoot), config);
 
   if (config.lifecycle.archiveStatuses.has(newStatus) && !inArchive) {
@@ -1189,6 +1225,20 @@ export async function runSet(argv, config, opts = {}) {
       guards: opts.guards,
       expectedDestination: opts.expectedDestination,
     });
+  }
+
+  const releasing = claimed;
+  if (releasing) {
+    // opts.sessionId lets a repair caller supply the operator identity. Only
+    // `doctor --claims` passes it: releasing a claim stamps the id into the
+    // tombstone as provenance and takes nothing, so demanding an *authoritative*
+    // one of the repairer is backwards for the command that exists to unwedge
+    // sessions — it made the recovery path unusable from any shell without a
+    // session of its own (a bare login shell, cron, CI).
+    sessionId ??= opts.sessionId ?? authoritativeSessionId();
+    assertPlanMutationAuthorized(repoPath, config, { sessionId, force });
+    if (!dryRun) ensurePlanCompletionBeforeRelease(repoPath, config, { testHooks: opts.testHooks });
+    else if (planHasPendingCompletion(repoPath, config)) process.stderr.write(`${dim('[dry-run]')} Pending claim completion would block this release.\n`);
   }
 
   // Two advisory reminders, both computed from one pre-transition frontmatter
@@ -1298,7 +1348,19 @@ export function runBulkArchive(argv, config, opts = {}) {
   }
 
   if (dryRun) {
-    const result = { operation: 'bulk-archive', atomicity: 'per-item', dryRun: true, items: unique.map(file => ({ path: toRepoPath(file, config.repoRoot), result: 'would-archive' })) };
+    const items = unique.map(file => {
+      const repoPath = toRepoPath(file, config.repoRoot);
+      try {
+        const { frontmatter, body } = extractFrontmatter(readFileSync(file, 'utf8'));
+        assertPlanArchivable(parseSimpleFrontmatter(frontmatter), body, repoPath, config);
+        return { path: repoPath, result: 'would-archive' };
+      } catch (err) {
+        if (!json) warn(err.message);
+        return { path: repoPath, result: 'failed', error: err.message };
+      }
+    });
+    if (items.some(item => item.result === 'failed')) process.exitCode = 1;
+    const result = { operation: 'bulk-archive', atomicity: 'per-item', dryRun: true, items };
     if (json) process.stdout.write(JSON.stringify(result, null, 2) + '\n');
     else process.stdout.write(dim('\n[dry-run] No changes made.\n'));
     return result;

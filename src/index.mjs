@@ -1,3 +1,4 @@
+import { inspectCloseout } from './section.mjs';
 import { referenceValues } from './reference-values.mjs';
 import { hubOrderConflict } from './hub.mjs';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -366,7 +367,7 @@ function extractDocText(frontmatter, body) {
     bodyNextStep: extractNextStep(body),
     checklist: extractChecklistCounts(body),
     bodyLinks: extractBodyLinks(body),
-    hasCloseout: /^##\s+Closeout/m.test(body),
+    hasCloseout: /closeout/i.test(body) && inspectCloseout(body).complete,
   };
 }
 
