@@ -1,0 +1,7 @@
+{
+  "name": "runlist-questions",
+  "version": "0.1.0",
+  "author": { "name": "Robert Owens" },
+  "description": "Shows open questions raised for this Claude Code session. Requires runlist on PATH.",
+  "license": "MIT"
+}

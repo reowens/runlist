@@ -416,6 +416,16 @@ UserPromptSubmit hint that gives the exact `runlist baton` form when you ask for
 a handoff, a PreToolUse guard, the canonical workflow skill, and `/runlist:plans`,
 `/runlist:docs`, `/runlist:prompts`, and `/runlist:baton` commands.
 
+#### Optional raised questions in Claude Code
+
+From a project with Runlist planning enabled, start a session with
+`claude --plugin-dir /path/to/runlist/plugins/runlist-questions` using a
+Runlist source checkout. The separate mod shows up to three open questions
+raised for that session above the prompt. The regular workflow plugin works
+independently. Omit the flag on the next launch to remove the display.
+See [local usage and embedding](https://github.com/reowens/runlist/blob/main/plugins/runlist-questions/README.md)
+for the CLI requirements, supported surfaces and shared hook example.
+
 ### OpenCode Plugin
 
 `runlist install opencode` writes one plugin file into OpenCode's global config

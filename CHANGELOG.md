@@ -4,6 +4,8 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 
 ## Unreleased
 
+- The optional Claude Code mod in `plugins/runlist-questions` shows open questions raised for the current session. Other mods can use the same reader and renderer beneath their own content.
+
 - Projects can set `limits.planLines` and `limits.planKB` independently. Plan cards show overages and `runlist doctor` lists the largest sections. Use `runlist doctor --caps --check` in CI and `--caps --write-baseline --apply` to record or lower allowances for existing oversized plans.
 
 ## 0.118.3 — 2026-12-18
