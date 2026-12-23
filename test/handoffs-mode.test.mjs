@@ -387,6 +387,63 @@ describe('the first baton writes only into the Git worktree it is in', () => {
   });
 });
 
+describe('a copy of a handoffs-only project has the config but no prompt folder', () => {
+  const copies = {
+    'a clone': target => git(home, 'clone', '-q', repo, target),
+    'a new worktree': target => git(repo, 'worktree', 'add', '-q', '-b', 'copy', target),
+  };
+  for (const [name, make] of Object.entries(copies)) {
+    it(`${name} reads as no handoffs, and its first save makes the folder`, () => {
+      ok(['baton', 'exporter', draft()]);
+      git(repo, 'add', 'runlist.config.mjs');
+      gitCommit(repo);
+      const copy = path.join(home, 'copy');
+      make(copy);
+      assert.ok(!existsSync(path.join(copy, 'docs')));
+      const before = snapshot(copy);
+      for (const args of [['hud'], ['prompts'], ['check'], ['doctor'], ['baton', 'importer', draft(), '--dry-run']]) {
+        const result = ok(args, { cwd: copy });
+        assert.doesNotMatch(result.stdout + result.stderr, /does not exist|Could not read|cannot be resolved|incomplete/i, args.join(' '));
+      }
+      const missing = cli(['use', 'resume-importer'], { cwd: copy });
+      assert.equal(missing.status, 1);
+      assert.doesNotMatch(missing.stderr, /Could not read|cannot be resolved/);
+      assert.deepEqual(snapshot(copy).filter(([file]) => !file.includes('.runlist')), before);
+
+      ok(['baton', 'importer', draft()], { cwd: copy });
+      assert.ok(existsSync(path.join(copy, 'docs/prompts/resume-importer.md')));
+      assert.match(ok(['hud'], { cwd: copy, session: 'handoffs-b' }).stdout, /1 pending prompt/);
+      assert.match(ok(['use', 'resume-importer'], { cwd: copy, session: 'handoffs-b' }).stdout, /compare the synthetic exporter fields/);
+      assert.ok(existsSync(path.join(copy, 'docs/prompts/archived/resume-importer.md')));
+    });
+  }
+
+  it('new prompt makes the folder too, and setup turns planning on without it', () => {
+    put('runlist.config.mjs', handoffsConfigSource());
+    ok(['new', 'prompt', 'exporter', 'Compare the synthetic fields.']);
+    assert.ok(has('docs/prompts/exporter.md'));
+    rmSync(at('docs'), { recursive: true });
+    ok(['setup', '--yes']);
+    assert.ok(has('docs/plans') && has('docs/prompts'));
+  });
+
+  it('never makes the folder outside the repository through a symlinked docs/', { skip: process.platform === 'win32' }, () => {
+    put('runlist.config.mjs', handoffsConfigSource());
+    const elsewhere = path.join(home, 'elsewhere');
+    mkdirSync(elsewhere);
+    symlinkSync(elsewhere, at('docs'));
+    const result = cli(['baton', 'exporter', draft()]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /escapes through an existing symlinked parent/);
+    assert.deepEqual(readdirSync(elsewhere), []);
+  });
+
+  it('a planning project still reports a missing docs root', () => {
+    put('runlist.config.mjs', "export const root = 'docs';\n");
+    assert.match(cli(['check']).stderr + cli(['check']).stdout, /docs root does not exist/);
+  });
+});
+
 describe('a handoffs-only project manages only its prompts', () => {
   const foreign = '---\ntype: doc\nstatus: draft\nmodule: []\nsurface: []\nupdated: 2026-10-01\n---\n# User library\n\nUSER_SENTINEL material.\n';
   for (const layout of ['docs/prompts']) it(`ignores and never changes other Markdown in ${layout}/`, () => {

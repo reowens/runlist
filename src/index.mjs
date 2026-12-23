@@ -264,18 +264,20 @@ export function buildIndex(config, opts = {}) {
   return index;
 }
 
-export function collectDocFiles(config, { onError = null } = {}) {
+// `everyFile` keeps the files a handoffs-only project does not manage, for a
+// caller that reads each header anyway and filters there.
+export function collectDocFiles(config, { onError = null, everyFile = false } = {}) {
   const files = [];
   const skipPaths = new Set();
   if (config.indexPath) skipPaths.add(config.indexPath);
   const roots = config.docsRoots || [config.docsRoot];
   const seen = new Set();
   for (const root of roots) {
-    walkMarkdownFiles(root, files, config.excludeDirs, skipPaths, seen, onError);
+    walkMarkdownFiles(root, files, config.excludeDirs, skipPaths, seen, onError, config.mode === 'handoffs');
   }
   // Every scanning verb collects here, so a handoffs-only project's other
   // Markdown (src/handoffs-scope.mjs) drops out of all of them at once.
-  return files.filter(file => managesFile(file, config)).sort((a, b) => a.localeCompare(b));
+  return files.filter(file => everyFile || managesFile(file, config)).sort((a, b) => a.localeCompare(b));
 }
 
 // Shared resolver for CLI file arguments — the single path every file-taking
@@ -330,11 +332,13 @@ export function docArgMissMessage(input, config, files) {
   return msg;
 }
 
-function walkMarkdownFiles(directory, files, excludedDirs, skipPaths, seen = new Set(), onError = null) {
+// `mayBeAbsent`: a handoffs-only project has no prompt folder before its first save.
+function walkMarkdownFiles(directory, files, excludedDirs, skipPaths, seen = new Set(), onError = null, mayBeAbsent = false) {
   let entries;
   try {
     entries = readdirSync(directory, { withFileTypes: true });
   } catch (err) {
+    if (mayBeAbsent && err.code === 'ENOENT') return;
     onError?.(directory, err);
     warn(`Could not read directory ${directory}: ${err.message}`);
     return;

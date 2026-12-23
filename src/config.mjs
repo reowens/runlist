@@ -703,7 +703,8 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
 
   const earlyWarnings = gateReferenceConflict ? ['Config: dependencyField is also a reference field; gate semantics take precedence without reciprocity.'] : [];
   for (const dr of docsRoots) {
-    if (!existsSync(dr)) {
+    // A handoffs-only project makes its prompt folder on the first save.
+    if (config.mode !== 'handoffs' && !existsSync(dr)) {
       earlyWarnings.push('Config: docs root does not exist: ' + dr);
     }
   }

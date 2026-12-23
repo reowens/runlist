@@ -164,7 +164,7 @@ function promptListIndex(config) {
   const docs = [];
   // Discovery stays inside the configured roots. Type filtering happens on
   // the header below, including in handoffs mode, without its whole-file read.
-  for (const file of collectDocFiles({ ...config, mode: 'planning' })) {
+  for (const file of collectDocFiles(config, { everyFile: true })) {
     const source = readPromptHeader(file);
     const fm = parseSimpleFrontmatter(extractFrontmatter(source).frontmatter);
     if (asString(fm.type) === 'prompt') {

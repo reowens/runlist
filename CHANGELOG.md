@@ -2,6 +2,10 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- Handoffs: saving works in a clone or a new worktree of a handoffs-only project. The settings file is committed and the handoffs usually are not, so `docs/prompts/` was missing there and `runlist baton` stopped with "Configured docs root cannot be resolved". The first save now makes the folder.
+
 ## 0.120.0 — 2026-12-23
 
 - `runlist split --to child` leaves the new plan ready to work and the parent listing it:

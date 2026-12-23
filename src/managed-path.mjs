@@ -40,7 +40,9 @@ function lexicalRootsFor(config) {
   }));
 }
 
-function rootsFor(config, { allowMissingRoots = false } = {}) {
+// A handoffs-only project commits its config and usually not its prompts, so a
+// clone or a new worktree has no prompt folder until its first save makes one.
+function rootsFor(config, { allowMissingRoots = config.mode === 'handoffs' } = {}) {
   return lexicalRootsFor(config).map(root => {
     const { configuredPath, lexicalPath } = root;
     let canonicalPath;
@@ -52,7 +54,7 @@ function rootsFor(config, { allowMissingRoots = false } = {}) {
         let existing = lexicalPath;
         while (!existsSync(existing)) existing = path.dirname(existing);
         canonicalPath = path.resolve(ancestor, path.relative(existing, lexicalPath));
-        return { configuredPath, lexicalPath, canonicalPath };
+        return { configuredPath, lexicalPath, canonicalPath, missing: true };
       }
       throw new Error(`Configured docs root cannot be resolved: ${lexicalPath} (${err.message})`);
     }
@@ -128,7 +130,7 @@ export function findLexicalDocsRoot(input, config) {
   return lexicalOwnerLookup(config)(path.resolve(input))?.lexicalPath ?? null;
 }
 
-export function authorizeManagedSource(input, config, { kind = 'Managed mutation source', allowMissingRoots = false } = {}) {
+export function authorizeManagedSource(input, config, { kind = 'Managed mutation source', allowMissingRoots } = {}) {
   const roots = rootsFor(config, { allowMissingRoots });
   const lexicalPath = path.resolve(input);
   markdown(lexicalPath, kind, roots);
@@ -239,7 +241,12 @@ export function authorizeManagedDestination(input, config, { root: requiredRoot 
   }
 
   const ancestor = nearestExistingAncestor(lexicalPath, roots, kind);
-  if (!aliasContainment(root.canonicalPath, ancestor).contained) {
+  // A root not made yet is created inside the repository or not at all: no
+  // existing folder shows that a docs/ symlink leading elsewhere is meant.
+  const held = root.missing
+    ? contains(realpathSync(config.repoRoot), ancestor)
+    : aliasContainment(root.canonicalPath, ancestor).contained;
+  if (!held) {
     throw new Error(`${kind} escapes through an existing symlinked parent: ${lexicalPath} -> ${ancestor}\nOwning docs root: ${root.lexicalPath}\nConfigured docs roots: ${rootsMessage(roots)}`);
   }
   return { path: lexicalPath, canonicalPath: existsSync(lexicalPath) ? realpathSync(lexicalPath) : null, root };
