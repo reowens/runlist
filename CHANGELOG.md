@@ -2,6 +2,10 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- The Claude Code skill description now names `plans` as the first step, matching the workflow it teaches. `runlist briefing` stays the comprehensive view.
+
 ## 0.119.0 — 2026-12-20
 
 - Archiving a plan now requires an outcome under `## Closeout`. Use `runlist archive <file> --closeout-template` to add a missing section. Open deploy blockers and outstanding deployments reported by the optional `owedDeploys` hook prevent archival, including with `--force`.

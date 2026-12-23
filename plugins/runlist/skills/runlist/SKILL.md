@@ -1,6 +1,6 @@
 ---
 name: runlist
-description: Save and resume session handoffs, and manage this repo's plans, docs, and prompts with the runlist CLI. Use for explicit consume requests for saved prompts, saving or resuming a handoff, when the user asks what's on the plate, references a plan/doc/prompt (or a slug under docs/), queues work, or wants to start, transition, or close one. Covers the order of operations (briefing → use → set → archive) and the rules for handling saved prompts.
+description: Save and resume session handoffs, and manage this repo's plans, docs, and prompts with the runlist CLI. Use for explicit consume requests for saved prompts, saving or resuming a handoff, when the user asks what's on the plate, references a plan/doc/prompt (or a slug under docs/), queues work, or wants to start, transition, or close one. Covers the order of operations (plans → use → set → archive) and the rules for handling saved prompts.
 allowed-tools: "Bash(runlist:*), Bash(rl:*), Bash(dotmd:*), Read"
 ---
 
