@@ -13,6 +13,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 - Windows: archiving or renaming a tracked document stages the move in Git again. Since 0.100.0 the document was taken for an untracked one, so Git showed a deletion and a new untracked file.
 - Windows: the first handoff saves in a folder whose path uses a short name, such as `RUNNER~1`. It was refused as a different Git working tree.
 - Windows: `install` and `update` run a host's `.cmd` launcher from a path with spaces, and no longer print Node's DEP0190 warning.
+- Guarded local commits accept Git 2.56.1 on macOS.
 
 ## 0.119.1 — 2026-12-22
 
