@@ -9,7 +9,7 @@ import { authorizeManagedSource } from './managed-path.mjs';
 import { stateDir } from './naming.mjs';
 import { preparePromptDocument, promptDirectory } from './new.mjs';
 import { availableSessionId, sessionProcessOwner } from './pickup.mjs';
-import { asString, die, isArchivedPath, nowIso, toRepoPath, warn } from './util.mjs';
+import { asString, die, isArchivedPath, nowIso, relTime, toRepoPath, warn } from './util.mjs';
 
 // `handoffs: 'single'`: a handoffs-only project that keeps one saved handoff.
 // Saving archives the one before it, so there is never a list to choose from.
@@ -35,13 +35,25 @@ export function pendingSingleHandoffs(config) {
     const { frontmatter, body } = extractFrontmatter(source);
     const fm = parseSimpleFrontmatter(frontmatter ?? '');
     if (asString(fm.type) !== 'prompt' || asString(fm.status) !== 'pending' || asString(fm.parent_prompt)) continue;
-    found.push({ file, repoPath, name: path.basename(file, '.md'), source, body });
+    found.push({ file, repoPath, name: path.basename(file, '.md'), created: asString(fm.created) || null, source, body });
   }
   return found.sort((a, b) => a.repoPath.localeCompare(b.repoPath));
 }
 
 export function severalHandoffsMessage(pending, nothing = 'Nothing saved') {
-  return `${nothing}: this project keeps one saved handoff, and ${pending.length} are waiting:\n${pending.map(item => `  ${item.repoPath}`).join('\n')}\nRead them with \`runlist prompts show <name>\`, ask the user which one to keep, and archive the others with \`runlist prompts archive <name>\`. Then rerun.`;
+  return `${nothing}: this project keeps one saved handoff, and ${pending.length} are waiting:\n${pending.map(item => `  ${item.repoPath}`).join('\n')}\nRead them with \`runlist prompts show <name>\`, ask the user which one to keep, and archive the others with \`runlist prompts archive <name>\`. Then rerun. \`runlist doctor\` lists them too.`;
+}
+
+/** `runlist doctor` in a handoffs-only project: what is waiting, and what to do about several. */
+export function savedHandoffsReport(config) {
+  const pending = pendingSingleHandoffs(config);
+  if (!pending.length) return 'None waiting.\n';
+  const lines = pending.map(item => `  ${item.repoPath}${item.created ? `  (saved ${relTime(item.created)})` : ''}`);
+  if (pending.length === 1) return `1 waiting:\n${lines[0]}\n`;
+  const keep = 'read them with `runlist prompts show <name>`, ask the user which one to keep, and archive the others with `runlist prompts archive <name>`.';
+  return `${pending.length} waiting:\n${lines.join('\n')}\n${keepsOneHandoff(config)
+    ? `This project keeps one saved handoff, so the next save is refused until one is left: ${keep}`
+    : `To keep only one here: ${keep} Then set \`export const handoffs = 'single'\` in ${path.basename(config.configPath)}.`}\n`;
 }
 
 // Which session saved the handoff that is waiting. Local state: it says

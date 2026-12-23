@@ -44,7 +44,7 @@ function files(directory = 'docs/prompts') {
 const read = file => readFileSync(path.join(repo, file), 'utf8');
 function prompt(name, fields = 'status: pending', text = name) {
   mkdirSync(path.join(repo, 'docs/prompts'), { recursive: true });
-  writeFileSync(path.join(repo, `docs/prompts/${name}.md`), `---\ntype: prompt\n${fields}\ncreated: 2026-01-01T00:00:00Z\n---\n\n${text}\n`);
+  writeFileSync(path.join(repo, `docs/prompts/${name}.md`), `---\ntype: prompt\n${fields}\ncreated: 2026-01-01T00:00:00Z\nupdated: 2026-01-01T00:00:00Z\n---\n\n${text}\n`);
 }
 
 describe("handoffs: 'single' keeps one saved handoff", () => {
@@ -145,6 +145,27 @@ describe("handoffs: 'single' keeps one saved handoff", () => {
     assert.equal(result.status, 1);
     assert.match(result.stderr, /keeps one saved handoff, and docs\/prompts\/header\.md is waiting/);
     assert.deepEqual(files(), ['header.md']);
+  });
+});
+
+describe('runlist doctor in a handoffs-only project', () => {
+  it('leaves out plans, hubs and the index, and says what is waiting', () => {
+    const none = ok(['doctor']).stdout;
+    assert.match(none, /Saved handoffs\nNone waiting\./);
+    assert.doesNotMatch(none, /\bhubs?\b|membership|index/i);
+    assert.deepEqual([...none.matchAll(/^(\d+)\. /gm)].map(match => match[1]), ['1', '2', '3', '4', '5', '6']);
+    ok(['baton', 'header', draft('Next: header')]);
+    assert.match(ok(['doctor']).stdout, /1 waiting:\n {2}docs\/prompts\/resume-header\.md {2}\(saved /);
+  });
+
+  it('names several waiting handoffs and the commands that settle them; --apply never picks one', () => {
+    prompt('resume-header'); prompt('resume-footer');
+    const before = files().map(name => read(`docs/prompts/${name}`));
+    const report = ok(['doctor', '--apply']).stdout;
+    assert.match(report, /2 waiting:[\s\S]*keeps one saved handoff[\s\S]*ask the user which one to keep[\s\S]*runlist prompts archive <name>/);
+    assert.deepEqual(files().map(name => read(`docs/prompts/${name}`)), before);
+    writeFileSync(path.join(repo, 'runlist.config.mjs'), SINGLE.replace("'single'", "'list'"));
+    assert.match(ok(['doctor']).stdout, /To keep only one here:/);
   });
 });
 

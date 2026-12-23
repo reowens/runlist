@@ -21,6 +21,8 @@ import { runFrontmatterFix } from './frontmatter-fix.mjs';
 import { normalizeEol } from './frontmatter.mjs';
 import { die, isArchivedPath, runlistVersion, relTime, toRepoPath } from './util.mjs';
 import { inspectTransactions, resolveTransactions } from './atomic-mutation.mjs';
+import { isHandoffsMode } from './handoffs-scope.mjs';
+import { savedHandoffsReport } from './single-handoff.mjs';
 import { describeSessionIdentity, opencodeStatus } from './host-integration.mjs';
 import { availableSessionId, planClaimState, releaseVanishedPlanClaim, surveyOwnershipClaims } from './pickup.mjs';
 
@@ -324,40 +326,51 @@ export function runDoctor(argv, config, opts = {}) {
     }
   }
 
-  // Step 1: Fix broken references
-  process.stdout.write(bold('1. Fixing broken references...') + '\n');
+  // A handoffs-only project has no plans, hubs or index, so those steps are
+  // left out there and the rest number on.
+  const planning = !isHandoffsMode(config);
+  let stepNumber = 0;
+  const heading = text => process.stdout.write((stepNumber ? '\n' : '') + bold(`${++stepNumber}. ${text}`) + '\n');
+
+  // Fix broken references
+  heading('Fixing broken references...');
   fixBrokenRefs(config, { dryRun });
 
-  // Step 2: Add only child back-references already authorized by one
+  // Add only child back-references already authorized by one
   // unambiguous hub. Hub prose is never generated or edited here.
-  process.stdout.write('\n' + bold('2. Fixing membership back-references...') + '\n');
-  fixMembershipBackrefs(config, { docs: buildIndex(config).docs, dryRun, testHooks });
-
-  // Step 3: Lint --fix
-  process.stdout.write('\n' + bold('3. Fixing frontmatter issues...') + '\n');
-  runLint(['--fix'], config, { dryRun });
-
-  // Step 4: Move over-cap status prose into body sections.
-  process.stdout.write('\n' + bold('4. Fixing long frontmatter...') + '\n');
-  runFrontmatterFix(config, { dryRun });
-
-  // Step 5: Rewrite hub rows whose printed status drifted from the plan they
-  // link to. Tokens only — adding markers is a content edit to prose the user
-  // wrote, so it stays opt-in behind `runlist sync-status --adopt`.
-  process.stdout.write('\n' + bold('5. Syncing hub status rows...') + '\n');
-  const hubSync = syncHubStatuses(config, { docs: buildIndex(config).docs, dryRun });
-  if (hubSync.fixed === 0 && hubSync.adopted === 0 && hubSync.unreadable === 0) {
-    process.stdout.write('Hub status rows are in sync.\n');
+  if (planning) {
+    heading('Fixing membership back-references...');
+    fixMembershipBackrefs(config, { docs: buildIndex(config).docs, dryRun, testHooks });
   }
 
-  // Step 6: Sync dates from git
-  process.stdout.write('\n' + bold('6. Syncing dates from git...') + '\n');
+  // Lint --fix
+  heading('Fixing frontmatter issues...');
+  runLint(['--fix'], config, { dryRun });
+
+  // Move over-cap status prose into body sections.
+  heading('Fixing long frontmatter...');
+  runFrontmatterFix(config, { dryRun });
+
+  // Rewrite hub rows whose printed status drifted from the plan they
+  // link to. Tokens only — adding markers is a content edit to prose the user
+  // wrote, so it stays opt-in behind `runlist sync-status --adopt`.
+  if (planning) {
+    heading('Syncing hub status rows...');
+    const hubSync = syncHubStatuses(config, { docs: buildIndex(config).docs, dryRun });
+    if (hubSync.fixed === 0 && hubSync.adopted === 0 && hubSync.unreadable === 0) {
+      process.stdout.write('Hub status rows are in sync.\n');
+    }
+  }
+
+  // Sync dates from git
+  heading('Syncing dates from git...');
   runTouch(['--git'], config, { dryRun });
 
-  // Step 7: Regenerate index. Heading always prints so numbering remains
-  // contiguous even when `index.path` isn't configured.
-  process.stdout.write('\n' + bold('7. Regenerating index...') + '\n');
-  if (!config.indexPath) {
+  // Regenerate index.
+  if (planning || config.indexPath) heading('Regenerating index...');
+  if (!planning && !config.indexPath) {
+    // Handoffs only: no index to speak of.
+  } else if (!config.indexPath) {
     process.stdout.write('No index path configured (skip).\n');
   } else if (dryRun) {
     process.stdout.write('[dry-run] Would regenerate index.\n');
@@ -366,11 +379,10 @@ export function runDoctor(argv, config, opts = {}) {
     process.stdout.write('Index updated.\n');
   }
 
-  // Step 8: Clean up retired Claude Code command scaffolding. The per-repo
+  // Clean up retired Claude Code command scaffolding. The per-repo
   // `.claude/commands/{plans,docs}.md` files are superseded by the runlist plugin
   // skill; doctor sweeps any leftover banner-stamped (dotmd-generated) files.
-  // Always print the heading so the numbering remains contiguous.
-  process.stdout.write('\n' + bold('8. Claude Code commands:') + '\n');
+  heading('Claude Code commands:');
   if (dryRun) {
     const wouldRemove = removeGeneratedSlashCommands(config.repoRoot, { dryRun: true });
     if (wouldRemove.length === 0) {
@@ -391,9 +403,8 @@ export function runDoctor(argv, config, opts = {}) {
     }
   }
 
-  // Step 9: Show remaining check
-  const issueLabel = dryRun ? '9. Remaining issues in current tree (preview fixes above were not applied):' : '9. Remaining issues:';
-  process.stdout.write('\n' + bold(issueLabel) + '\n');
+  // Show remaining check
+  heading(dryRun ? 'Remaining issues in current tree (preview fixes above were not applied):' : 'Remaining issues:');
   const freshIndex = buildIndex(config);
   process.stdout.write(renderCheck(freshIndex, config));
   if (config.planCaps?.length) {
@@ -405,6 +416,9 @@ export function runDoctor(argv, config, opts = {}) {
     process.stdout.write('\n' + bold('Closeout guidance') + '\n');
     process.stdout.write(manual);
   }
+
+  // Which handoff to keep is the user's choice, so this reports and never fixes.
+  if (!planning) process.stdout.write(`\n${bold('Saved handoffs')}\n${savedHandoffsReport(config)}`);
 
   // Not a numbered step and never auto-fixed: installing touches state outside
   // the repo, which is `runlist install`'s job. Doctor's part is making sure a
