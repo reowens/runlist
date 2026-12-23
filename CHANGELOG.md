@@ -2,7 +2,7 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
-## Unreleased
+## 0.120.0 — 2026-12-23
 
 - `runlist split --to child` leaves the new plan ready to work and the parent listing it:
   - The child takes its title, summary, current state and next step from the section, its status from the parent, and opens with a line saying what it owns. Its lines sit under `## Work`, without the `From ...` headings.
