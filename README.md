@@ -827,7 +827,7 @@ and owned final-index generation before ref publication. Unrelated staging stays
 staged. Selected partial staging and ignored/private files are never replaced or
 force-added. Runlist initiates no fetch, push or credential operation.
 
-The writable gate supports Apple Silicon macOS with Git 2.54.0, 2.55.0, 2.56.0 or 2.56.1 and
+The writable gate supports Apple Silicon macOS with Git 2.54.0, 2.55.0 or any 2.56 release and
 Linux ARM64 with Git 2.47.3. Linux was qualified through terminal fixtures on the dev Pi:
 Debian 13.5, glibc 2.41 and the pinned Node 24.21.0 helper runtime; the initial
 baseline passed 19 commit/recovery and 20 native-helper checks with external networking
