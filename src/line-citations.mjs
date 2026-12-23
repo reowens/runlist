@@ -369,7 +369,8 @@ function movedToLinks(content, targetPath, mdFiles) {
 /**
  * Read every line citation in the given citing documents against git.
  * Returns { results, stats }: one result per citation with an `items` array
- * whose entries carry `status`:
+ * whose entries carry `status` (`options.find` reads citations written another
+ * way, in findLineCitations' shape; pass `cache: null` with it):
  *   fresh     the cited text is still at the cited number
  *   shifted   it is at `line` now in the same target (diff or unique text)
  *   moved     it is at `line` of `file`, another document
@@ -416,7 +417,7 @@ export async function readLineCitations(config, citingPaths, options = {}) {
   for (const citingPath of citingPaths) {
     const bytes = readCurrent(citingPath);
     if (bytes == null) continue;
-    const found = findLineCitations(bytes.toString('utf8'));
+    const found = (options.find ?? findLineCitations)(bytes.toString('utf8'), citingPath);
     if (found.length === 0) continue;
     stats.files++;
     const entries = [];

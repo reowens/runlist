@@ -1410,16 +1410,28 @@ Use --dry-run (-n) with --fix to preview without writing anything.`,
 
 Moves 1 section of a plan, whole, to a dated record beside it
 (<plan dir>/assets/<plan>/<topic>-<date>.md), to a new child plan made by
-\`runlist new plan <slug>\` with parent_plan and related_plans both ways, or to
-the end of an existing plan. The heading stays with 1 pointer line under it.
-Links to the moved headings are repointed, line citations into the plan follow
-their text (read with git, as \`check --fix-citations\` reads them), and a typed
-count the move made untrue is corrected. Each moved line is checked to land
-once, unchanged but for link paths and citations, before anything is written.
+\`runlist new plan <slug>\`, or to the end of an existing plan. The heading
+stays with 1 pointer line under it.
+
+A new child is ready to work: its title, summary, current_state and next_step
+(the first open box) come from the section, its status from the parent
+(in-session gives active, partial gives the template's default), and a line
+says what it owns. The parent lists it under \`## Child plans\`. parent_plan is
+set, and related_plans both ways: with the parent, each live plan the moved
+lines link, and the parent's own parent when that plan lists the parent.
+
+Links to the moved headings are repointed, and their text renamed where it
+opened with the plan's name. Line citations into the plan (\`plan.md:20\`, or
+\`plan.md line 20\` in prose) follow their text, read with git as
+\`check --fix-citations\` reads them, and a typed count the move made untrue is
+corrected. Each moved line is checked to land once, unchanged but for link
+paths and citations, before anything is written.
 
 Refuses an open box bound for a record, and a block matching config
 split.rulings or split.holds; --allow open-boxes,rulings,holds overrides.
---section takes a heading or its line number. Without --apply it previews.`,
+--section takes a heading or its line number, or the line number of a list item:
+the item stays, and the lines nested under it move, dedented. --title names the
+child. Without --apply it previews.`,
 
   rename: `runlist rename <old> <new> — rename doc and update references
 

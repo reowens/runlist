@@ -2,6 +2,15 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- `runlist split --to child` leaves the new plan ready to work and the parent listing it:
+  - The child takes its title, summary, current state and next step from the section, its status from the parent, and opens with a line saying what it owns. Its lines sit under `## Work`, without the `From ...` headings.
+  - The parent lists each child and what it owns under `## Child plans`.
+  - Each live plan the moved lines link is related to the child both ways, as is the parent's own parent when that plan lists the parent.
+- `runlist split --section <line>` also takes a list item. The item stays, and the lines nested under it move with their shared indentation removed.
+- `runlist split` renames a repointed link whose text opened with the plan's name, and follows line numbers written in prose, such as `garden.md line 20` or `lines 20-22 of Garden`.
+
 ## 0.119.1 — 2026-12-22
 
 - `runlist archive <file> --closeout-template` now adds the `## Closeout` from your own plan template when it has one, with its subheadings and comments. Placeholder text is added as comments, so archive still refuses until someone fills the closeout in. Without one, or if the template cannot be read, the standard closeout is added as before.

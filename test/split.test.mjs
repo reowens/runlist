@@ -156,10 +156,10 @@ describe('runlist split', () => {
     match(child, /parent_plan: garden\.md/);
     match(child, /related_plans:\n  - garden\.md/);
     match(child, /modules:\n  - beds/);
-    match(child, /## From Tasks \(2\)\n\n- \[ \] Plant beans\n- \[ \] Stake tomatoes\n/);
+    match(child, /## Work\n\n- \[ \] Plant beans\n- \[ \] Stake tomatoes\n/);
     const plan = read('docs/plans/garden.md');
     match(plan, /related_plans:\n  - orchard\.md\n  - garden-tasks\.md\n/);
-    match(plan, /## Tasks \(0\)\n\nMoved to \[garden-tasks\]\(garden-tasks\.md#from-tasks-2\)\.\n\n---\n/);
+    match(plan, /## Tasks \(0\)\n\nMoved to \[garden-tasks\]\(garden-tasks\.md#tasks\)\.\n\n---\n/);
     // the frontmatter line shifted the plan by 1; the citation follows
     match(read('docs/ref/notes.md'), /`garden\.md:19`, `garden-tasks\.md:\d+`/);
   });
@@ -171,5 +171,134 @@ describe('runlist split', () => {
     const orchard = read('docs/plans/orchard.md');
     match(orchard, /Prune in winter\.\n\n## From Compost\n\nMoved here unchanged on .* from \[garden\.md\]\(garden\.md\)\.\n\nTurn the heap weekly\.\n\n### Turn it\n[\s\S]*- Rake the path\n\n## Version History/);
     doesNotMatch(read('docs/plans/garden.md'), /Rake the path/);
+  });
+
+  // One test for each gap found splitting plans by hand in a large repository.
+  const commit = () => { git('add', '-A'); git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'more'); };
+  const split = (section, ...rest) => {
+    const r = run(['split', 'docs/plans/garden.md', '--section', section, '--to', ...rest, '--apply']);
+    strictEqual(r.status, 0, r.stderr + r.stdout);
+    return r;
+  };
+
+  it('gives a new child its own status, title, summary, state, next step and a line saying what it owns', () => {
+    setup();
+    split('Tasks', 'child', 'spring-jobs');
+    const child = read('docs/plans/spring-jobs.md');
+    match(child, /^status: active$/m);
+    match(child, /^summary: "?Tasks, split from Garden\."?$/m);
+    match(child, new RegExp(`^current_state: .*Split from garden\\.md on ${today()} with 2 of 2 boxes open\\.`, 'm'));
+    match(child, /^next_step: "?Plant beans"?$/m);
+    match(child, new RegExp(`\\n# Tasks\\n\\nOwns "Tasks", split from \\[Garden\\]\\(garden\\.md\\) on ${today()}\\.\\n\\n## Work\\n`));
+  });
+
+  it('takes a status the child can hold from the parent', () => {
+    for (const [parent, expected] of [['planned', 'planned'], ['blocked', 'blocked'], ['in-session', 'active'], ['partial', 'planned']]) {
+      setup(GARDEN.replace('status: active', `status: ${parent}`));
+      split('Tasks', 'child', 'spring-jobs');
+      match(read('docs/plans/spring-jobs.md'), new RegExp(`^status: ${expected}$`, 'm'), parent);
+    }
+  });
+
+  it('keeps a title and next step holding YAML punctuation readable', () => {
+    setup(GARDEN.replace('## Tasks (2)', '### ⬜ Phase 2: Beds "north": plan (2)').replace('Plant beans', 'Plant **beans**: see [guide](../ref/fork.md) # "now"'));
+    split('Phase 2', 'child', 'north-beds');
+    const card = JSON.parse(run(['query', '--type', 'plan', '--keyword', 'north-beds', '--json']).stdout);
+    const doc = (card.docs ?? card.results ?? card).find(d => d.path === 'docs/plans/north-beds.md');
+    strictEqual(doc.title, 'Beds "north": plan');
+    strictEqual(doc.nextStep, 'Plant beans: see guide # "now"');
+  });
+
+  it('lists each child under Child plans in the parent, with what it owns', () => {
+    setup();
+    split('Tasks', 'child', 'spring-jobs');
+    match(read('docs/plans/garden.md'), new RegExp(`## Child plans\\n\\n- \\[Tasks\\]\\(spring-jobs\\.md\\) owns "Tasks", split ${today()}\\.\\n\\n## Version History`));
+    split('Compost', 'child', 'compost-heap');
+    const plan = read('docs/plans/garden.md');
+    match(plan, /- \[Tasks\]\(spring-jobs\.md\) owns .*\n- \[Compost\]\(compost-heap\.md\) owns "Compost", split .*\n\n## Version History/);
+    strictEqual(plan.match(/## Child plans/g).length, 1);
+  });
+
+  it('renames a repointed link whose text named the parent, and leaves other link text alone', () => {
+    setup();
+    write('docs/ref/names.md', '# Names\n\n[garden.md](../plans/garden.md#compost), [Garden § Compost](../plans/garden.md#compost), [garden](../plans/garden.md#compost)\n\n[our garden compost](../plans/garden.md#compost) and [garden.md](../plans/garden.md#tasks-2)\n');
+    commit();
+    split('Compost', 'child', 'compost-heap');
+    const names = read('docs/ref/names.md');
+    match(names, /\[compost-heap\.md\]\(\.\.\/plans\/compost-heap\.md#compost\), \[Compost\]\(\.\.\/plans\/compost-heap\.md#compost\), \[compost-heap\]\(/);
+    match(names, /\[our garden compost\]\(\.\.\/plans\/compost-heap\.md#compost\) and \[garden\.md\]\(\.\.\/plans\/garden\.md#tasks-2\)/);
+  });
+
+  it('relates the child both ways to the plans its lines link, and to a parent\'s parent that lists the parent', () => {
+    setup(GARDEN.replace('related_plans:', 'parent_plan: estate.md\nrelated_plans:').replace('- [ ] Plant beans', '- [ ] Plant beans by [the wall](wall.md), see [old](../archived/old.md)'));
+    write('docs/plans/estate.md', '---\ntype: plan\nstatus: active\nrelated_plans: [garden.md]\n---\n\n# Estate\n');
+    write('docs/plans/wall.md', '---\ntype: plan\nstatus: active\n---\n\n# Wall\n\nBrick.\n');
+    write('docs/archived/old.md', '---\ntype: plan\nstatus: archived\n---\n\n# Old\n');
+    write('docs/ref/cites.md', '# Cites\n\n`wall.md:8` and [garden](../plans/garden.md)\n');
+    commit();
+    split('Tasks', 'child', 'spring-jobs');
+    match(read('docs/plans/spring-jobs.md'), /related_plans:\n  - garden\.md\n  - wall\.md\n  - estate\.md\n/);
+    match(read('docs/plans/wall.md'), /related_plans:\n  - spring-jobs\.md\n/);
+    match(read('docs/plans/estate.md'), /related_plans: \[garden\.md, spring-jobs\.md\]/);
+    doesNotMatch(read('docs/archived/old.md'), /spring-jobs/);
+    match(read('docs/ref/cites.md'), /`wall\.md:10`/);
+    doesNotMatch(run(['check', '--verbose']).stdout, /spring-jobs.*does not reference back|references `docs\/plans\/spring-jobs/);
+  });
+
+  const BEDS = GARDEN.replace('- [ ] Plant beans\n- [ ] Stake tomatoes', '- **North bed**, by the wall\n  and the gate:\n\n  - [ ] Plant beans ([guide](../ref/fork.md))\n    - soak first\n\n  Water daily.\n- **South bed**\n  - [ ] Stake tomatoes');
+  it('moves the lines nested under a list item named by its line, dedented', () => {
+    setup(BEDS);
+    const line = BEDS.split('\n').findIndex(l => l.includes('**North bed**')) + 1;
+    split(String(line), 'child', 'north-bed');
+    const child = read('docs/plans/north-bed.md');
+    match(child, /\n# North bed\n/);
+    match(child, /## Work\n\n- \[ \] Plant beans \(\[guide\]\(\.\.\/ref\/fork\.md\)\)\n  - soak first\n\nWater daily\.\n/);
+    match(read('docs/plans/garden.md'), /## Tasks \(2\)\n\n- \*\*North bed\*\*, by the wall\n  and the gate:\n  - Moved to \[north-bed\]\(north-bed\.md#north-bed\)\.\n- \*\*South bed\*\*\n  - \[ \] Stake tomatoes\n/);
+  });
+
+  it('refuses a list item with nothing nested under it, and says how to name one', () => {
+    setup(BEDS);
+    const line = BEDS.split('\n').findIndex(l => l.includes('soak first')) + 1;
+    const r = run(['split', 'docs/plans/garden.md', '--section', String(line), '--to', 'child', 'x']);
+    strictEqual(r.status, 1);
+    match(r.stderr, /list item .*by its line/);
+  });
+
+  it('puts the moved lines under one heading, with no From wrappers, at the levels a plan uses', () => {
+    setup(GARDEN.replace('### Turn it', '### Turn it\n\n#### Tools\n\nA fork.\n\n##### Care\n\nOil it.\n'));
+    split('Turn it', 'child', 'turn-it');
+    const child = read('docs/plans/turn-it.md');
+    doesNotMatch(child, /From /);
+    match(child, /## Work\n\n### Tools\n\nA fork\.\n\n#### Care\n/);
+    match(read('docs/plans/garden.md'), /\[Turn it\]\(turn-it\.md#turn-it\)/);
+  });
+
+  it('follows a line number in prose on a line that moves, and leaves one git cannot place', () => {
+    setup(GARDEN.replace('Turn the heap weekly.', 'Turn the heap weekly, before garden.md line 28.'));
+    write('docs/ref/loose.md', '# Loose\n\ngarden.md line 18\n');
+    const r = split('Compost', 'child', 'compost-heap');
+    const plan = read('docs/plans/garden.md').split('\n');
+    match(read('docs/plans/compost-heap.md'), new RegExp(`before garden\\.md line ${plan.indexOf('- [ ] Stake tomatoes') + 1}\\.`));
+    match(read('docs/ref/loose.md'), /garden\.md line 18/);
+    match(r.stdout, /left docs\/ref\/loose\.md:3 `garden\.md line 18`: the citing line is not committed/);
+  });
+
+  it('says how to order the child when the parent is an ordered hub, and what a section with no open box needs', () => {
+    setup(GARDEN.replace('related_plans:', 'hub:\n  - orchard.md\nrelated_plans:'));
+    match(split('Compost', 'child', 'compost-heap').stdout, /runlist hub add docs\/plans\/garden\.md docs\/plans\/compost-heap\.md/);
+    match(read('docs/plans/compost-heap.md'), /^next_step: .*every box it came with is done/m);
+  });
+
+  it('follows a plan named with a line number in prose', () => {
+    setup();
+    write('docs/ref/prose.md', '# Prose\n\nSee garden.md line 20 and lines 20-22 of `garden.md`.\n\nGarden, line 28 stays; [Garden](../plans/garden.md) line 22 moves; the garden lines the path.\n');
+    commit();
+    const r = split('Compost', 'child', 'compost-heap');
+    const prose = read('docs/ref/prose.md');
+    const child = read('docs/plans/compost-heap.md').split('\n');
+    const plan = read('docs/plans/garden.md').split('\n');
+    const at = (lines, text) => lines.findIndex(l => l.includes(text)) + 1;
+    ok(prose.includes(`See compost-heap.md line ${at(child, 'Turn it')} and lines ${at(child, 'Turn it')}-${at(child, 'Bought a fork')} of \`compost-heap.md\`.`), prose + r.stdout);
+    ok(prose.includes(`Garden, line ${at(plan, 'Stake tomatoes')} stays; [Compost](../plans/compost-heap.md) line ${at(child, 'Bought a fork')} moves; the garden lines the path.`), prose + r.stdout);
   });
 });
