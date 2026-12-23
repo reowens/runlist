@@ -15,6 +15,7 @@ import { regenIndex, renderLifecycleMutation } from './lifecycle.mjs';
 import { snapshotFile, replaceSnapshot, inspectTransactions, recoverAbandonedTransactions, transactionResolutionAdvice } from './atomic-mutation.mjs';
 import { planSetupCarry, applySetupCarry, cleanupSetupSourceDirectories, preConfigView, unmanagedCarryReferences } from './setup-carry.mjs';
 import { planHandoffsUpgrade } from './handoffs-mode.mjs';
+import { setupHandoffs } from './setup-handoffs.mjs';
 import { SETUP_PROMPT_ROUTING } from './naming.mjs';
 
 function regularOrMissing(file, directory = false) {
@@ -146,6 +147,7 @@ function inventory(config) {
 
 export async function setupWorker(request) {
   const { operation, cwd, configPath, choices } = request;
+  if (operation.startsWith('handoffs-')) return setupHandoffs(request);
   let config = await resolveConfig(cwd, configPath || undefined);
   const before = config;
   const existing = Boolean(config.configPath && existsSync(config.configPath));

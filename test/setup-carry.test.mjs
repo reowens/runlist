@@ -148,7 +148,7 @@ describe('setup carries runlist artifacts written before configuration', () => {
 
   it('carries by default after interactive confirmation', async () => {
     saved();
-    const answers = ['', '', '', '', '', '', 'yes'];
+    const answers = ['2', '', '', '', '', '', '', 'yes'];
     const { report } = await setup([], { interactive: true, ask: async () => answers.shift() ?? assert.fail('Unexpected question') });
     assert.equal(report.status, 'completed', JSON.stringify(report.failed));
     assert.equal(report.choices.carryPrompts, true);
@@ -388,7 +388,7 @@ describe('carry-over transaction safety', () => {
 
   it('refuses an artifact retagged during interactive confirmation before publishing a config', async () => {
     saved();
-    const answers = ['', '', '', '', '', ''];
+    const answers = ['2', '', '', '', '', '', ''];
     const { report } = await setup([], { interactive: true, ask: async () => {
       if (answers.length) return answers.shift();
       put('prompts/resume-fresh.md', '# User library\n');

@@ -20,7 +20,7 @@ const valueFlags = new Map([
 
 function parse(argv, config) {
   const choices = { docsRoot: null, promptTracking: config.configFound ? config.promptTracking : 'untracked',
-    selectPromptTracking: false, gitignore: false, host: 'none', firstPlan: null, currentState: null, nextStep: null, adopt: [], carryPrompts: true };
+    selectPromptTracking: false, purpose: null, gitignore: false, host: 'none', firstPlan: null, currentState: null, nextStep: null, adopt: [], carryPrompts: true };
   const flags = { yes: false, json: false };
   const seen = new Set();
   for (let i = 0; i < argv.length; i++) {
@@ -28,6 +28,11 @@ function parse(argv, config) {
     if (flag !== '--adopt' && seen.has(flag)) throw new Error(`Repeated setup flag: ${flag}`);
     seen.add(flag);
     if (flag === '--no-carry-prompts' && !equals.length) { choices.carryPrompts = false; continue; }
+    if (['--handoffs', '--planning'].includes(flag) && !equals.length) {
+      if (choices.purpose) throw new Error('Choose --handoffs or --planning, not both.');
+      choices.purpose = flag.slice(2);
+      continue;
+    }
     if (['--yes', '--json', '--gitignore'].includes(flag) && !equals.length) {
       if (flag === '--gitignore') choices.gitignore = true;
       else flags[flag.slice(2)] = true;
@@ -41,6 +46,10 @@ function parse(argv, config) {
     else choices[key] = value;
     if (key === 'promptTracking') choices.selectPromptTracking = true;
   }
+  // These only mean something to a project with plans and an index.
+  const planningFlags = ['--docs-root', '--first-plan', '--current-state', '--next-step', '--adopt', '--gitignore', '--no-carry-prompts'].filter(flag => seen.has(flag));
+  if (planningFlags.length && choices.purpose === 'handoffs') throw new Error(`${planningFlags.join(', ')} belong${planningFlags.length === 1 ? 's' : ''} to planning; --handoffs sets up saved handoffs only.`);
+  if (planningFlags.length) choices.purpose = 'planning';
   return { choices, flags, seen };
 }
 
@@ -182,6 +191,73 @@ async function collect(choices, seen, existing, ask) {
   }
 }
 
+const PURPOSE_QUESTION = `What should Runlist do here?
+  1  Save my place between sessions
+  2  Save my place and manage plans
+Choose 1 or 2 [1]: `;
+
+async function askPurpose(choices, ask) {
+  const value = await ask(PURPOSE_QUESTION);
+  if (value === null) throw new Error('SETUP_CANCELLED');
+  if (value && !['1', '2'].includes(value)) throw new Error('Choose 1 (save my place between sessions) or 2 (save my place and manage plans).');
+  choices.purpose = value === '2' ? 'planning' : 'handoffs';
+}
+
+/** `--handoffs`: src/setup-handoffs.mjs decides and writes; this previews, confirms and reports. */
+async function runHandoffsSetup({ choices, flags, seen, report, config, existing, cwd, session, dryRun, hostRunner, out, json }) {
+  if (!hosts.includes(choices.host)) throw new Error('--host must be none, claude, codex, or opencode.');
+  if (!policies.includes(choices.promptTracking)) throw new Error('--prompt-tracking must be untracked, tracked, or local.');
+  if (session && !seen.has('--host')) {
+    const value = await session.ask('Install a host integration: none/claude/codex/opencode [none]: ');
+    if (value === null) throw new Error('SETUP_CANCELLED');
+    choices.host = value || 'none';
+    if (!hosts.includes(choices.host)) throw new Error('--host must be none, claude, codex, or opencode.');
+  }
+  const request = { cwd, configPath: existing ? config.configPath : null, choices };
+  const prepared = runWorker({ ...request, operation: 'handoffs-prepare' }).data;
+  if (existing && choices.selectPromptTracking) throw new Error(`This project has a config. Change the setting with \`runlist config set promptTracking ${choices.promptTracking}\`.`);
+  if (prepared.kind === 'unfinished-move') throw new Error('An earlier runlist command left a move unfinished. `runlist doctor --transactions` shows it; finish it, then rerun setup.');
+  if (prepared.kind === 'create') {
+    report.actions.push({ id: 'handoffs', description: `Save handoffs in ${prepared.folder}, in ${PROMPT_DIR}/, with no plans folder and no index`, path: prepared.configPath, preview: prepared.content });
+    for (const move of prepared.moves) report.actions.push({ id: `carry:${move.from}`, description: `move ${move.from} → ${move.to}`, from: move.from, to: move.to, type: 'prompt' });
+    if (!prepared.git) report.notes.push({ description: 'This folder is not a Git repository. Its settings apply to every folder inside it' });
+  } else if (prepared.kind === 'planning-off') {
+    report.actions.push({ id: 'handoffs', description: `Turn planning off: ${prepared.plans} plan${prepared.plans === 1 ? ' stays' : 's stay'} on disk and runlist stops managing ${prepared.plans === 1 ? 'it' : 'them'}. Saved handoffs stay in ${PROMPT_DIR}/`, path: prepared.configPath,
+      preview: `Config before:\n${prepared.source}Config after:\n${prepared.content}` });
+  } else report.notes.push({ description: 'This project already saves handoffs only; nothing to set up', path: prepared.configPath });
+  if (choices.host !== 'none') {
+    const host = await hostRunner({ host: choices.host, dryRun: true, cwd, configPath: request.configPath });
+    report.checks.host = { host: choices.host, available: host.available, previewExitCode: host.status };
+    checkHostCli(report, cwd);
+    report.actions.push({ id: 'host', description: `Installer dry-run for selected ${choices.host} host; no integration was installed by this preview`, preview: `${host.stdout || ''}${host.stderr || ''}` });
+    if (!host.available) report.outstanding.push({ description: `${choices.host} CLI is unavailable; install/activation cannot be verified` });
+  }
+  if (dryRun || (!flags.yes && !session)) {
+    if (report.actions.length) report.outstanding.push({ description: 'Preview only; rerun with --yes and the selected flags to apply' });
+    return;
+  }
+  if (session && report.actions.length) {
+    render(report, out, false);
+    if (!/^(?:y|yes)$/i.test(await session.ask('Apply this setup preview? [y/N]: ') ?? '')) throw new Error('SETUP_CANCELLED');
+    if (JSON.stringify(runWorker({ ...request, operation: 'handoffs-prepare' }).data) !== JSON.stringify(prepared)) throw new Error('Setup sources changed during review; rerun to review a fresh preview.');
+  }
+  report.mode = 'apply';
+  if (prepared.kind !== 'already') {
+    runWorker({ ...request, operation: 'handoffs-apply', expectedSource: prepared.kind === 'create' ? prepared.content : prepared.source });
+    for (const { preview, ...action } of report.actions) if (action.id !== 'host') report.completed.push(action);
+  }
+  if (choices.host !== 'none') {
+    if (!report.checks.host.available) report.failed.push({ description: `${choices.host} CLI is unavailable; host install was not attempted` });
+    else {
+      const host = await hostRunner({ host: choices.host, dryRun: false, cwd, configPath: prepared.configPath });
+      if (host.status !== 0) report.failed.push({ description: `${choices.host} install failed (exit ${host.status})`, output: `${host.stdout || ''}${host.stderr || ''}` });
+      else report.completed.push({ id: 'host', description: `${choices.host} install verb completed`, output: `${host.stdout || ''}${host.stderr || ''}` });
+      report.outstanding.push({ description: `Reload/restart ${choices.host} (for Codex, start a new thread and review/trust hooks); live host activation remains unverified` });
+    }
+  }
+  report.status = report.failed.length ? 'partial' : 'completed';
+}
+
 function render(report, out, json) {
   if (json) { out.write(`${JSON.stringify(report, null, 2)}\n`); return; }
   out.write(`Setup ${report.status} (${report.mode})\n`);
@@ -223,8 +299,15 @@ export async function runSetup(argv, config, options = {}) {
     const interactive = options.interactive ?? Boolean(input.isTTY && prompts.isTTY);
     if (!flags.yes && !dryRun && !json && interactive) {
       session = options.ask ? { ask: options.ask, close() {} } : terminal(input, prompts);
-      await collect(choices, seen, existing, session.ask);
+      if (!existing && !choices.purpose) await askPurpose(choices, session.ask);
     }
+    if (choices.purpose === 'handoffs') {
+      await runHandoffsSetup({ choices, flags, seen, report, config, existing, cwd, session, dryRun, hostRunner, out, json });
+      if (report.failed.length) process.exitCode = 1;
+      render(report, out, json);
+      return report;
+    }
+    if (session) await collect(choices, seen, existing, session.ask);
     validate(choices, config, existing, upgrade, cwd);
     const configPath = existing ? config.configPath : null;
     const request = { cwd, configPath, choices };
@@ -297,6 +380,7 @@ export async function runSetup(argv, config, options = {}) {
     if (plan.layout.files.includes(config.indexPath) || !existing || plan.upgrade) report.actions.push({ id: 'index', description: 'Regenerate the configured generated index after selected changes', path: plan.layout.files.find(file => file === config.indexPath) || path.join(cwd, choices.docsRoot, 'docs.md') });
     if (dryRun || (!flags.yes && !session)) {
       report.outstanding.push({ description: 'Preview only; rerun with --yes and the selected flags to apply' });
+      if (!existing && !choices.purpose) report.notes.push({ description: 'This sets up plans too. To only save your place between sessions, use runlist setup --handoffs' });
       render(report, out, json);
       return report;
     }

@@ -180,10 +180,13 @@ function setupLine(created, dryRun) {
  * undone under those same roots (as setup does) before anything else, so no
  * config is ever written over it. Dry-run reports it and stops there
  * (`previewStopped`): what the save would then do depends on that move.
+ *
+ * `folder` is a project without Git that a person named (`runlist setup
+ * --handoffs`, src/setup-handoffs.mjs, which checks it): the config goes there.
  */
-export async function planHandoffsConfig(cwd, config, { home, dryRun = false, out = process.stderr } = {}) {
+export async function planHandoffsConfig(cwd, config, { home, dryRun = false, out = process.stderr, folder = null, promptTracking = 'untracked' } = {}) {
   if (config.configFound) return null;
-  const anchor = handoffsAnchor(cwd, { home });
+  const anchor = folder ? { top: folder } : handoffsAnchor(cwd, { home });
   if (anchor.refusal) {
     // No config is created outside Git, so nothing can be hidden; a folder an
     // older version saved handoffs or plans in keeps working as it did.
@@ -191,7 +194,7 @@ export async function planHandoffsConfig(cwd, config, { home, dryRun = false, ou
     die(anchor.refusal);
   }
   const top = anchor.top;
-  const verified = verifyGitWorktree(cwd, top);
+  const verified = folder ? {} : verifyGitWorktree(cwd, top);
   if (verified.refusal) die(verified.refusal);
   const before = withScanExclusions(path.resolve(config.docsRoot) === path.resolve(top) ? config : await resolveConfig(top));
   if (await finishPreConfigMoves(before, { dryRun, out })) return { previewStopped: true };
@@ -201,7 +204,7 @@ export async function planHandoffsConfig(cwd, config, { home, dryRun = false, ou
   const guardConfig = { repoRoot: top };
   authorizeRepoGeneratedPath(promptDir, guardConfig, { kind: 'Handoffs prompt folder' });
   authorizeRepoGeneratedPath(configPath, guardConfig, { kind: 'Handoffs config' });
-  const proposed = await resolveConfig(cwd, configPath, { exports: { mode: 'handoffs', root: PROMPT_DIR, promptTracking: 'untracked' } });
+  const proposed = await resolveConfig(cwd, configPath, { exports: { mode: 'handoffs', root: PROMPT_DIR, promptTracking } });
   proposed.configWarnings = [];
   // The root prompts/ older builds saved in, at any depth: its prompts are
   // carried with setup's transactional carry. Anything else saved before
@@ -210,7 +213,7 @@ export async function planHandoffsConfig(cwd, config, { home, dryRun = false, ou
   if (carry.outstanding.length) die(carryRefusal(carry.outstanding));
   const moved = carry.moves.map(({ from, to }) => ({ from, to }));
   const created = { config: HANDOFFS_CONFIG_FILE, promptDirectory: PROMPT_DIR, moved, created: false };
-  return { top, cwd, promptRoot: PROMPT_DIR, promptDir, configPath, source: handoffsConfigSource(), config: proposed,
+  return { top, cwd, promptRoot: PROMPT_DIR, promptDir, configPath, source: handoffsConfigSource(promptTracking), config: proposed,
     carry, created, promptDirExists: isDirectory(promptDir), dryRunLine: setupLine(created, true) };
 }
 

@@ -341,21 +341,21 @@ describe('setup validates the whole selection before writes', () => {
 describe('interactive setup cancellation and confirmation', () => {
   it('collects and validates every choice before confirmation or writes', async () => {
     const before = snapshot();
-    const answers = ['notes', 'tracked', 'yes', 'none', 'bootstrap', 'The project has no document workflow yet.', 'Write a specification for the first release.', '', 'no'];
+    const answers = ['2', 'notes', 'tracked', 'yes', 'none', 'bootstrap', 'The project has no document workflow yet.', 'Write a specification for the first release.', '', 'no'];
     let count = 0;
     const { report } = await setup([], { interactive: true, ask(question) {
       assert.deepEqual(snapshot(), before, `Unexpected write at question ${question}`);
       count++;
       return Promise.resolve(answers.shift() ?? null);
     } });
-    assert.equal(count, 9);
+    assert.equal(count, 10);
     assert.equal(report.status, 'cancelled');
     assert.deepEqual(snapshot(), before);
   });
 
   it('applies only after an affirmative confirmation of the concrete preview', async () => {
     const before = snapshot();
-    const answers = ['notes', '', '', '', '', '', 'yes'];
+    const answers = ['2', 'notes', '', '', '', '', '', 'yes'];
     const { report, output } = await setup([], { interactive: true, ask(question) {
       assert.deepEqual(snapshot(), before);
       if (question.startsWith('Apply')) assert.equal(answers.length, 1);
@@ -367,7 +367,7 @@ describe('interactive setup cancellation and confirmation', () => {
     assert.match(output, /Setup completed/);
   });
 
-  for (const answers of [[], ['docs', 'untracked', 'no', 'none', '', ''], ['cancel']]) {
+  for (const answers of [[], ['2', 'docs', 'untracked', 'no', 'none', '', ''], ['1'], ['1', ''], ['cancel']]) {
     it(`handles EOF/cancellation after ${answers.length} answers without writes or hanging`, async () => {
       const before = snapshot();
       const input = Readable.from(answers.map(answer => `${answer}\n`));
