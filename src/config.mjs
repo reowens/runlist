@@ -27,6 +27,10 @@ const DEFAULTS = {
   // scan never reaches the project's own docs; this flag only changes wording
   // and refuses plan verbs. `runlist setup` flips it to 'plans'.
   mode: 'plans',
+  // In handoffs mode: 'list' keeps every saved handoff until it is resumed;
+  // 'single' keeps one, and saving archives the one before it
+  // (src/single-handoff.mjs). Projects that use plans always keep the list.
+  handoffs: 'list',
   root: '.',
   promptTracking: 'untracked',
   archiveDir: 'archived',
@@ -834,6 +838,13 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
   if (config.mode === 'handoffs' || config.mode === 'plans') mode = config.mode;
   else earlyWarnings.push(`Config: mode must be 'plans' or 'handoffs'; ignoring \`${config.mode}\`.`);
 
+  let handoffs = 'list';
+  if (config.handoffs !== 'single' && config.handoffs !== 'list') {
+    earlyWarnings.push(`Config: handoffs must be 'single' or 'list'; ignoring \`${config.handoffs}\`.`);
+  } else if (config.handoffs === 'single' && mode !== 'handoffs') {
+    earlyWarnings.push("Config: handoffs 'single' applies only with mode 'handoffs'; a project that uses plans keeps the list.");
+  } else handoffs = config.handoffs;
+
   const configWarnings = [...earlyWarnings, ...validateConfig(userConfig, config, validStatuses, indexPath)];
 
   return {
@@ -851,6 +862,7 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
     workspace: configPath ? await workspaceForRepo(repoRoot) : null,
     mode,
     planning: mode !== 'handoffs',
+    handoffs,
     promptTracking: config.promptTracking,
     promptTrackingSource,
     settingSources: {

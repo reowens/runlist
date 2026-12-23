@@ -13,6 +13,7 @@ import { assertPlanMutationAuthorized, authoritativeSessionId, listOwnedPlans, r
 import { builtinHandoffTemplate, parentPromptName } from './prompt-handoff.mjs';
 import { readTemplateStore, templateFile } from './template-store.mjs';
 import { isGitIgnored, gitCommitPaths, literalGitPathspec } from './git.mjs';
+import { keepsOneHandoff, saveSingleHandoff } from './single-handoff.mjs';
 import { assertPublishedPromptFolder, carriedOnto, carryLegacyPrompts, existsAfterCarry, isHandoffsMode, planHandoffsConfig, publishHandoffsConfig, readsAsHandoffsOnly } from './handoffs-mode.mjs';
 
 // `runlist baton` is the one-command handoff: save the resume prompt AND release
@@ -375,6 +376,9 @@ export async function runBaton(argv, config, opts = {}) {
     replacement = null;
   }
 
+  // One handoff kept (src/single-handoff.mjs): which one this replaces is
+  // decided inside that save, under its lock.
+  const single = !planPath && !subagent && keepsOneHandoff(config);
   let repoPath = null;
   let oldStatus = null;
   let ownershipPath = null;
@@ -439,7 +443,7 @@ export async function runBaton(argv, config, opts = {}) {
     if (!dryRun) ensurePlanCompletionBeforeRelease(repoPath, config, { testHooks: opts.testHooks });
     else if (planHasPendingCompletion(repoPath, config)) process.stderr.write(`${dim('[dry-run]')} Pending claim completion would block this release.\n`);
   } else {
-    resolvePending();
+    if (!single) resolvePending();
     // The skill's rule is "own an in-session plan → no slug"; a session that
     // picked a slug anyway is told its plan stays claimed. Child handoffs under
     // a parent's plan use a slug on purpose.
@@ -481,11 +485,25 @@ export async function runBaton(argv, config, opts = {}) {
   let statusChanged = false;
   let promptRepoPath = null;
   let newResult = null;
+  let singleSave = null;
   const muted = [];
   const originalStdoutWrite = process.stdout.write;
   if (json) process.stdout.write = chunk => { muted.push(String(chunk)); return true; };
   try {
-  if (!planPath) {
+  if (single) {
+    const saved = saveSingleHandoff({ name: slugBase, body, parentPrompt, sameContent: old => {
+      const fm = parseSimpleFrontmatter(extractFrontmatter(old.source).frontmatter);
+      return old.body.trim() === draft.body.trim() && Object.entries(draftFm).every(([key, value]) => JSON.stringify(fm[key]) === JSON.stringify(value));
+    } }, config, { replace, dryRun, testHooks: opts.testHooks });
+    promptRepoPath = saved.path;
+    createdSlug = path.basename(promptRepoPath, '.md');
+    singleSave = saved;
+    if (saved.replaced || saved.alreadyCurrent) {
+      replacement = { oldRepoPath: saved.replaced?.from ?? saved.path, alreadyCurrent: saved.alreadyCurrent,
+        archivedPath: saved.replaced ? path.resolve(config.repoRoot, saved.replaced.to) : null };
+    }
+    newResult = { sessionFiles: [promptRepoPath, ...(saved.replaced ? [saved.replaced.to] : [])] };
+  } else if (!planPath) {
     const promptName = replacement ? path.basename(replacement.oldPath, '.md') : slugBase;
     const prepared = preparePromptDocument(promptName, body, config, { parentPrompt, dryRun });
     if (replacement) {
@@ -540,7 +558,10 @@ export async function runBaton(argv, config, opts = {}) {
     if (json) process.stdout.write = originalStdoutWrite;
   }
 
-  if (!dryRun && replacement && !replacement.alreadyCurrent) {
+  if (!dryRun && singleSave && !singleSave.alreadyCurrent) {
+    try { config.hooks.onNew?.({ path: promptRepoPath, status: 'pending', title: createdSlug, type: 'prompt' }); }
+    catch (err) { warn(`Hook 'onNew' threw: ${err.message}`); }
+  } else if (!dryRun && replacement && !replacement.alreadyCurrent) {
     const archivedRepoPath = toRepoPath(replacement.archivedPath, config.repoRoot);
     try { config.hooks.onArchive?.({ path: archivedRepoPath, oldStatus: 'pending' }, { oldPath: replacement.oldRepoPath, newPath: archivedRepoPath }); }
     catch (err) { warn(`Hook 'onArchive' threw: ${err.message}`); }

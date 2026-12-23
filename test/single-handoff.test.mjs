@@ -1,0 +1,172 @@
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
+
+const bin = path.resolve(import.meta.dirname, '../bin/runlist.mjs');
+const SINGLE = "export const mode = 'handoffs';\nexport const handoffs = 'single';\nexport const root = 'docs/prompts';\n";
+let repo, home;
+
+beforeEach(() => {
+  repo = mkdtempSync(path.join(os.tmpdir(), 'runlist-single-'));
+  home = mkdtempSync(path.join(os.tmpdir(), 'runlist-single-home-'));
+  assert.equal(spawnSync('git', ['init', '-q'], { cwd: repo }).status, 0);
+  writeFileSync(path.join(repo, 'runlist.config.mjs'), SINGLE);
+});
+afterEach(() => {
+  rmSync(repo, { recursive: true, force: true });
+  rmSync(home, { recursive: true, force: true });
+});
+
+function env(session, extra = {}) {
+  const base = { ...process.env, RUNLIST_SESSION_ID: session, HOME: home, USERPROFILE: home, NO_COLOR: '1', FORCE_COLOR: '0', ...extra };
+  for (const name of ['CLAUDE_PID', 'OPENCODE_PID', 'DOTMD_SESSION_PID', 'RUNLIST_PARENT_PROMPT']) if (!(name in extra)) delete base[name];
+  return base;
+}
+function draft(text) {
+  const file = path.join(home, `${text.replace(/\W+/g, '-')}.md`);
+  writeFileSync(file, `${text}\n`);
+  return `@${file}`;
+}
+const cli = (args, { session = 'one', extra } = {}) => spawnSync(process.execPath, [bin, ...args], { cwd: repo, encoding: 'utf8', timeout: 30000, env: env(session, extra) });
+function ok(args, opts) {
+  const result = cli(args, opts);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  return result;
+}
+function files(directory = 'docs/prompts') {
+  const at = path.join(repo, directory);
+  if (!existsSync(at)) return [];
+  return readdirSync(at, { withFileTypes: true }).filter(entry => entry.isFile()).map(entry => entry.name).sort();
+}
+const read = file => readFileSync(path.join(repo, file), 'utf8');
+function prompt(name, fields = 'status: pending', text = name) {
+  mkdirSync(path.join(repo, 'docs/prompts'), { recursive: true });
+  writeFileSync(path.join(repo, `docs/prompts/${name}.md`), `---\ntype: prompt\n${fields}\ncreated: 2026-01-01T00:00:00Z\n---\n\n${text}\n`);
+}
+
+describe("handoffs: 'single' keeps one saved handoff", () => {
+  it('3 saves leave 1 waiting and 2 archived, each naming what it replaced', () => {
+    ok(['baton', 'header', draft('Next: header')]);
+    assert.match(ok(['baton', 'footer', draft('Next: footer')]).stderr, /preserved: docs\/prompts\/archived\/resume-header\.md[\s\S]*Saved prompt: resume-footer\n$/);
+    const third = JSON.parse(ok(['baton', 'sidebar', draft('Next: sidebar'), '--json']).stdout);
+    assert.deepEqual(third.replacement, { previousPrompt: 'docs/prompts/resume-footer.md', archivedPrompt: 'docs/prompts/archived/resume-footer.md', pendingPrompt: 'docs/prompts/resume-sidebar.md', alreadyCurrent: false });
+    assert.deepEqual(files(), ['resume-sidebar.md']);
+    assert.deepEqual(files('docs/prompts/archived'), ['resume-footer.md', 'resume-header.md']);
+    assert.match(read('docs/prompts/archived/resume-header.md'), /^status: archived$/m);
+    assert.match(ok(['use'], { session: 'two' }).stdout, /Next: sidebar/);
+    assert.deepEqual(files(), []);
+  });
+
+  it('keeps every earlier text when one name is saved again, and changes nothing for the same text', () => {
+    ok(['baton', 'header', draft('Next: first')]);
+    ok(['baton', 'header', draft('Next: second')]);
+    ok(['baton', 'header', draft('Next: third')]);
+    assert.match(read('docs/prompts/resume-header.md'), /Next: third/);
+    assert.deepEqual(files('docs/prompts/archived').map(name => /Next: \w+/.exec(read(`docs/prompts/archived/${name}`))[0]).sort(), ['Next: first', 'Next: second']);
+    const before = read('docs/prompts/resume-header.md');
+    assert.match(ok(['baton', 'header', draft('Next: third')]).stderr, /Handoff kept/);
+    assert.equal(read('docs/prompts/resume-header.md'), before);
+    assert.equal(files('docs/prompts/archived').length, 2);
+  });
+
+  it('sessions saving at once leave 1 waiting and lose none', async () => {
+    const names = ['alpha', 'bravo', 'charlie', 'delta'];
+    const drafts = names.map(name => draft(`Next: ${name}`));
+    const results = await Promise.all(names.map((name, i) => new Promise(resolve => {
+      const child = spawn(process.execPath, [bin, 'baton', name, drafts[i]], { cwd: repo, env: env(`session-${name}`), stdio: ['ignore', 'pipe', 'pipe'] });
+      let output = '';
+      child.stdout.on('data', chunk => { output += chunk; });
+      child.stderr.on('data', chunk => { output += chunk; });
+      child.on('close', status => resolve({ name, status, output }));
+    })));
+    // A save that waited too long for its turn is refused, never half made.
+    const saved = results.filter(result => result.status === 0);
+    assert.ok(saved.length >= 1, results.map(result => result.output).join('\n'));
+    for (const result of results.filter(item => item.status !== 0)) assert.match(result.output, /Timed out after/);
+    assert.equal(files().length, 1);
+    assert.deepEqual([...files(), ...files('docs/prompts/archived')].sort(), saved.map(({ name }) => `resume-${name}.md`).sort());
+  });
+
+  it('dry-run says what it would replace and writes nothing', () => {
+    ok(['baton', 'header', draft('Next: header')]);
+    const result = JSON.parse(ok(['baton', 'footer', draft('Next: footer'), '--dry-run', '--json']).stdout);
+    assert.equal(result.replacement.archivedPrompt, 'docs/prompts/archived/resume-header.md');
+    assert.deepEqual(files(), ['resume-header.md']);
+    assert.deepEqual(files('docs/prompts/archived'), []);
+  });
+
+  it('never archives a held prompt or a parent for its subagent, nor a subagent handoff for its parent', () => {
+    prompt('later', 'status: held');
+    ok(['baton', 'header', draft('Next: header')]);
+    ok(['baton', '--subagent', 'measure', draft('Next: measure'), '--parent', 'resume-header']);
+    assert.deepEqual(files(), ['later.md', 'resume-header.md', 'subagent-measure.md']);
+    ok(['baton', 'footer', draft('Next: footer')]);
+    assert.deepEqual(files(), ['later.md', 'resume-footer.md', 'subagent-measure.md']);
+  });
+
+  it('refuses while several are waiting, naming them, and leaves them alone', () => {
+    prompt('resume-header'); prompt('resume-footer');
+    const result = cli(['baton', 'sidebar', draft('Next: sidebar')]);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /2 are waiting:\n {2}docs\/prompts\/resume-footer\.md\n {2}docs\/prompts\/resume-header\.md/);
+    assert.deepEqual(files(), ['resume-footer.md', 'resume-header.md']);
+    ok(['prompts', 'archive', 'resume-footer']);
+    ok(['baton', 'sidebar', draft('Next: sidebar')]);
+    assert.deepEqual(files(), ['resume-sidebar.md']);
+  });
+
+  it('asks before replacing a handoff another open session saved; --replace goes ahead', () => {
+    const open = { RUNLIST_SESSION_PID: String(process.pid) };
+    ok(['baton', 'header', draft('Next: header')], { session: 'one', extra: open });
+    const refused = cli(['baton', 'footer', draft('Next: footer')], { session: 'two' });
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /another session that is still open[\s\S]*--replace/);
+    assert.deepEqual(files(), ['resume-header.md']);
+    ok(['baton', 'footer', draft('Next: footer'), '--replace'], { session: 'two' });
+    assert.deepEqual(files(), ['resume-footer.md']);
+  });
+
+  it('does not ask when the session that saved it has ended, or runs in the same process', () => {
+    const ended = spawnSync(process.execPath, ['-e', 'console.log(process.pid)'], { encoding: 'utf8' }).stdout.trim();
+    ok(['baton', 'header', draft('Next: header')], { session: 'one', extra: { RUNLIST_SESSION_PID: ended } });
+    ok(['baton', 'footer', draft('Next: footer')], { session: 'two' });
+    const shared = { RUNLIST_SESSION_PID: String(process.pid) };
+    ok(['baton', 'header', draft('Next: again')], { session: 'three', extra: shared });
+    ok(['baton', 'footer', draft('Next: more')], { session: 'four', extra: shared });
+    assert.deepEqual(files(), ['resume-footer.md']);
+  });
+
+  it('runlist new prompt saves the first one and refuses a second', () => {
+    ok(['new', 'prompt', 'header', 'Next: header']);
+    const result = cli(['new', 'prompt', 'footer', 'Next: footer']);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /keeps one saved handoff, and docs\/prompts\/header\.md is waiting/);
+    assert.deepEqual(files(), ['header.md']);
+  });
+});
+
+describe('the handoffs setting', () => {
+  it("without it, and with 'list', every handoff is kept", () => {
+    for (const config of [SINGLE.replace(/export const handoffs.*\n/, ''), SINGLE.replace("'single'", "'list'")]) {
+      rmSync(path.join(repo, 'docs'), { recursive: true, force: true });
+      writeFileSync(path.join(repo, 'runlist.config.mjs'), config);
+      ok(['baton', 'header', draft('Next: header')]);
+      ok(['baton', 'footer', draft('Next: footer')]);
+      assert.deepEqual(files(), ['resume-footer.md', 'resume-header.md']);
+    }
+  });
+
+  it('names an unknown value, and a project that uses plans keeps the list', () => {
+    mkdirSync(path.join(repo, 'docs'), { recursive: true });
+    writeFileSync(path.join(repo, 'runlist.config.mjs'), SINGLE.replace("'single'", "'one'"));
+    assert.match(cli(['check']).stdout + cli(['check']).stderr, /handoffs must be 'single' or 'list'; ignoring `one`/);
+    writeFileSync(path.join(repo, 'runlist.config.mjs'), "export const root = 'docs';\nexport const handoffs = 'single';\n");
+    assert.match(cli(['check']).stdout + cli(['check']).stderr, /a project that uses plans keeps the list/);
+    ok(['baton', 'header', draft('Next: header')]);
+    ok(['baton', 'footer', draft('Next: footer')]);
+    assert.deepEqual(files(), ['resume-footer.md', 'resume-header.md']);
+  });
+});
