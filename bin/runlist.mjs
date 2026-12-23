@@ -803,8 +803,9 @@ Options:
                          (deduped, sorted, repo-relative). Lets agents do
                           \`git add\` with the exact set instead of guessing.
   --force                Recover another session's plan (explicit path required).
-  --closeout-template    If the plan lacks \`## Closeout\`, add a template
-                         in place and stop. Fill it in, then rerun archive.
+  --closeout-template    If the plan lacks \`## Closeout\`, add the one from
+                         your plan template (or the standard one) in place
+                         and stop. Fill it in, then rerun archive.
                          A completed closeout is preserved when archiving.
   --dry-run, -n          Preview changes without writing anything.`,
 

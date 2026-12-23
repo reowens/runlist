@@ -4,6 +4,8 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 
 ## Unreleased
 
+- `runlist archive <file> --closeout-template` now adds the `## Closeout` from your own plan template when it has one, with its subheadings and comments. Placeholder text is added as comments, so archive still refuses until someone fills the closeout in. Without one, or if the template cannot be read, the standard closeout is added as before.
+
 - The Claude Code skill description now names `plans` as the first step, matching the workflow it teaches. `runlist briefing` stays the comprehensive view.
 
 ## 0.119.0 — 2026-12-20

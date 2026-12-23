@@ -144,6 +144,7 @@ export function boxMark(line) {
 function eachLiveLine(lines, visit, { keepInlineText = false } = {}) {
   let inComment = false;
   eachUnfencedLine(lines, (line, i) => {
+    const startsInComment = inComment;
     let rest = line, live = '';
     while (rest) {
       if (inComment) {
@@ -156,28 +157,54 @@ function eachLiveLine(lines, visit, { keepInlineText = false } = {}) {
         live += rest.slice(0, start); inComment = true; rest = rest.slice(start + 4);
       }
     }
-    if (keepInlineText || live === line) visit(live, i);
+    if (keepInlineText || live === line) visit(live, i, { startsInComment, endsInComment: inComment });
   });
 }
 
 // A plan can use prose or bullets. The new-plan comment and the empty
 // labels from archive --closeout-template are instructions, not a result.
+function isCloseoutOutcome(line) {
+  if (/^#{3,6}\s/.test(line)) return false;
+  const text = line.replace(/[*_`]/g, '').trim()
+    .replace(/^[-+]\s+/, '').replace(/^(outcomes?|key commits?|deferrals?)\s*:\s*/i, '');
+  if (/^>\s*Filled on archiv(?:e|al):/i.test(text)) return false;
+  return /[\p{L}\p{N}]/u.test(text) && !/^(?:todo|tbd|pending|fixme)\b[\s.!:…-]*$/i.test(text);
+}
+
+// `startLine` and `endLine` bound the first closeout: its heading, and the
+// next H1 or H2 (or the end of the body).
 export function inspectCloseout(body) {
-  let present = false, complete = false, inCloseout = false, historyLine = null;
-  eachLiveLine(body.split('\n'), (line, i) => {
+  let present = false, complete = false, inCloseout = false, historyLine = null, startLine = null, endLine = null;
+  const lines = body.split('\n');
+  eachLiveLine(lines, (line, i) => {
     if (/^#{1,2}(?:\s|$)/.test(line)) {
+      if (inCloseout) endLine ??= i;
       inCloseout = /^##\s+Closeout(?:\s+[-–—]\s+.+|\s*#*)$/i.test(line);
-      if (inCloseout) present = true;
+      if (inCloseout) { present = true; startLine ??= i; }
       if (/^##\s+Version History\s*#*\s*$/i.test(line)) historyLine ??= i;
       return;
     }
-    if (!inCloseout || complete || /^#{3,6}\s/.test(line)) return;
-    const text = line.replace(/[*_`]/g, '').trim()
-      .replace(/^[-+]\s+/, '').replace(/^(outcomes?|key commits?|deferrals?)\s*:\s*/i, '');
-    if (/^>\s*Filled on archiv(?:e|al):/i.test(text)) return;
-    if (/[\p{L}\p{N}]/u.test(text) && !/^(?:todo|tbd|pending|fixme)\b[\s.!:…-]*$/i.test(text)) complete = true;
+    if (inCloseout && isCloseoutOutcome(line)) complete = true;
   }, { keepInlineText: true });
-  return { present, complete, historyLine };
+  if (present) endLine ??= lines.length;
+  return { present, complete, historyLine, startLine, endLine };
+}
+
+// A template's own closeout as an unfilled section, or null when it has none.
+// Text that would count as an outcome goes in as a comment, so a plan nobody
+// has filled in is still refused.
+export function closeoutScaffold(templateBody) {
+  const body = templateBody.replace(/\r\n?/g, '\n');
+  const { present, startLine, endLine } = inspectCloseout(body);
+  if (!present) return null;
+  const lines = body.split('\n').slice(startLine, endLine);
+  const scaffold = [...lines];
+  eachLiveLine(lines, (live, i, { startsInComment, endsInComment }) => {
+    if (i === 0 || !isCloseoutOutcome(live)) return;
+    const text = lines[i].replace(/\s*(?:<!--|-->)\s*/g, ' ').trim();
+    scaffold[i] = `${startsInComment ? '' : '<!-- '}${text}${endsInComment ? '' : ' -->'}`;
+  }, { keepInlineText: true });
+  return `${scaffold.join('\n').trimEnd()}\n`;
 }
 
 // Checklist boxes outside code fences and comments, with body-relative

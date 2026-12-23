@@ -1111,6 +1111,8 @@ index.
 Before archiving a plan, write a short outcome under `## Closeout`. If the
 section is missing, `runlist archive <file> --closeout-template` adds it and
 leaves the plan in place. Fill it in and run `runlist archive <file>` again.
+If your plan template has its own `## Closeout`, that section is added, with any
+placeholder text turned into comments; otherwise the standard one is.
 Comments, empty template labels and a `--note` in Version History do not count.
 This requirement also applies to `set archived` and bulk archives.
 

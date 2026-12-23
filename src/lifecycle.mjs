@@ -13,6 +13,7 @@ import { green, dim } from './color.mjs';
 import { isInteractive, promptChoice } from './prompt.mjs';
 import { buildCard, renderCard } from './pickup-card.mjs';
 import { walkSections, findSection, walkChecklist, inspectCloseout } from './section.mjs';
+import { CLOSEOUT_SKELETON, describeCloseoutSource, projectCloseout } from './closeout.mjs';
 import { authorizeManagedDestination, authorizeManagedSource, authorizeManagedSweep } from './managed-path.mjs';
 import { withPathLocks, snapshotFile, replaceSnapshot, moveFileAtomic, mutateFile, mutateFileSet } from './atomic-mutation.mjs';
 import { configuredReferenceFields, createReferenceIdentitySet, rewriteDocumentReferences } from './reference-planner.mjs';
@@ -390,24 +391,12 @@ export function assertPlanArchivable(fm, body, repoPath, config) {
   }
 }
 
-// Closeout skeleton injected by `runlist archive --closeout-template`. Loose
-// bullet shape (not sub-headings) matches the freeform prose-and-bullets style
-// of existing in-repo closeouts — agents replace bullets with prose when that
-// flows better. The HTML comment is the agent-facing prompt.
-const CLOSEOUT_SKELETON = `## Closeout
-
-<!-- Fill in below. Replace bullets with prose if that flows better. -->
-- **Outcomes:**
-- **Key commits:**
-- **Deferrals:**
-`;
-
 // Plans where to inject the closeout skeleton without writing anything. Returns:
 //   { action: 'skip' }                          — section already present
 //   { action: 'inject', placement, newBody }    — built body with skeleton inserted
 // Placement: just before `## Version History` (so the closeout reads as work
 // content, not appendix); falls back to end-of-body if VH is absent.
-export function planCloseoutInjection(body) {
+export function planCloseoutInjection(body, closeout = CLOSEOUT_SKELETON) {
   const { present, historyLine } = inspectCloseout(body);
   if (present) return { action: 'skip' };
   if (historyLine !== null) {
@@ -417,14 +406,14 @@ export function planCloseoutInjection(body) {
     return {
       action: 'inject',
       placement: 'before `## Version History`',
-      newBody: `${before}\n\n${CLOSEOUT_SKELETON}\n${rest}`,
+      newBody: `${before}\n\n${closeout}\n${rest}`,
     };
   }
   const trimmed = body.replace(/\s+$/, '');
   return {
     action: 'inject',
     placement: 'end of body',
-    newBody: `${trimmed}\n\n${CLOSEOUT_SKELETON}`,
+    newBody: `${trimmed}\n\n${closeout}`,
   };
 }
 
@@ -890,12 +879,16 @@ export function runArchive(argv, config, opts = {}) {
   if (asString(parsed.type) === 'plan' && closeoutAction?.action === 'inject') {
     // Scaffolding is a separate edit. Keep the status, claim and references intact.
     if (!dryRun) {
+      const closeout = projectCloseout({ frontmatter: parsed, body, filePath }, config);
+      const { newBody } = planCloseoutInjection(body, closeout);
       mutateFile(filePath, { repoRoot: config.repoRoot }, current => {
         if (current !== raw) throw new Error(`${archiveRepoPath} changed while preparing the closeout. Retry.`);
-        return renderLifecycleMutation(current, {}, null, { bodyTransform: () => closeoutAction.newBody });
+        return renderLifecycleMutation(current, {}, null, { bodyTransform: () => newBody });
       });
     }
     out.write(`${dryRun ? '[dry-run] Would inject' : 'Injected'} \`## Closeout\` template in ${archiveRepoPath} (${closeoutAction.placement}). Plan remains in place. Fill it in and rerun archive.\n`);
+    const source = dryRun ? describeCloseoutSource(config) : null;
+    if (source) out.write(`${dim('[dry-run]')} The closeout would come ${source}.\n`);
     if (!dryRun && showFiles) emitFilesFooter([archiveRepoPath], config);
     return { action: 'template', dryRun, touched: dryRun ? [] : [archiveRepoPath] };
   }

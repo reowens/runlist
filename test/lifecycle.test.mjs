@@ -410,6 +410,110 @@ describe('archive --closeout-template (issue #10 finding #5)', () => {
   });
 });
 
+describe('archive --closeout-template uses the closeout in the project\'s plan template', () => {
+  const bin = path.resolve(import.meta.dirname, '..', 'bin', 'runlist.mjs');
+  const run = (...args) => spawnSync(process.execPath, [bin, ...args], { cwd: tmpDir, encoding: 'utf8' });
+  const planBody = '# Ship It\n\n## Problem\nBody.\n\n## Version History\n- 2026-05-26 created.\n';
+  // `template` is the source of the config's `templates.plan` object.
+  function setup(template, { type = 'plan', body = planBody } = {}) {
+    const docsDir = setupProject();
+    writeFileSync(path.join(tmpDir, 'dotmd.config.mjs'),
+      `import { writeFileSync } from 'node:fs';\nexport const root = 'docs';\n${template ? `export const templates = { plan: ${template} };\n` : ''}`);
+    return writeDoc(docsDir, 'ship-it.md', `type: ${type}\nstatus: active\nupdated: 2026-05-26`, body);
+  }
+  const returning = text => `{ body: (title, ctx) => ${JSON.stringify(text)}.replace('TITLE', title + ' ' + ctx.status) }`;
+  const closeoutOf = file => {
+    const text = readFileSync(file, 'utf8');
+    return text.slice(text.indexOf('## Closeout'), text.indexOf('## Version History'));
+  };
+  const archivedPath = () => path.join(tmpDir, 'docs', 'archived', 'ship-it.md');
+
+  it('adds the whole section and nothing around it', () => {
+    const closeout = '## Closeout\n\n<!-- What shipped for TITLE,\n## not a heading\nand why. -->\n\n### Follow-ups\n\n<!-- Up to 5 lines. -->\n';
+    const file = setup(returning(`# T\n\n## Problem\n\nTemplate problem\n\n${closeout}\n## Appendix\n\nTemplate appendix\n`));
+    const result = run('archive', file, '--closeout-template');
+    strictEqual(result.status, 0, result.stderr);
+    strictEqual(closeoutOf(file), `${closeout.replace('TITLE', 'Ship It active')}\n`);
+    const text = readFileSync(file, 'utf8');
+    ok(!/Template (problem|appendix)|\*\*Outcomes:\*\*/.test(text), text);
+    strictEqual(run('archive', file).status, 1, 'an unfilled closeout is refused');
+    writeFileSync(file, text.replace('### Follow-ups', 'Shipped the export.\n\n### Follow-ups'));
+    strictEqual(run('archive', file).status, 0);
+    ok(existsSync(archivedPath()));
+  });
+
+  it('adds placeholder text as comments, so archive refuses until someone fills it in', () => {
+    const file = setup(returning([
+      '# T', '', '## Closeout', '', 'Say what shipped.', '- **Lessons:** <!-- up to 5 -->', '- **Commits:** <!-- one',
+      'per line --> then the deploy', '- **Outcomes:**', '- [ ] Told the team', '| Item | Result |', '',
+    ].join('\n')));
+    strictEqual(run('archive', file, '--closeout-template').status, 0);
+    strictEqual(closeoutOf(file), [
+      '## Closeout', '', '<!-- Say what shipped. -->', '<!-- - **Lessons:** up to 5 -->', '<!-- - **Commits:** one',
+      'per line then the deploy -->', '- **Outcomes:**', '<!-- - [ ] Told the team -->', '<!-- | Item | Result | -->', '', '',
+    ].join('\n'));
+    const retry = run('archive', file);
+    strictEqual(retry.status, 1);
+    match(retry.stderr, /Complete `## Closeout`/);
+    writeFileSync(file, readFileSync(file, 'utf8').replace('**Outcomes:**', '**Outcomes:** Shipped the export.'));
+    strictEqual(run('archive', file).status, 0);
+    ok(existsSync(archivedPath()));
+  });
+
+  it('reads a Markdown plan template', () => {
+    const file = setup(null);
+    writeFileSync(path.join(tmpDir, 'runlist.templates.json'), JSON.stringify({ version: 1, templates: { plan: {
+      source: '---\ntype: plan\nstatus: {{status}}\ncreated: {{date}}\nupdated: {{date}}\n---\n# {{title}}\n\n{{body}}\n\n## Closeout\n\n### Results for {{title}}\n',
+    } } }));
+    const preview = run('archive', file, '--closeout-template', '--dry-run');
+    match(preview.stdout, /would come from the project's plan template, or the standard one if it has none\./);
+    const result = run('archive', file, '--closeout-template');
+    strictEqual(result.status, 0, result.stderr);
+    strictEqual(closeoutOf(file), '## Closeout\n\n### Results for Ship It\n\n');
+  });
+
+  it('adds the standard closeout when the template has none or cannot be read', () => {
+    for (const [template, warning] of [
+      ["{ description: 'Ours' }", null],
+      [returning('# T\n\n## Problem\n'), null],
+      ["{ body: () => { throw new Error('no owner set'); } }", /no owner set/],
+      ['{ body: () => 7 }', /did not return text/],
+    ]) {
+      const file = setup(template);
+      const result = run('archive', file, '--closeout-template');
+      strictEqual(result.status, 0, result.stderr);
+      match(closeoutOf(file), /\*\*Outcomes:\*\*\n- \*\*Key commits:\*\*\n- \*\*Deferrals:\*\*/);
+      if (warning) match(result.stderr, warning);
+      else ok(!/Could not read/.test(result.stderr), result.stderr);
+    }
+  });
+
+  it('runs template code only when it adds a closeout to a plan', () => {
+    const template = "{ body: () => { writeFileSync('template-ran', ''); return '# T\\n\\n## Closeout\\n\\n### Ours\\n'; } }";
+    const ran = () => existsSync(path.join(tmpDir, 'template-ran'));
+
+    let file = setup(template);
+    const before = readFileSync(file, 'utf8');
+    const preview = run('archive', file, '--closeout-template', '--dry-run');
+    strictEqual(preview.status, 0, preview.stderr);
+    match(preview.stdout, /Would inject `## Closeout`/);
+    match(preview.stdout, /template code is not run in a dry run/);
+    strictEqual(readFileSync(file, 'utf8'), before);
+    ok(!ran(), 'dry run');
+    strictEqual(run('archive', file, '--closeout-template').status, 0);
+    ok(ran(), 'the real run does render it');
+
+    file = setup(template, { body: '# Ship It\n\n## Closeout\n\nShipped.\n' });
+    strictEqual(run('archive', file, '--closeout-template').status, 0);
+    ok(existsSync(archivedPath()) && !ran(), 'closeout already there');
+
+    file = setup(template, { type: 'doc' });
+    strictEqual(run('archive', file, '--closeout-template').status, 0);
+    match(readFileSync(archivedPath(), 'utf8'), /\*\*Outcomes:\*\*/);
+    ok(!ran(), 'not a plan');
+  });
+});
+
 describe('archive path boundary', () => {
   it('does not double-nest when root name overlaps with archiveDir', () => {
     tmpDir = mkdtempSync(path.join(os.tmpdir(), 'dotmd-archboundary-'));
