@@ -106,8 +106,8 @@ gh workflow run compatibility.yml --ref main -f source_sha="$source_sha" -f plat
 ```
 
 The workflow must first be available on GitHub's default branch, and the selected
-commit must be pushed. Until the selected Windows jobs pass, the fixture repair
-has local coverage only and Windows execution remains unverified.
+commit must be pushed. A pass on Linux does not
+establish Windows behavior.
 
 Each job verifies its checked-out SHA and records tool versions. macOS requires
 the qualified Git preflight and required integration mode. Other hosts can still
