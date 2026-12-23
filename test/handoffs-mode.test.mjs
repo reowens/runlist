@@ -1225,7 +1225,7 @@ describe('an interrupted setup upgrade names the command that finishes it', () =
     assert.notEqual(killed.status, 0, killed.stdout + killed.stderr);
     const refused = cli(['prompts', 'archive', 'resume-exporter']);
     assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-    assert.match(refused.stderr, /plans\/old\.md/);
+    assert.match(refused.stderr, /plans[\\/]old\.md/);
     assert.match(refused.stderr, /`runlist setup` stopped part-way through turning planning on here; run `runlist setup --yes` to finish the upgrade\./);
     ok(['setup', '--yes']);
     assert.equal(read('docs/plans/old.md'), PLAN);
