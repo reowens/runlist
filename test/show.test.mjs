@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 const BIN = path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs');
 let tmpDir;
@@ -245,5 +246,32 @@ describe('runlist show', () => {
     const ambiguous = run(['show', 'lobby']);
     strictEqual(ambiguous.status, 1);
     strictEqual(ambiguous.stderr.trim(), 'Multiple docs match "lobby" by basename: docs/modules/lobby/lobby.md, docs/plans/lobby/lobby.md');
+  });
+
+  it('reads the docs folder once for a plan with dependencies, however many files are named', () => {
+    setup();
+    write('runlist.config.mjs', "export const root = 'docs';\n");
+    const plan = (title, extra = '') => `---\ntype: plan\nstatus: active\nupdated: 2025-01-01T00:00:00Z\n${extra}---\n# ${title}\n`;
+    write('docs/plans/bins.md', plan('Bins'));
+    write('docs/plans/shelf.md', plan('Shelf', 'depends_on:\n  - bins.md\n'));
+    write('docs/plans/rail.md', plan('Rail', 'depends_on:\n  - bins.md\n'));
+    write('docs/plans/hook.md', plan('Hook', 'parent_plan: shelf.md\n'));
+    write('count.mjs', `import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const original = fs.readdirSync;
+let listed = 0;
+fs.readdirSync = (dir, ...rest) => { if (String(dir).endsWith('plans')) listed++; return original(dir, ...rest); };
+syncBuiltinESMExports();
+process.on('exit', () => process.stderr.write('listed ' + listed + '\\n'));
+`);
+    for (const files of [['docs/plans/shelf.md'], ['docs/plans/shelf.md', 'docs/plans/rail.md']]) {
+      const res = spawnSync('node', ['--import', pathToFileURL(path.join(tmpDir, 'count.mjs')).href, BIN, 'show', ...files, '--json'],
+        { cwd: tmpDir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } });
+      strictEqual(res.status, 0, res.stderr);
+      match(res.stderr, /^listed 1$/m);
+      const [card] = JSON.parse(res.stdout);
+      strictEqual(JSON.stringify(card.gates).includes('bins.md'), true);
+      if (files.length === 1) deepStrictEqual(card.children.map(child => child.path), ['docs/plans/hook.md']);
+    }
   });
 });

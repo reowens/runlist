@@ -243,7 +243,7 @@ export function xrefDoc(abs, config, ctx = {}) {
   const index = ctx.index ?? buildIndex(config, { fast: true });
   const byPath = new Map(index.docs.map(d => [d.path, d]));
 
-  const card = showDoc(abs, config);
+  const card = showDoc(abs, config, () => index);
   const selfTargets = new Set(refTargets(byPath.get(rel) ?? { path: rel }, config).map(t => t.path));
 
   const namedBy = [];

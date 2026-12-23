@@ -17,8 +17,8 @@ export const AGENT_CONTEXT_SECTIONS = Object.freeze(['statusVocabulary', 'counts
 export function parseAgentContextOptions(args) {
   const value = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
   const rawBudget = value('--max-bytes');
-  const maxBytes = rawBudget === undefined ? DEFAULT_AGENT_CONTEXT_BYTES : Number(rawBudget);
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 2048) die('--max-bytes takes a whole number of bytes, at least 2048.');
+  const maxBytes = rawBudget === undefined ? undefined : Number(rawBudget);
+  if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 2048)) die('--max-bytes takes a whole number of bytes, at least 2048.');
   const rawSections = value('--sections');
   const sections = rawSections === undefined ? null : [...new Set(rawSections.split(',').map(s => s.trim()).filter(Boolean))];
   if (sections && (!sections.length || sections.some(s => !AGENT_CONTEXT_SECTIONS.includes(s)))) {
@@ -63,7 +63,9 @@ function docCollection(docs, limit, config, readGates) {
   return { total: docs.length, shown: Math.min(docs.length, limit), truncated: docs.length > limit, items: docs.slice(0, limit).map(doc => compactDoc(doc, config, readGates)) };
 }
 
-function enforceByteBudget(context, maxBytes) {
+// A limit the caller asked for is kept or refused. The default is only a size
+// to aim for: a repository whose claims and owned plans need more gets them.
+function enforceByteBudget(context, maxBytes, { fixed }) {
   context.budget = { maxBytes, bytes: 0, truncated: false };
   const measure = () => {
     for (let i = 0; i < 4; i++) context.budget.bytes = Buffer.byteLength(JSON.stringify(context, null, 2) + '\n');
@@ -92,6 +94,10 @@ function enforceByteBudget(context, maxBytes) {
       collection.truncated = collection.shown < collection.total;
       context.budget.truncated = true;
       removed = true;
+      break;
+    }
+    if (!removed && !fixed) {
+      for (let i = 0; i < 4; i++) context.budget.maxBytes = measure();
       break;
     }
     if (!removed) die(`Agent context needs ${context.budget.bytes} bytes to retain its counts, claims, next prompt and first action; increase --max-bytes or select fewer --sections.`);
@@ -215,5 +221,5 @@ export function buildAgentContext(index, config, options = {}) {
     } : {}),
   };
   for (const section of AGENT_CONTEXT_SECTIONS) if (!sections.includes(section)) delete context[section];
-  return enforceByteBudget(context, maxBytes);
+  return enforceByteBudget(context, maxBytes, { fixed: options.maxBytes !== undefined });
 }

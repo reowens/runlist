@@ -922,9 +922,10 @@ validation totals, pending prompt next item, and bounded plan action lists.
 
 Options:
   --sections <names>      Comma-separated statusVocabulary,counts,prompts,plans,issues
-  --max-bytes <N>         Maximum UTF-8 JSON bytes, including formatting (default 16384;
-                         minimum 2048). Keeps claims, next prompt, and first action;
-                         fails explicitly if protected information cannot fit.
+  --max-bytes <N>         Maximum UTF-8 JSON bytes, including formatting (minimum
+                         2048). Keeps claims, next prompt, and first action; fails
+                         explicitly if they cannot fit. Without it the output aims
+                         for 16384 and grows only as far as they need.
 
 Collections retain total, shown, truncated, and items. Budget metadata reports
 the actual emitted bytes and whether the byte budget reduced the item lists.

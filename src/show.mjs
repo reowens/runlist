@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { extractFrontmatter, normalizeEol, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { buildBrief, collapseFrontmatter, cut, LIMITS, readFrom, readSection, SURVEY_LIMITS } from './brief.mjs';
-import { buildIndex, parseDocFile, resolveDocArg } from './index.mjs';
+import { parseDocFile, resolveDocArg } from './index.mjs';
 import { formatCount, planOverages } from './plan-caps.mjs';
 import { childLine, childrenByParent, loadIndex } from './children.mjs';
 import { resolveBodyLinkTarget } from './body-link.mjs';
@@ -38,8 +38,11 @@ function brief(abs, config) {
   }
 }
 
-/** The card for one document, by absolute path. */
-export function showDoc(abs, config) {
+/**
+ * The card for one document, by absolute path. `readIndex` gives the index a
+ * gated plan needs, so a caller that has one or wants it again builds it once.
+ */
+export function showDoc(abs, config, readIndex = () => loadIndex(config)) {
   const raw = readFileSync(abs, 'utf8');
   const doc = parseDocFile(abs, config, { fast: true, source: raw });
   const overages = planOverages(doc, raw, config);
@@ -85,7 +88,7 @@ export function showDoc(abs, config) {
     currentState: doc.currentState === 'No current_state set' ? null : doc.currentState,
     nextStep: doc.nextStep,
     blockers: doc.blockers,
-    gates: gateSummary(createGateReader(gateDeclarations(raw, config).entries.length ? buildIndex(config, {fast:true}).docs : [doc], config)(doc.path)),
+    gates: gateSummary(createGateReader(gateDeclarations(raw, config).entries.length ? readIndex().docs : [doc], config)(doc.path)),
     checklist: doc.checklist,
     questions: openQuestionRows(doc.path, raw, questionSettings(config.raw?.questions))
       .map(({ id, number, title, line, nextStep, boxes, held }) => ({ id, number, title, line, nextStep, boxes, held })),
@@ -316,12 +319,14 @@ export function runShow(args, config) {
   }
   const limits = opts.targets.length > 1 ? SURVEY_LIMITS : LIMITS;
   const cards = [];
+  let built = null;
+  const readIndex = () => (built ??= loadIndex(config));
   for (const t of opts.targets) {
     const abs = resolveDocArg(t, config, { dieOnMiss: !opts.json });
     if (!abs) { cards.push({ path: t, error: 'not found' }); continue; }
-    const card = showDoc(abs, config);
+    const card = showDoc(abs, config, readIndex);
     if (card.type === 'plan' && opts.targets.length === 1) {
-      const index = loadIndex(config);
+      const index = readIndex();
       card.children = (childrenByParent(index, config).get(card.path) ?? [])
         .map(d => ({ path: d.path, title: d.title ?? null, status: d.status ?? null, daysSinceUpdate: d.daysSinceUpdate ?? null, nextStep: d.nextStep ?? null }));
     }

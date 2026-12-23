@@ -90,6 +90,20 @@ describe('agent context v1', () => {
     throws(()=>buildAgentContext(oversized,config,{sections:['counts'],maxBytes:2048}),/increase --max-bytes/);
   });
 
+  it('grows past the default size for owned plans it must keep, but never past a requested limit', async () => {
+    const config=await configFor();
+    const docs=Array.from({length:12},(_,i)=>doc(`docs/p-${i}.md`,'plan','active',{owner:'human',title:'Long title '.repeat(60),nextStep:'Next action '.repeat(60)}));
+    const index={docs,countsByStatus:{active:12},countsByType:{plan:{active:12}},errors:[],warnings:[]};
+    index.countsByStatus['x'.repeat(DEFAULT_AGENT_CONTEXT_BYTES)]=1;
+    const options=parseAgentContextOptions([]);
+    const context=buildAgentContext(index,config,options);
+    ok(context.budget.bytes>DEFAULT_AGENT_CONTEXT_BYTES);
+    strictEqual(context.budget.bytes,Buffer.byteLength(JSON.stringify(context,null,2)+'\n'));
+    strictEqual(context.budget.maxBytes,context.budget.bytes);
+    strictEqual(context.plans.focus.items.length,12);
+    throws(()=>buildAgentContext(index,config,parseAgentContextOptions(['--max-bytes',String(DEFAULT_AGENT_CONTEXT_BYTES)])),/increase --max-bytes/);
+  });
+
   it('CLI section selection and context alias share the same byte budget without passive writes', async () => {
     await configFor("export const root = 'docs';\nexport const journal = true;\n");
     writeFileSync(path.join(repo,'docs/p.md'),'---\ntype: plan\nstatus: active\nupdated: 2026-10-05\nnext_step: Do the first thing\n---\n# Plan\n');
