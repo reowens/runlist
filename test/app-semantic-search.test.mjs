@@ -84,7 +84,7 @@ test('semantic stage filtering verifies current ships metadata and preserves the
 
 const elf=n=>Buffer.concat([Buffer.from('7f454c46','hex'),Buffer.alloc(n)]);
 function nativeTool(root,name='gmax',bytes=elf(70000)){const file=path.join(root,'tool',name);writeFileSync(file,bytes);chmodSync(file,0o755);return file;}
-test('a native gmax executable is recognized without running it and searched as itself',async()=>{
+test('a native gmax executable is recognized without running it and searched as itself',{ skip: process.platform === 'win32' && 'a native gmax is an ELF or Mach-O executable' }, async()=>{
  let used;const f=await fixture({connect:async(installation,checkout,_s,work)=>{used=installation;return work({tool:async(name,args)=>name==='document_search_status'?{state:'ready',generation:1,project:{root:checkout,store:'fixture'},covered:args.paths.map(path=>({path}))}:{state:'ready',generation:1,root:checkout,store:'fixture',matches:[]}});}});
  const real=nativeTool(f.root,'gmaxd-8443dd72'),link=path.join(f.root,'tool/gmax');symlinkSync(real,link);
  const saved=await f.api('semantic/settings',{nodePath:'',entryPath:link});assert.equal(saved.available,true);assert.equal(saved.nodePath,'');assert.equal(saved.entryPath,real);assert.equal(saved.version,null);
@@ -98,7 +98,7 @@ test('native gmax refusals: relative, wrong name, wrong header, not executable, 
  for(const body of [{nodePath:'',entryPath:'tool/gmax'},{nodePath:'',entryPath:other},{nodePath:'',entryPath:script},{nodePath:'',entryPath:plain},{nodePath:'',entryPath:dir},{nodePath:'',entryPath:huge},{nodePath:process.execPath,entryPath:good},{nodePath:'',entryPath:good,executablePath:good}])await assert.rejects(f.api('semantic/settings',body),e=>e.code==='invalid-request',JSON.stringify(body));
  assert.equal((await f.api('semantic/settings')).entryPath,f.entryPath);
 });
-test('discovery prefers a native gmax found first on PATH and keeps the Node entry shape',async()=>{
+test('discovery prefers a native gmax found first on PATH and keeps the Node entry shape',{ skip: process.platform === 'win32' && 'a native gmax is an ELF or Mach-O executable' }, async()=>{
  const f=await fixture(),native=path.join(f.root,'native'),node=path.join(f.root,'node');mkdirSync(native);mkdirSync(node);nativeTool(f.root);symlinkSync(path.join(f.root,'tool/gmax'),path.join(native,'gmax'));symlinkSync(process.execPath,path.join(node,'node'));symlinkSync(f.entryPath,path.join(node,'gmax'));
  const service=createCheckoutService({config:f.config,actor,semanticOptions:{settingsFile:path.join(f.root,'prefs/none.json')}});services.push(service);const saved=process.env.PATH;
  try{process.env.PATH=[native,node].join(path.delimiter);assert.equal((await service.request({method:'GET'},'/api/semantic/settings')).entryPath,path.join(f.root,'tool/gmax'));process.env.PATH=[node,native].join(path.delimiter);const found=await service.request({method:'GET'},'/api/semantic/settings');assert.equal(found.entryPath,f.entryPath);assert.equal(found.nodePath,realpathSync(process.execPath));}finally{process.env.PATH=saved;}

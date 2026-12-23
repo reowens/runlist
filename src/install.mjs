@@ -1,5 +1,4 @@
 import { readCodexHookTrust, formatCodexHookTrust } from './codex-hook-trust.mjs';
-import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +8,7 @@ import {
   opencodeStatus, planClaudeInstall, removeOpencodePlugin,
 } from './host-integration.mjs';
 import { LEGACY_PLUGIN_ID, readInstalledPlugin, readInstalledPluginRecords } from './update.mjs';
-import { executableName, which } from './util.mjs';
+import { executableName, spawnHostSync, which } from './util.mjs';
 import { installationReport, formatInstallationReport, persistentCliOnPath, PERSISTENT_CLI_WARNING } from './installation.mjs';
 import { codexStatus, installCodexPlugin, installedCodexStatus, removeCodexHooks } from './codex-integration.mjs';
 import { discoverHostExecutables } from './agent-hosts.mjs';
@@ -140,7 +139,7 @@ async function installCodex(argv, dryRun, json, prerequisites) {
     else process.stdout.write(`Install in Codex with: codex plugin add ${selector}\n${hooksAdded ? trustLine : ''}`);
     return;
   }
-  const added = spawnSync(codex, ['plugin', 'add', selector], {
+  const added = spawnHostSync(codex, ['plugin', 'add', selector], {
     stdio: json ? 'pipe' : 'inherit', encoding: json ? 'utf8' : undefined,
     shell: process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(codex),
   });
@@ -193,7 +192,7 @@ function installClaude(argv, dryRun, json, opts = {}, prerequisites = {}) {
     if (step.reason) process.stdout.write(`${step.reason}\n`);
     if (dryRun) { process.stdout.write(dim(`[dry-run] Would run: ${step.cmd.join(' ')}${step.cwd ? ` (in ${step.cwd})` : ''}\n`)); continue; }
     process.stdout.write(dim(`$ ${step.cmd.join(' ')}${step.cwd ? ` (in ${step.cwd})` : ''}\n`));
-    const result = spawnSync(opts.claudeBin || executableName(step.cmd[0]), step.cmd.slice(1), {
+    const result = spawnHostSync(opts.claudeBin || executableName(step.cmd[0]), step.cmd.slice(1), {
       stdio: 'inherit', shell: process.platform === 'win32' && !opts.claudeBin,
       ...(step.cwd ? { cwd: step.cwd } : {}),
     });

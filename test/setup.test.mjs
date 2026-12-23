@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, readl
 import { spawnSync } from 'node:child_process';
 import { Readable } from 'node:stream';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import os from 'node:os';
 import { resolveConfig } from '../src/config.mjs';
 import { runSetup } from '../src/setup.mjs';
@@ -53,7 +54,7 @@ async function setup(argv = [], options = {}) {
   return { report, output };
 }
 function cli(args, cwd = repo, extraEnv = {}) {
-  return spawnSync(process.execPath, ['--import', path.resolve(import.meta.dirname, 'setup-env.mjs'), bin, ...args], {
+  return spawnSync(process.execPath, ['--import', pathToFileURL(path.resolve(import.meta.dirname, 'setup-env.mjs')).href, bin, ...args], {
     cwd, encoding: 'utf8', timeout: 10000, input: '',
     env: { ...process.env, ...extraEnv, RUNLIST_JOURNAL: '0', DOTMD_JOURNAL: '0', NO_COLOR: '1', FORCE_COLOR: '0' },
   });

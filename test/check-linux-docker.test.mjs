@@ -38,7 +38,7 @@ describe('otherCacheKeys', () => {
     const cache = mkdtempSync(path.join(os.tmpdir(), 'runlist-keys-'));
     t.after(() => rmSync(cache, { recursive: true, force: true }));
     const own = '6cc4f89a29f55a7f85d8', older = ['f15ec5458262304d8e31', 'a04ddc156d10ef72380b'];
-    for (const name of [own, ...older, 'scratch', 'A04DDC156D10EF72380B']) mkdirSync(path.join(cache, name));
+    for (const name of [own, ...older, 'scratch', 'B15EED267E21F083491C']) mkdirSync(path.join(cache, name));
     writeFileSync(path.join(cache, '0123456789abcdef0123'), '');
     symlinkSync(path.join(cache, older[0]), path.join(cache, 'abcdefabcdefabcdefab'));
     assert.deepEqual(otherCacheKeys(cache, own), [...older].sort());

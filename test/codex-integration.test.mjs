@@ -132,7 +132,7 @@ describe('Codex plugin distribution', () => {
   it('repairs its own stale or doubled hook without moving the others', () => {
     const h = fresh();
     const { hooksFile, plugin } = codexPaths(h);
-    const old = { hooks: [{ type: 'command', command: `sh "${plugin}/bin/runlist-hook" old`, timeout: 1 }] };
+    const old = { hooks: [{ type: 'command', command: `sh "${plugin.replaceAll('\\', '/')}/bin/runlist-hook" old`, timeout: 1 }] };
     const other = { hooks: [{ type: 'command', command: 'other', timeout: 1 }] };
     mkdirSync(path.dirname(hooksFile), { recursive: true });
     writeFileSync(hooksFile, JSON.stringify({ hooks: { PreToolUse: [old, other, old] } }));

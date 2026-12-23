@@ -823,12 +823,20 @@ syncBuiltinESMExports();
     const root = at('.runlist/transactions');
     return existsSync(root) ? readdirSync(root).filter(entry => existsSync(path.join(root, entry, 'manifest.json'))) : [];
   };
+  // The manifest it left names where it died. Windows has no signals, so a
+  // killed process reports only a failing status there.
+  const assertKilledAt = (phase, killed) => {
+    if (process.platform === 'win32') assert.notEqual(killed.status, 0, phase);
+    else assert.equal(killed.signal, 'SIGKILL', phase);
+    const phases = manifests().map(entry => JSON.parse(readFileSync(at(`.runlist/transactions/${entry}/manifest.json`), 'utf8')).phase);
+    assert.deepEqual(phases, [phase], killed.stdout + killed.stderr);
+  };
   for (const phase of ['reservation', 'source-move', 'target-publication', 'canonical-commit', 'completed']) it(`killed at ${phase}`, () => {
     const killer = path.join(home, 'kill.mjs');
     writeFileSync(killer, KILLER);
     put('prompts/older.md', PROMPT);
     const killed = cli(['baton', 'exporter', draft()], { extra: { NODE_OPTIONS: `--import=${pathToFileURL(killer).href}`, RUNLIST_TEST_KILL_PHASE: phase } });
-    assert.equal(killed.signal, 'SIGKILL', phase);
+    assertKilledAt(phase, killed);
     assert.ok(!has('runlist.config.mjs'));
     ok(['baton', 'exporter', draft()]);
     assert.ok(has('runlist.config.mjs'));
@@ -843,7 +851,7 @@ syncBuiltinESMExports();
     writeFileSync(killer, KILLER);
     put('prompts/older.md', PROMPT);
     const killed = cli(['baton', 'exporter', draft()], { extra: { NODE_OPTIONS: `--import=${pathToFileURL(killer).href}`, RUNLIST_TEST_KILL_PHASE: phase } });
-    assert.equal(killed.signal, 'SIGKILL', phase);
+    assertKilledAt(phase, killed);
     const before = snapshot();
     for (const args of [['baton', 'exporter', draft(), '--dry-run'], ['new', 'prompt', 'reminder', draft(), '--dry-run']]) {
       const preview = ok(args);

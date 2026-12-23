@@ -33,7 +33,7 @@ function tree(dir) {
       if (entry.name === '.git' || entry.name === '.runlist') continue;
       const p = path.join(d, entry.name);
       if (entry.isDirectory()) walk(p);
-      else out.push(`${path.relative(top, p)}:${readFileSync(p, 'utf8').length}`);
+      else out.push(`${path.relative(top, p).replaceAll(path.sep, '/')}:${readFileSync(p, 'utf8').length}`);
     }
   };
   walk(dir);

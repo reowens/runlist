@@ -1,0 +1,3 @@
+# Tests and hook scripts read these files as written, so a Windows checkout
+# keeps LF too.
+* text=auto eol=lf

@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { appendJournalEntry, readJournalEntries, sanitizeTelemetryArgv, sanitizeTelemetryText, TELEMETRY_BACKUPS } from '../src/journal.mjs';
 
 const bin = path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs');
@@ -49,7 +50,7 @@ describe('journal: opt-in default', () => {
     const sentinel = JSON.stringify({ schema: 2, ts: new Date().toISOString(), sid: 'operator', argv: ['plans'], v: 'sentinel' }) + '\n';
     writeFileSync(journalFile, sentinel);
     for (const args of [['--help'], ['new', 'plan', '--help'], ['baton', '--help'], ['help', 'all']]) {
-      const result = spawnSync(process.execPath, ['--import', path.join(import.meta.dirname, 'setup-env.mjs'), bin, ...args], {
+      const result = spawnSync(process.execPath, ['--import', pathToFileURL(path.join(import.meta.dirname, 'setup-env.mjs')).href, bin, ...args], {
         cwd: tmpDir, encoding: 'utf8',
         env: { ...process.env, RUNLIST_JOURNAL: '1', DOTMD_JOURNAL: '1', CODEX_THREAD_ID: 'inherited-operator-thread' },
       });

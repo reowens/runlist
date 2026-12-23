@@ -1,10 +1,9 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
 import { planClaudeProfileUpdates, publishedClaudePluginStatus, readInstalledPlugin, verifyPluginScopeUpdates } from '../src/update.mjs';
 import { discoverClaudeProfiles, discoverHostExecutables } from '../src/agent-hosts.mjs';
 import os from 'node:os';
-import { executableName } from '../src/util.mjs';
+import { executableName, spawnHostSync } from '../src/util.mjs';
 
 // Release and CLI updates share scope planning and fresh-record verification.
 export function updateInstalledPluginVersion(expectedVersion, opts = {}) {
@@ -19,7 +18,7 @@ export function updateInstalledPluginVersion(expectedVersion, opts = {}) {
   }).filter(profile => profile.installed?.id === 'runlist@runlist' || profile.registryState === 'unreadable');
   if (!profiles.length) return { ok: false, reason: 'runlist@runlist plugin is not installed' };
   const inventory = opts.executables ?? discoverHostExecutables({ home, env, claudeBin: opts.claudeBin });
-  const run = opts.run ?? spawnSync;
+  const run = opts.run ?? spawnHostSync;
   const log = opts.log ?? (line => process.stdout.write(`${line}\n`));
   const failures = [], failed = new Set();
   for (const step of planClaudeProfileUpdates(profiles, inventory.claude, { home, explicit: configDirs.length > 0 })) {

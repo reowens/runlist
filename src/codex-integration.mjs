@@ -5,9 +5,8 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
 import { commitRename } from './durable-rename.mjs';
-import { executableName } from './util.mjs';
+import { executableName, spawnHostSync } from './util.mjs';
 
 const SOURCE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'runlist-codex');
 const NAME = 'runlist-codex';
@@ -246,7 +245,7 @@ export function codexStatus({ version, homedir = os.homedir(), env } = {}) {
 
 // The marketplace source is not the plugin Codex loads. Ask the host about its
 // installed copy rather than treating our generated source marker as proof.
-export function installedCodexStatus({ homedir = os.homedir(), run = spawnSync, env = process.env, binary, offline = false } = {}) {
+export function installedCodexStatus({ homedir = os.homedir(), run = spawnHostSync, env = process.env, binary, offline = false } = {}) {
   if (offline) return { ok: false, state: 'unknown', loaded: 'unknown', reason: 'offline inventory cannot attest the host installed copy or loaded session' };
   try {
     const marketplace = marketplaceAt(codexPaths(homedir).marketplace).name;

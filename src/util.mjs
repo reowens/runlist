@@ -343,6 +343,21 @@ export function shellQuote(value) {
   return /^[A-Za-z0-9_./:@+-]+$/.test(raw) ? raw : `"${raw.replace(/["\\$`]/g, '\\$&')}"`;
 }
 
+// How to spawn a host's command. A Windows `.cmd` shim runs only through a shell,
+// which takes 1 line: args passed beside `shell: true` are joined unquoted, so a
+// path with a space breaks and Node prints a deprecation warning.
+export function hostCommand(file, args, { shell = /\.(?:cmd|bat)$/i.test(file), platform = process.platform } = {}) {
+  if (platform !== 'win32' || !shell) return { file, args, shell: false };
+  const quote = value => (/^[\w./:@=+\\~-]+$/.test(value) ? value : `"${value.replaceAll('"', '""')}"`);
+  return { file: [file, ...args].map(quote).join(' '), args: [], shell: true };
+}
+
+// `spawnSync` for a host's command, with a shell when `options.shell` asks for 1.
+export function spawnHostSync(file, args, options = {}) {
+  const command = hostCommand(file, args, { shell: Boolean(options.shell) });
+  return spawnSync(command.file, command.args, { ...options, shell: command.shell });
+}
+
 // The file an argument names, tried as given, then against the repo root and
 // each docs root in order. A folder of the same name is passed over, so a bare
 // `gallery` never stops at `docs/modules/gallery/`; `{ directories: true }`

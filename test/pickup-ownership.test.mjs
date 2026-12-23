@@ -1421,7 +1421,8 @@ describe('taking over an unclaimed in-session plan', () => {
 
 describe('path entry spelling', () => {
   it('lists each directory again only after it changes', () => {
-    const dir = mkdtempSync(path.join(os.tmpdir(), 'runlist-spelling-'));
+    // A Windows temp folder can be a short name, which the lookup spells out.
+    const dir = fs.realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'runlist-spelling-')));
     try {
       writeFileSync(path.join(dir, 'a.md'), 'a');
       const original = fs.readdirSync;

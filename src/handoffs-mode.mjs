@@ -73,8 +73,10 @@ export function handoffsAnchor(cwd, { home = os.homedir() } = {}) {
   return { top };
 }
 
+// The native call also expands a Windows short name (`RUNNER~1`), which a
+// working directory can carry and Git's answer never does.
 function samePath(a, b) {
-  try { return realpathSync(a) === realpathSync(b); } catch { return false; }
+  try { return realpathSync.native(a) === realpathSync.native(b); } catch { return false; }
 }
 
 // Git's own answer, which the `.git` walk above can get wrong: a bare

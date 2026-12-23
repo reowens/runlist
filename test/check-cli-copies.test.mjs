@@ -41,7 +41,7 @@ function fakeHost({ executables = {}, npms = {}, links = {}, nodes = [], loginPa
 
 const current = { [`${local}/runlist`]: '1.2.3', [`${local}/rl`]: '1.2.3' };
 
-test('every copy at the release version, resolved by every shell, passes', () => {
+test('every copy at the release version, resolved by every shell, passes', posixOnly, () => {
   const { deps } = fakeHost({ executables: current, loginPath: `${local}:/usr/bin`, processPath: `/usr/bin:${local}:${local}` });
   const lines = [];
   const result = checkCliCopies('1.2.3', { ...deps, write: line => lines.push(line) });
@@ -55,7 +55,7 @@ test('every copy at the release version, resolved by every shell, passes', () =>
   assert.match(lines.at(-1), /^✓ all 2 runlist and rl copies read 1\.2\.3/);
 });
 
-test('a stale npm global under an older nvm Node that no PATH names is owed, with its npm uninstall', () => {
+test('a stale npm global under an older nvm Node that no PATH names is owed, with its npm uninstall', posixOnly, () => {
   const { calls, deps } = fakeHost({
     executables: { ...current, [`${oldNode}/bin/runlist`]: '1.0.0', [`${oldNode}/bin/rl`]: '1.0.0' },
     npms: { [`${oldNode}/bin/npm`]: oldNode },
@@ -79,7 +79,7 @@ test('a stale npm global under an older nvm Node that no PATH names is owed, wit
   for (const call of npmCalls) assert.equal(call.options.env.npm_config_prefix, undefined);
 });
 
-test('a shell that runs a stale copy first is owed, and the copy is removed with rm', () => {
+test('a shell that runs a stale copy first is owed, and the copy is removed with rm', posixOnly, () => {
   const { deps } = fakeHost({
     executables: { ...current, '/opt/old/bin/runlist': '0.9.0', '/opt/old/bin/rl': '0.9.0' },
     loginPath: `/opt/old/bin:${local}`, processPath: `${local}:/usr/bin`,
@@ -92,7 +92,7 @@ test('a shell that runs a stale copy first is owed, and the copy is removed with
   assert.match(lines.join('\n'), /interactive login shell \(zsh -ilc\) runs runlist → \/opt\/old\/bin\/runlist/);
 });
 
-test('a shell that runs no runlist or rl is owed, as is one whose PATH cannot be read', () => {
+test('a shell that runs no runlist or rl is owed, as is one whose PATH cannot be read', posixOnly, () => {
   const { deps } = fakeHost({ executables: current, loginPath: `${local}:/usr/bin`, processPath: '/usr/bin', overSsh: true });
   const result = assessCliCopies(inspectCliCopies(deps), '1.2.3');
   assert.equal(result.ok, false);

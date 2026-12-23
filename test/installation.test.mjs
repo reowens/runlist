@@ -77,7 +77,7 @@ function cliFixture(t) {
   const cwd = path.join(f.project, 'nested');
   mkdirSync(cwd);
   const bin = (directory, name = 'runlist') => {
-    const file = path.join(directory, name + (process.platform === 'win32' ? '.cmd' : ''));
+    const file = path.join(directory, name + (process.platform === 'win32' ? '.CMD' : ''));
     mkdirSync(directory, { recursive: true });
     writeFileSync(file, 'exit 99\n', { mode: 0o755 });
     return file;
@@ -222,7 +222,7 @@ test('persistent CLI detection excludes nested Yarn temp wrappers only when mark
   }
   f.env.PATH = bins.join(path.delimiter);
   delete f.env.BERRY_BIN_FOLDER;
-  assert.deepEqual(f.check(), { available: true, path: path.join(bins[0], process.platform === 'win32' ? 'runlist.cmd' : 'runlist') });
+  assert.deepEqual(f.check(), { available: true, path: path.join(bins[0], process.platform === 'win32' ? 'runlist.CMD' : 'runlist') });
   f.env.BERRY_BIN_FOLDER = bins[0];
   const lasting = path.join(f.home, 'lasting-bin');
   const expected = f.bin(lasting);

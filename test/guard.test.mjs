@@ -394,7 +394,7 @@ for (const prefix of ['sed -i', "sed -i ''", 'command sed -i.bak -e', 'sed --in-
       config, { ...notIncluded, gitCwd: '/repo', readFile: file => { filesRead.push(file); return statusDoc; } },
     );
     assert.equal(r, null);
-    assert.deepEqual(filesRead, ['/repo/docs/plans/x.md']);
+    assert.deepEqual(filesRead, [path.resolve('/repo/docs/plans/x.md')]);
   });
 }
 

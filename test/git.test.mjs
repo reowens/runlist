@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, mkdirSync, rmSync, realpathSync, existsSync
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { getGitLastModified, getGitLastModifiedBatch, gitMv, gitDiffSince, inspectGitCommandPaths, isTracked, gitCommitPaths } from '../src/git.mjs';
+import { getGitLastModified, getGitLastModifiedBatch, gitMv, gitDiffSince, inspectGitCommandPaths, isTracked, gitCommitPaths, literalGitPathspec } from '../src/git.mjs';
 import { checkGitStaleness } from '../src/validate.mjs';
 import { filterDocs } from '../src/query.mjs';
 
@@ -657,6 +657,14 @@ describe('inspectGitCommandPaths', () => {
 // rules to the new path even though the content came from a tracked file, so
 // staging failed and the whole transaction rolled back — the plan never moved.
 // `git mv` permits exactly this relocation, and that is the behavior to match.
+describe('literal pathspecs', () => {
+  it('give Git forward slashes on Windows, and leave a backslash in a name alone elsewhere', () => {
+    strictEqual(literalGitPathspec('docs\\plans\\a.md', '\\'), ':(top,literal)docs/plans/a.md');
+    strictEqual(literalGitPathspec('docs/a\\b.md', '/'), ':(top,literal)docs/a\\b.md');
+    strictEqual(literalGitPathspec('.'), ':(top,literal)');
+  });
+});
+
 describe('archive into a gitignored docs root', () => {
   let repo;
   afterEach(() => { if (repo) rmSync(repo, { recursive: true, force: true }); repo = null; });

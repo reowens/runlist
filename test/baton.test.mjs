@@ -332,7 +332,7 @@ childProcess.spawnSync = (file, args, options) => {
 };
 syncBuiltinESMExports();
 `);
-    const r = spawnSync(process.execPath, ['--import', preload, bin,
+    const r = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, bin,
       'baton', 'docs/plans/demo.md', '--message', 'resume', ...(tracked ? ['--status', 'archived'] : []), '--config', configPath], {
       cwd: tmpDir, encoding: 'utf8',
       env: { ...process.env, NO_COLOR: '1', CLAUDE_CODE_SESSION_ID: 'test-sid', RUNLIST_ERROR_LOG_DIR: path.join(tmpDir, '.logs') },

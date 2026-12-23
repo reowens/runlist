@@ -14,6 +14,7 @@ import {
   suggestCandidates,
   levenshtein,
   levenshteinWithin,
+  hostCommand,
 } from '../src/util.mjs';
 
 describe('escapeTable', () => {
@@ -257,5 +258,20 @@ describe('suggestCandidates', () => {
   it('drops exact matches (suggesting what the user typed is noise)', () => {
     const r = suggestCandidates('auth', ['auth', 'auth-revamp', 'storage']);
     ok(!r.includes('auth'));
+  });
+});
+
+describe('hostCommand', () => {
+  const args = ['plugin', 'add', 'runlist-codex@personal'];
+
+  it('gives a Windows shim to the shell as 1 quoted line', () => {
+    deepStrictEqual(hostCommand('C:\\Program Files\\nodejs\\codex.cmd', args, { platform: 'win32' }),
+      { file: '"C:\\Program Files\\nodejs\\codex.cmd" plugin add runlist-codex@personal', args: [], shell: true });
+    strictEqual(hostCommand('claude.cmd', ['a & b', 'say "hi"', ''], { platform: 'win32' }).file, 'claude.cmd "a & b" "say ""hi""" ""');
+  });
+
+  it('spawns an executable directly, and never uses a shell elsewhere', () => {
+    deepStrictEqual(hostCommand('C:\\tools\\codex.exe', args, { platform: 'win32' }), { file: 'C:\\tools\\codex.exe', args, shell: false });
+    deepStrictEqual(hostCommand('/usr/bin/codex.cmd', args, { shell: true, platform: 'linux' }), { file: '/usr/bin/codex.cmd', args, shell: false });
   });
 });

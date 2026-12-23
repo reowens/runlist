@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { codexHookDefinitions, codexPaths } from './codex-integration.mjs';
+import { hostCommand } from './util.mjs';
 
 const statuses = new Set(['managed', 'trusted', 'modified', 'untrusted']);
 
@@ -29,8 +30,8 @@ export function readCodexHookTrust({ binary, cwd = process.cwd(), env = process.
   if (!binary) return Promise.resolve(unknown('Codex executable unavailable'));
   const paths = codexPaths(home, env);
   return new Promise(resolve => {
-    const child = spawn(binary, ['app-server'], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'],
-      shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(binary) });
+    const command = hostCommand(binary, ['app-server']);
+    const child = spawn(command.file, command.args, { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], shell: command.shell });
     let finished = false, initialized = false, buffer = '', size = 0;
     const timer = setTimeout(() => finish(unknown('Codex hooks/list timed out')), timeout);
     function finish(report) {

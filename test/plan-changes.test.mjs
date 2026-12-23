@@ -127,7 +127,7 @@ describe('list-time plan change summaries', () => {
   it('asks Git only about plans edited after a prompt about them was saved', () => {
     const saved = new Date('2025-02-01').getTime();
     const mtimes = { 'docs/plans/quiet.md': saved - 1000, 'docs/plans/busy.md': saved + 1000, 'docs/plans/shared.md': saved };
-    const stat = file => ({ isFile: () => true, mtimeMs: mtimes[path.relative('/project', file)] });
+    const stat = file => ({ isFile: () => true, mtimeMs: mtimes[path.relative('/project', file).replaceAll(path.sep, '/')] });
     const calls = [];
     const runGit = (_, args) => {
       calls.push(args);

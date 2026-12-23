@@ -41,8 +41,12 @@ function ensureGit() {
   gitChecked = true;
 }
 
-export function literalGitPathspec(filePath) {
-  return filePath === '.' ? ':(top,literal)' : `:(top,literal)${filePath}`;
+// Git takes the text after `top` as it stands, without the separator handling a
+// plain path gets on Windows, so `docs\plans\a.md` would match nothing there.
+// A backslash is an ordinary filename character everywhere else.
+export function literalGitPathspec(filePath, sep = path.sep) {
+  const file = sep === '\\' ? filePath.replaceAll('\\', '/') : filePath;
+  return file === '.' ? ':(top,literal)' : `:(top,literal)${file}`;
 }
 
 export function getGitLastModified(relPath, repoRoot) {

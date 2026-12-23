@@ -1,11 +1,10 @@
 import { classifyCli, updatePathCli, warnOtherVersions } from './cli-update.mjs';
-import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { green, dim, yellow } from './color.mjs';
-import { executableName } from './util.mjs';
+import { executableName, spawnHostSync } from './util.mjs';
 import { CLAUDE_MARKETPLACE, claudeMarketplaceRefusalHint, opencodeStatus } from './host-integration.mjs';
 import { codexStatus, installedCodexStatus } from './codex-integration.mjs';
 import { desktopLaunch } from './desktop.mjs';
@@ -229,7 +228,7 @@ export function verifyManagedHostUpdates(before, after, expectedVersion) {
   return failures;
 }
 
-function currentCodexStatus(version, { home = os.homedir(), env = process.env, run = spawnSync, binary, searched = ['PATH'], inspectSource = codexStatus } = {}) {
+function currentCodexStatus(version, { home = os.homedir(), env = process.env, run = spawnHostSync, binary, searched = ['PATH'], inspectSource = codexStatus } = {}) {
   const source = inspectSource({ version, homedir: home, env });
   if (!source.exists || source.foreign) return source;
   const installed = binary ? installedCodexStatus({ homedir: home, env, run, binary })
@@ -365,7 +364,7 @@ export async function runUpdate(argv, _config, opts = {}) {
   const options = updateOptions(argv, opts);
   const { check, cliOnly, pluginOnly, host, claudeConfigDirs, claudeBin, dryRun } = options;
   const home = opts.home ?? os.homedir(), env = opts.env ?? process.env;
-  const run = opts.run ?? spawnSync;
+  const run = opts.run ?? spawnHostSync;
   const inventory = opts.executables ?? discoverHostExecutables({ home, env, claudeBin });
   const discovered = discoverClaudeProfiles({ home, env, configDirs: claudeConfigDirs });
   const profiles = claudeConfigDirs.length ? discovered.flatMap(profile => {
