@@ -2,7 +2,7 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
-## Unreleased
+## 0.119.1 — 2026-12-22
 
 - `runlist archive <file> --closeout-template` now adds the `## Closeout` from your own plan template when it has one, with its subheadings and comments. Placeholder text is added as comments, so archive still refuses until someone fills the closeout in. Without one, or if the template cannot be read, the standard closeout is added as before.
 
