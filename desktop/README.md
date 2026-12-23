@@ -460,7 +460,7 @@ Windows binary minimums are Windows 10/Server 2016 for x64 and Windows 10 for
 ARM64. Upstream platform/vendor support restrictions also apply.
 
 These upstream requirements do not qualify another Runlist platform or establish
-minimum-host behavior. The standalone CLI requires Node.js 22 or newer.
+minimum-host behavior. The standalone CLI requires Node.js 26 or newer.
 Native platform and fresh-host qualification requires evidence for the selected
 runtime and source snapshot.
 
