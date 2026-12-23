@@ -95,10 +95,10 @@ gh workflow run ci.yml --ref candidate-branch
 Record the resulting run URL and tested SHA. A PR run can test a synthetic merge
 commit and is not a desktop source prerequisite.
 
-CLI compatibility is manual and platform-selectable. Every job
-runs Node 26, the CLI's minimum. The default selection is `windows`; `linux` and
-`macos` run their own platform, and `all` runs all 3. Select a full lowercase
-40-character commit SHA, for example:
+CLI compatibility is manual and platform-selectable. Each
+platform runs Node 26 LTS, and Linux also runs Node 22, the CLI's minimum. The
+default selection is `windows`; `linux` and `macos` run their own platform, and
+`all` runs all 4 combinations. Select a full lowercase 40-character commit SHA, for example:
 
 ```sh
 source_sha=$(git rev-parse HEAD)

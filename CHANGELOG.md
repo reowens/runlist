@@ -4,7 +4,6 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 
 ## Unreleased
 
-- The CLI requires Node.js 26 LTS or newer; 22 and 24 are no longer tested or supported. npm warns when it installs on an older Node.
 - `runlist split --to child` leaves the new plan ready to work and the parent listing it:
   - The child takes its title, summary, current state and next step from the section, its status from the parent, and opens with a line saying what it owns. Its lines sit under `## Work`, without the `From ...` headings.
   - The parent lists each child and what it owns under `## Child plans`.
