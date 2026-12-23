@@ -244,7 +244,7 @@ export function authorizeManagedDestination(input, config, { root: requiredRoot 
   // A root not made yet is created inside the repository or not at all: no
   // existing folder shows that a docs/ symlink leading elsewhere is meant.
   const held = root.missing
-    ? contains(realpathSync(config.repoRoot), ancestor)
+    ? aliasContainment(realpathSync(config.repoRoot), ancestor).contained
     : aliasContainment(root.canonicalPath, ancestor).contained;
   if (!held) {
     throw new Error(`${kind} escapes through an existing symlinked parent: ${lexicalPath} -> ${ancestor}\nOwning docs root: ${root.lexicalPath}\nConfigured docs roots: ${rootsMessage(roots)}`);
