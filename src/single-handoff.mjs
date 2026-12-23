@@ -21,27 +21,34 @@ export function keepsOneHandoff(config) {
   return config?.mode === 'handoffs' && config.handoffs === 'single';
 }
 
+/** A pending handoff of a session itself, by file name and text. */
+export function isWaitingHandoff(fileName, source) {
+  if (!fileName.endsWith('.md') || fileName.startsWith('subagent-')) return false;
+  const fm = parseSimpleFrontmatter(extractFrontmatter(source).frontmatter ?? '');
+  return asString(fm.type) === 'prompt' && asString(fm.status) === 'pending' && !asString(fm.parent_prompt);
+}
+
 /** The pending handoffs a save would replace: normally none or one. */
 export function pendingSingleHandoffs(config) {
   const folder = promptDirectory(config);
   if (!existsSync(folder)) return [];
   const found = [];
   for (const entry of readdirSync(folder, { withFileTypes: true, recursive: true })) {
-    if (!entry.isFile() || !entry.name.endsWith('.md') || entry.name.startsWith('subagent-')) continue;
+    if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
     const file = path.join(entry.parentPath ?? entry.path, entry.name);
     const repoPath = toRepoPath(file, config.repoRoot);
     if (isArchivedPath(repoPath, config)) continue;
     const source = readFileSync(file, 'utf8');
+    if (!isWaitingHandoff(entry.name, source)) continue;
     const { frontmatter, body } = extractFrontmatter(source);
     const fm = parseSimpleFrontmatter(frontmatter ?? '');
-    if (asString(fm.type) !== 'prompt' || asString(fm.status) !== 'pending' || asString(fm.parent_prompt)) continue;
     found.push({ file, repoPath, name: path.basename(file, '.md'), created: asString(fm.created) || null, source, body });
   }
   return found.sort((a, b) => a.repoPath.localeCompare(b.repoPath));
 }
 
-export function severalHandoffsMessage(pending, nothing = 'Nothing saved') {
-  return `${nothing}: this project keeps one saved handoff, and ${pending.length} are waiting:\n${pending.map(item => `  ${item.repoPath}`).join('\n')}\nRead them with \`runlist prompts show <name>\`, ask the user which one to keep, and archive the others with \`runlist prompts archive <name>\`. Then rerun. \`runlist doctor\` lists them too.`;
+export function severalHandoffsMessage(pending, nothing = 'Nothing saved', why = 'this project keeps one saved handoff') {
+  return `${nothing}: ${why}, and ${pending.length} are waiting:\n${pending.map(item => `  ${item.repoPath}`).join('\n')}\nRead them with \`runlist prompts show <name>\`, ask the user which one to keep, and archive the others with \`runlist prompts archive <name>\`. Then rerun. \`runlist doctor\` lists them too.`;
 }
 
 /** `runlist doctor` in a handoffs-only project: what is waiting, and what to do about several. */
@@ -53,7 +60,7 @@ export function savedHandoffsReport(config) {
   const keep = 'read them with `runlist prompts show <name>`, ask the user which one to keep, and archive the others with `runlist prompts archive <name>`.';
   return `${pending.length} waiting:\n${lines.join('\n')}\n${keepsOneHandoff(config)
     ? `This project keeps one saved handoff, so the next save is refused until one is left: ${keep}`
-    : `To keep only one here: ${keep} Then set \`export const handoffs = 'single'\` in ${path.basename(config.configPath)}.`}\n`;
+    : `To keep only one here: ${keep} Then run \`runlist config set handoffs single\`.`}\n`;
 }
 
 // Which session saved the handoff that is waiting. Local state: it says
@@ -112,6 +119,8 @@ export function saveSingleHandoff({ name, body, parentPrompt = null, sameContent
     if (dryRun) {
       return { path: target.repoPath, alreadyCurrent: false, replaced: old ? { from: old.repoPath, to: toRepoPath(freeArchivePath(old.file, config), config.repoRoot) } : null };
     }
+    // Nothing was saved here before on this machine: baton says how it works.
+    const first = !old && !existsSync(saverFile(config));
     testHooks?.beforeSingleHandoffWrite?.();
     const { content } = preparePromptDocument(name, body, config, { parentPrompt });
     const creation = { path: target.filePath, content };
@@ -134,7 +143,7 @@ export function saveSingleHandoff({ name, body, parentPrompt = null, sameContent
     }
     try { recordSaver(config, target.repoPath); }
     catch (err) { warn(`Could not record which session saved this handoff (${err.message}).`); }
-    return { path: target.repoPath, replaced, alreadyCurrent: false };
+    return { path: target.repoPath, replaced, first, alreadyCurrent: false };
   };
   if (dryRun) return save();
   return withPathLocks([path.join(stateDir(config.repoRoot), 'single-handoff')], { repoRoot: config.repoRoot }, save);

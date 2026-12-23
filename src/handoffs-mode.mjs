@@ -43,14 +43,22 @@ export function readsAsHandoffsOnly(located) {
   catch { return false; }
 }
 
-export function handoffsConfigSource(promptTracking = 'untracked') {
-  return `// runlist.config.mjs — created by the first saved prompt here, for session handoffs.
+// What the config says about how many handoffs wait at once. Generated with its
+// comment, so turning planning on can take both out again.
+const KEEPS_ONE = `// One saved handoff is kept: saving again archives the last. 'list' keeps each one.
+export const handoffs = 'single';
+`;
+const HANDOFFS_LINE = /^(?:\/\/ One saved handoff is kept:[^\n]*\r?\n)?export const handoffs = (['"])(?:single|list)\1;?[ \t]*(?:\r?\n|$)/m;
+
+/** `handoffs: 'list'` leaves the key out, which is what no key means. */
+export function handoffsConfigSource(promptTracking = 'untracked', handoffs = 'single') {
+  return `// runlist.config.mjs — settings for this project's saved handoffs.
 // Planning is off: runlist only manages the prompts in ${PROMPT_DIR}/.
 // \`runlist setup\` turns planning on (adds plans and an index; prompts stay put).
 export const mode = 'handoffs';
 export const root = '${PROMPT_DIR}';
 export const promptTracking = '${promptTracking}';
-`;
+${handoffs === 'single' ? KEEPS_ONE : ''}`;
 }
 
 // The Git toplevel, found the same way config discovery finds a repo root (a
@@ -66,11 +74,24 @@ export function gitToplevel(cwd) {
 // itself a Git repository (dotfiles) is never a project.
 export function handoffsAnchor(cwd, { home = os.homedir() } = {}) {
   const top = gitToplevel(cwd);
-  if (!top) return { refusal: 'Not in a Git repository, so there is no project to save a handoff in. Run this inside your project (`git init` first if it has none), or run `runlist setup` to configure this folder.' };
+  if (!top) {
+    const notAProject = notOneProject(cwd, home);
+    if (notAProject) return { refusal: `Not in a Git repository, so there is no project to save a handoff in, and ${notAProject}` };
+    return { askFolder: true, refusal: `Not in a Git repository, so there is no project to save a handoff in until someone confirms the folder. Ask the user: "Save your place in ${cwd}?" On a yes, run \`runlist setup --handoffs --yes\` there, then save again. If the project is another folder, run this there.` };
+  }
   if (home && (path.resolve(top) === path.resolve(home) || samePath(top, home))) {
     return { refusal: 'Your home directory is a Git repository; runlist will not set up handoffs there. Run this inside a project, or create runlist.config.mjs yourself.' };
   }
   return { top };
+}
+
+// A folder that holds someone's home (or a whole disk) is never one project.
+export function notOneProject(cwd, home = os.homedir()) {
+  const physical = folder => { try { return realpathSync.native(folder); } catch { return path.resolve(folder); } };
+  const folder = physical(cwd);
+  const toHome = home ? path.relative(folder, physical(home)) : '..';
+  if (path.parse(folder).root !== folder && (toHome.split(path.sep)[0] === '..' || path.isAbsolute(toHome))) return null;
+  return `${cwd} holds your home folder or is a whole disk, not one project. Run this in the project's own folder.`;
 }
 
 // The native call also expands a Windows short name (`RUNNER~1`), which a
@@ -142,10 +163,14 @@ function readsType(file) {
   catch { return null; }
 }
 
-// Whether the next prompt saved from `cwd` would create a handoffs config, for
-// the hook's wording only: stat calls, no reads. Baton itself decides.
-export function wouldCreateHandoffsConfig(cwd, config) {
-  return !config.configFound && !handoffsAnchor(cwd).refusal;
+// Whether a handoff is already waiting: one an older version saved and the
+// carry brings along, or one in docs/prompts/. Someone has been keeping several
+// here, or will have two after this save, so the project keeps its list and
+// nothing is archived unasked.
+async function hasWaitingHandoffs(proposed, carry) {
+  const { isWaitingHandoff, pendingSingleHandoffs } = await import('./single-handoff.mjs');
+  return pendingSingleHandoffs(proposed).length > 0
+    || carry.moves.some(move => isWaitingHandoff(path.basename(move.source), readFileSync(move.source, 'utf8')));
 }
 
 function carryRefusal(outstanding, nothing = 'Nothing saved') {
@@ -212,8 +237,10 @@ export async function planHandoffsConfig(cwd, config, { home, dryRun = false, ou
   const carry = await planCarry(before, proposed);
   if (carry.outstanding.length) die(carryRefusal(carry.outstanding));
   const moved = carry.moves.map(({ from, to }) => ({ from, to }));
+  const handoffs = await hasWaitingHandoffs(proposed, carry) ? 'list' : 'single';
+  proposed.handoffs = handoffs;
   const created = { config: HANDOFFS_CONFIG_FILE, promptDirectory: PROMPT_DIR, moved, created: false };
-  return { top, cwd, promptRoot: PROMPT_DIR, promptDir, configPath, source: handoffsConfigSource(promptTracking), config: proposed,
+  return { top, cwd, promptRoot: PROMPT_DIR, promptDir, configPath, source: handoffsConfigSource(promptTracking, handoffs), config: proposed,
     carry, created, promptDirExists: isDirectory(promptDir), dryRunLine: setupLine(created, true) };
 }
 
@@ -441,12 +468,14 @@ export function planHandoffsUpgrade(config) {
   }
   const rootSource = jsLiteral(root);
   let content = source
-    .replace(/^\/\/ runlist\.config\.mjs — created by the first (?:`runlist baton`|saved prompt) here[^\n]*\n\/\/ Planning is off[^\n]*\n\/\/ `runlist setup` turns planning on[^\n]*\n/m,
+    .replace(/^\/\/ runlist\.config\.mjs — (?:created by the first (?:`runlist baton`|saved prompt) here|settings for this project's saved handoffs)[^\n]*\n\/\/ Planning is off[^\n]*\n\/\/ `runlist setup` turns planning on[^\n]*\n/m,
       () => '// runlist.config.mjs — document management configuration (planning turned on by `runlist setup`).\n')
     .replace(modeLine, () => "export const mode = 'plans';")
-    .replace(rootLine, () => `export const root = ${rootSource};`);
+    .replace(rootLine, () => `export const root = ${rootSource};`)
+    // Each plan can have its own handoff, so a project that plans keeps the list.
+    .replace(HANDOFFS_LINE, () => '');
   const index = { path: indexPath, startMarker: '<!-- GENERATED:runlist:start -->', endMarker: '<!-- GENERATED:runlist:end -->', archivedLimit: 8 };
-  const overrides = { mode: 'plans', root };
+  const overrides = { mode: 'plans', root, handoffs: 'list' };
   if (!/^export const index\b/m.test(content)) {
     content += `\nexport const index = {\n  path: ${jsLiteral(indexPath)},\n  startMarker: '${index.startMarker}',\n  endMarker: '${index.endMarker}',\n  archivedLimit: 8,\n};\n`;
     overrides.index = index;
@@ -479,6 +508,7 @@ export function checkUpgradedConfig(content, expected, configPath) {
   let root;
   try { root = readLiteral(roots[0][1]); } catch (err) { fail(err.message); }
   if (JSON.stringify(root) !== JSON.stringify(expected.root)) fail(`root reads back as ${JSON.stringify(root)}`);
+  if (/^export const handoffs\b/m.test(content)) fail('handoffs is still set, and planning keeps the list');
   if (expected.indexPath) {
     const index = /^ {2}path: (.*),$/m.exec(content.slice(content.lastIndexOf('export const index')));
     let indexPath;

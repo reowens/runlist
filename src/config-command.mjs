@@ -2,18 +2,19 @@ import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { assertSnapshotCurrent, replaceSnapshot, snapshotFile } from './atomic-mutation.mjs';
-import { renderPromptTrackingSetting } from './config-setting.mjs';
+import { assertSettingValue, renderSetting, SETTINGS } from './config-setting.mjs';
 import { promptDirectory, promptRouting } from './new.mjs';
 
-const KEY = 'promptTracking';
-const VALUES = ['untracked', 'tracked', 'local'];
-const READABLE = Object.freeze([KEY, 'mode', 'root', 'docsRoots', 'index.path', 'archiveDir', 'promptDirectory']);
-const USAGE = 'Usage: runlist config show [--json] | get <key> [--json] | set promptTracking <untracked|tracked|local> [--json]';
+const TRACKING = 'promptTracking';
+const EDITABLE = Object.freeze(Object.keys(SETTINGS));
+const READABLE = Object.freeze([...EDITABLE, 'mode', 'root', 'docsRoots', 'index.path', 'archiveDir', 'promptDirectory']);
+const USAGE = 'Usage: runlist config show [--json] | get <key> [--json] | set promptTracking <untracked|tracked|local> [--json] | set handoffs <single|list> [--json]';
 
 function inspectSettings(config) {
   const source = key => config.settingSources?.[key] ?? 'unknown';
   return {
     promptTracking: { value: config.promptTracking, source: config.promptTrackingSource },
+    handoffs: { value: config.handoffs, source: source('handoffs') },
     mode: { value: config.mode ?? 'plans', source: source('mode') },
     root: { value: config.raw?.root ?? '.', source: source('root') },
     docsRoots: { value: config.docsRoots ?? [config.docsRoot], source: 'derived' },
@@ -33,11 +34,21 @@ function manualSetting(key, configPath) {
   return `Edit ${key === 'index.path' ? 'the index.path property (or legacy readme.path)' : 'the archiveDir export'} in ${file}, then run runlist init --dry-run and runlist check. Existing files are not moved automatically.`;
 }
 
-function checkSyntax(content) {
+// One handoff can only be kept where there is at most one: which of several to
+// keep is the user's choice, so the switch waits for it.
+async function assertHandoffsChange(value, config) {
+  if (config.mode !== 'handoffs') throw new Error('handoffs applies to a project that saves handoffs only. This one uses plans, and each plan can have its own handoff. No changes were made.');
+  if (value !== 'single') return;
+  const { pendingSingleHandoffs, severalHandoffsMessage } = await import('./single-handoff.mjs');
+  const pending = pendingSingleHandoffs(config);
+  if (pending.length > 1) throw new Error(severalHandoffsMessage(pending, 'Nothing changed', 'one handoff can be kept only when one is left'));
+}
+
+function checkSyntax(content, key) {
   try {
     execFileSync(process.execPath, ['--input-type=module', '--check'], { input: content, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
   } catch {
-    throw new Error("Config is not a supported JavaScript module. Edit promptTracking manually in your config; no changes were made.");
+    throw new Error("Config is not a supported JavaScript module. Edit " + key + " manually in your config; no changes were made.");
   }
 }
 
@@ -60,28 +71,29 @@ export async function runConfig(argv, config, { dryRun = false, out = process.st
   const args = argv.filter(arg => arg !== '--json');
   const [action, key, value] = args;
   if (!['show', 'get', 'set'].includes(action) || args.length !== ({ show: 1, get: 2, set: 3 })[action]) throw new Error(USAGE);
-  if (action !== 'show' && !READABLE.includes(key)) throw new Error(`Unsupported config key '${key}'. Readable settings: ${READABLE.join(', ')}. Editable setting: ${KEY}. Edit other exports manually in ${config.configPath ?? 'runlist.config.mjs (create it with runlist setup)'}.`);
+  if (action !== 'show' && !READABLE.includes(key)) throw new Error(`Unsupported config key '${key}'. Readable settings: ${READABLE.join(', ')}. Editable settings: ${EDITABLE.join(', ')}. Edit other exports manually in ${config.configPath ?? 'runlist.config.mjs (create it with runlist setup)'}.`);
   const configPath = config.configPath ?? null;
-  if (action === 'set' && key !== KEY) throw new Error(`${key} is read-only in the CLI. ${manualSetting(key, configPath)} No changes were made.`);
+  if (action === 'set' && !EDITABLE.includes(key)) throw new Error(`${key} is read-only in the CLI. ${manualSetting(key, configPath)} No changes were made.`);
   const settings = action === 'set'
-    ? { [KEY]: { value: config.promptTracking, source: config.promptTrackingSource } }
+    ? { [key]: { value: config[key] } }
     : inspectSettings(config);
-  const setting = { key: key ?? KEY, ...settings[key ?? KEY], configPath };
+  const setting = { key: key ?? TRACKING, ...settings[key ?? TRACKING], configPath };
   let result;
   if (action === 'show') {
-    result = { supportedSettings: [KEY], readableSettings: READABLE, editableSettings: [KEY], settings, configPath };
+    result = { supportedSettings: EDITABLE, readableSettings: READABLE, editableSettings: EDITABLE, settings, configPath };
   } else if (action === 'get') {
-    result = { supportedSettings: [KEY], readableSettings: READABLE, editableSettings: [KEY], ...setting };
+    result = { supportedSettings: EDITABLE, readableSettings: READABLE, editableSettings: EDITABLE, ...setting };
   } else {
-    if (!VALUES.includes(value)) throw new Error("promptTracking must be 'untracked', 'tracked', or 'local'.");
+    assertSettingValue(key, value);
     if (!configPath || !config.configFound || !existsSync(configPath)) throw new Error('No project config found. Run runlist setup before config set.');
+    if (key === 'handoffs') await assertHandoffsChange(value, config);
     const file = assertRegularConfig(configPath, config.repoRoot);
     const snapshot = snapshotFile(file);
-    checkSyntax(snapshot.content);
-    const edit = renderPromptTrackingSetting(snapshot.content, value);
-    checkSyntax(edit.content);
+    checkSyntax(snapshot.content, key);
+    const edit = renderSetting(snapshot.content, key, value);
+    checkSyntax(edit.content, key);
     const changed = edit.content !== snapshot.content;
-    result = { action, supportedSettings: [KEY], key: KEY, previousValue: edit.previousValue, value, source: 'config', configPath, changed, dryRun };
+    result = { action, supportedSettings: EDITABLE, key, previousValue: edit.previousValue, value, source: 'config', configPath, changed, dryRun };
     if (!dryRun && changed) {
       replaceSnapshot(snapshot, edit.content, {
         repoRoot: config.repoRoot,
@@ -98,16 +110,16 @@ export async function runConfig(argv, config, { dryRun = false, out = process.st
   }
   if (json) out.write(`${JSON.stringify(result, null, 2)}\n`);
   else {
-    out.write(`Editable setting: ${KEY}\n`);
+    out.write(`Editable settings: ${EDITABLE.join(', ')}\n`);
     out.write(`Config path: ${configPath ?? '(none; run runlist setup to create one)'}\n`);
     if (action === 'show') {
-      for (const [name, entry] of Object.entries(settings)) out.write(`${name}: ${JSON.stringify(entry.value)} (source: ${entry.source}${name === KEY ? '; editable' : '; read-only'})\n`);
+      for (const [name, entry] of Object.entries(settings)) out.write(`${name}: ${JSON.stringify(entry.value)} (source: ${entry.source}${EDITABLE.includes(name) ? '; editable' : '; read-only'})\n`);
     } else {
-      if (action === 'set') out.write(`${dryRun ? '[dry-run] Would set' : changedLabel(result.changed)} ${KEY} = ${value}\n`);
+      if (action === 'set') out.write(`${dryRun ? '[dry-run] Would set' : changedLabel(result.changed)} ${key} = ${value}\n`);
       out.write(`Effective value${action === 'set' && dryRun ? ' after proposed change' : ''}: ${action === 'set' ? value : JSON.stringify(setting.value)}\n`);
       out.write(`Source: ${action === 'set' ? 'config' : setting.source}\n`);
     }
-    if ((action === 'show' || key === KEY) && (action === 'set' ? value : settings.promptTracking.value) === 'untracked') out.write('Leave pending prompts untracked to reduce commit churn. git add -A can still stage them.\n');
+    if ((action === 'show' || key === TRACKING) && (action === 'set' ? value : settings.promptTracking.value) === 'untracked') out.write('Leave pending prompts untracked to reduce commit churn. git add -A can still stage them.\n');
   }
   return result;
 }

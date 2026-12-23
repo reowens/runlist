@@ -1109,7 +1109,7 @@ export async function runNew(argv, config, opts = {}) {
       config = published.config;
       assertPublishedPromptFolder(setup, published, promptDirectory(config));
       handoffsLine = published.line;
-      if (handoffsLine) process.stdout.write(`${handoffsLine}\n`);
+      if (handoffsLine) process.stdout.write(`${handoffsLine}\n${keepsOneHandoff(config) ? 'This project keeps one saved handoff, this one: the next `runlist baton` replaces and archives it.\n' : ''}`);
     }
   }
 

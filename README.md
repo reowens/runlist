@@ -46,7 +46,8 @@ instead of from a blank page. There is no setup step.
 2. **Stop with a handoff.** In a Claude Code session in your project's Git
    repository (terminal or Desktop's Code tab), say "baton" or "save where we
    are", or type `/runlist:baton`. The first handoff in a project also writes a small
-   `runlist.config.mjs` and keeps handoffs in `docs/prompts/`.
+   `runlist.config.mjs`. Runlist keeps one saved place in `docs/prompts/`: saving
+   again replaces it and archives the old one.
 3. **Pick it up next time.** In a new session, type `/runlist:pickup` or say "pick up
    where we left off".
 
@@ -58,12 +59,14 @@ them, so stage files by name rather than with `git add -A`. The local `.runlist/
 folder hides itself with its own `.gitignore`.
 
 Planning is optional: when you want plans, docs and an index, run `runlist
-setup` in the project (see the [beginner setup guide](GETTING_STARTED.md)). It
+setup --planning` in the project (see the [beginner setup guide](GETTING_STARTED.md)). It
 previews first, and your saved handoffs stay where they are.
 
-Outside a Git repository the first handoff refuses, since there is no project
-folder to put its config in (run `git init`, or `runlist setup` to configure
-the folder). It also refuses in a home directory that is itself a repository.
+Outside a Git repository nothing marks where the project starts, so Claude asks
+once whether to save in that folder; `runlist setup --handoffs --yes` there does
+the same by hand. A home folder, a whole disk or a folder that holds other
+projects is always refused, and so is a home directory that is itself a
+repository.
 A project that already has a runlist config works outside Git as before. In a
 handoffs-only project runlist manages only the prompts in `docs/prompts/`: any
 other Markdown there is left alone. Handoffs an older runlist saved in a root
@@ -84,7 +87,13 @@ What works:
   handoff (archives it and prints it).
 - `runlist prompts` lists the saved handoffs; `runlist prompts show <name>`
   reads one without consuming it.
-- `runlist check` checks the saved handoffs.
+- `runlist check` checks the saved handoffs, and `runlist doctor` says which are
+  waiting.
+- One saved handoff is kept. A second one waiting, from a pull say, stops the
+  next save until you say which to keep. To keep every handoff until it is
+  resumed, run `runlist config set handoffs list`; `single` switches back once at
+  most one is waiting. Projects whose config has no `handoffs` line, and
+  projects that use plans, keep the list.
 
 What says planning is off (`Planning is off in this project; runlist setup
 turns it on`):
@@ -105,7 +114,8 @@ handoff from setting this up: they stay where they are, and the planning-off
 line says how many `runlist setup` will bring in ("2 runlist documents saved
 before setup are waiting for it.").
 
-To turn planning on, run `runlist setup` in the project. It widens the
+To turn planning on, run `runlist setup --planning` in the project (`runlist
+setup --handoffs` goes back, leaving your plans on disk). It widens the
 config's root from `docs/prompts` to `docs` and previews first: the config
 before and after, and how many existing Markdown files under `docs/` planning
 will start checking. Your saved handoffs stay where they are, and plans saved
@@ -578,6 +588,7 @@ then start guided setup:
 ```bash
 cd /path/to/your/project
 runlist setup                   # terminal: collect choices, preview, confirm
+runlist setup --handoffs --yes  # only save your place between sessions: no plans
 # Or bootstrap without a permanent CLI install:
 npx runlist setup
 ```

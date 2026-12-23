@@ -5,10 +5,11 @@ If all you want is session handoffs (save where you are, pick it up next time),
 you need no setup: install the CLI and plugin
 ([three-step quick path](README.md#handoffs-in-3-steps)) and say "baton" in a
 Claude Code session in your project's Git repository. The first handoff writes a
-handoffs-only `runlist.config.mjs` and keeps handoffs in `docs/prompts/` (outside Git, or in a home directory that is a
-repository, it refuses; a project with a config works outside Git as before, and
-other Markdown in the prompt folder is left alone). This guide covers setup, which turns on
-planning: plans, docs and a generated index. The CLI works without a GUI. **Runlist desktop** is an optional document app;
+handoffs-only `runlist.config.mjs` and keeps one saved handoff in `docs/prompts/`:
+saving again archives the last. In a folder without Git, Claude asks once, or run
+`runlist setup --handoffs --yes` there yourself. A home folder is refused, and
+other Markdown in the prompt folder is left alone. This guide covers planning:
+plans, docs and a generated index. The CLI works without a GUI. **Runlist desktop** is an optional document app;
 **Claude Desktop** is a separate product that may host your assistant.
 
 This guide tracks the repository source. npm installs the latest published
@@ -41,8 +42,9 @@ not provide that. npm installs neither agent integrations nor the desktop app.
 
 ## 2. Preview and apply project setup
 
-Setup is for planning. In a project that already saved handoffs, setup turns
-planning on: it rewrites the handoffs-only config's `mode`, widens its `root`
+In a terminal, setup first asks whether to save your place between sessions, or
+to save your place and manage plans; `--handoffs` and `--planning` answer without
+the question. In a project that already saved handoffs, setup turns planning on: it rewrites the handoffs-only config's `mode`, widens its `root`
 from `docs/prompts` to `docs`, adds `docs/plans/` and the index, and leaves the
 saved prompts where they are. The preview shows the config before and after,
 and counts the existing Markdown under `docs/` that planning will start

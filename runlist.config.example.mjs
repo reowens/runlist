@@ -13,6 +13,12 @@ export const root = 'docs';
 // No ignore files or Git state are changed by selecting a policy.
 export const promptTracking = 'untracked';
 
+// Only with `mode: 'handoffs'` (saved handoffs, no plans): 'single' keeps one
+// saved handoff, and saving archives the last; 'list', the default, keeps each
+// until it is resumed. Switch with `runlist config set handoffs single`, which
+// refuses while several are waiting.
+// export const handoffs = 'single';
+
 // Optional owner-written product goal. Read its Markdown body beside a plan's
 // delivers: field with `runlist yardstick show <plan>` or on pickup cards.
 // Explicit mark/close/fold commands record owner choices; no fit is inferred.

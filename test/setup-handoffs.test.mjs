@@ -55,7 +55,8 @@ describe('runlist setup --handoffs', () => {
       assert.deepEqual(readdirSync(repo).filter(entry => !entry.startsWith('.')).sort(), ['docs', 'runlist.config.mjs']);
       assert.deepEqual(readdirSync(at('docs')), ['prompts']);
       mkdirSync(at('src'));
-      ok(['baton', 'fields', draft()], { cwd: at('src') });
+      assert.match(readFileSync(at('runlist.config.mjs'), 'utf8'), /^export const handoffs = 'single';$/m);
+      assert.match(ok(['baton', 'fields', draft()], { cwd: at('src') }).stderr, /Saved your place: fields\nNext time, say "pick up where we left off" in this folder\./);
       assert.ok(existsSync(at('docs/prompts/resume-fields.md')));
       assert.match(ok(['setup', '--handoffs', '--yes']).stdout, /already saves handoffs only/);
     });
@@ -125,6 +126,7 @@ describe('moving between planning and handoffs only', () => {
     git();
     ok(['baton', 'fields', draft()]);
     ok(['setup', '--planning', '--yes']);
+    assert.doesNotMatch(readFileSync(at('runlist.config.mjs'), 'utf8'), /handoffs = |One saved handoff/, 'a project that plans keeps the list');
     ok(['new', 'plan', 'demo']);
     const plan = readFileSync(at('docs/plans/demo.md'), 'utf8');
     assert.match(ok(['setup', '--handoffs']).stdout, /1 plan stays on disk/);

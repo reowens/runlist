@@ -5,10 +5,14 @@ description: Set up Runlist planning in a project, including before any Runlist 
 
 # Runlist project setup
 
-Setup is for planning. Session handoffs need none: if the user only wants to
+Session handoffs need no setup in a Git repository: if the user only wants to
 save where they are and pick it up later, do not run setup; the first
-`runlist baton <slug> @<draft-file>` in a Git repository writes a handoffs-only
-`runlist.config.mjs` and keeps prompts in `docs/prompts/`. In a handoffs-only
+`runlist baton <slug> @<draft-file>` writes a handoffs-only `runlist.config.mjs`
+and keeps one saved handoff in `docs/prompts/`. In a folder without Git, ask
+"Save your place in <folder>?" once, then run `runlist setup --handoffs --yes`
+there. Pass `--planning` when the user wants plans, docs and an index, and
+`--handoffs` in a project that plans to turn planning off (plans stay on disk).
+In a handoffs-only
 project (`runlist plans` says planning is off), setup turns planning on: it
 rewrites that config's `mode`, widens its `root` from `docs/prompts` to `docs`,
 adds plans and an index, and keeps the saved prompts where they are.

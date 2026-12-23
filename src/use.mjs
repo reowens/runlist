@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { asString, die, resolveDocPath, toRepoPath } from './util.mjs';
-import { consumePrompt, pendingPromptsOldestFirst, resolvePromptInput } from './prompts.mjs';
+import { consumePrompt, nextPromptPath, resolvePromptInput } from './prompts.mjs';
 import { startPlan } from './lifecycle.mjs';
 import { resolveDocArg } from './index.mjs';
 import { managesFile } from './handoffs-scope.mjs';
@@ -15,7 +15,8 @@ import { runShow } from './show.mjs';
 //   - prompt → print body + archive (one-shot consume)
 //   - plan   → set status in-session + print the plan card
 //   - doc    → print body (read-only); a long doc prints its brief, --full the body
-// With no argument, consumes the oldest pending prompt.
+// With no argument, consumes the oldest pending prompt, or the one saved
+// handoff in a project that keeps one.
 export async function runUse(argv, config, opts = {}) {
   const positional = argv.find(a => !a.startsWith('-'));
   // `--no-claim` reads and archives a prompt without starting the plan it links.
@@ -23,11 +24,7 @@ export async function runUse(argv, config, opts = {}) {
   const promptOpts = { ...opts, noClaim };
 
   if (!positional) {
-    const queue = pendingPromptsOldestFirst(config);
-    if (queue.length === 0) die('No pending prompts. Pass a file to use a plan or doc.');
-    const head = queue[0];
-    if (!head.abs) die(`Could not resolve path: ${head.doc.path}`);
-    return consumePrompt(head.abs, config, promptOpts);
+    return consumePrompt(await nextPromptPath(config, ' Pass a file to use a plan or doc.'), config, promptOpts);
   }
 
   // Exact path first, then prompt slugs (they keep precedence on a slug

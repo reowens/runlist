@@ -77,10 +77,10 @@ describe('zero-setup handoffs: the first baton configures the repository', () =>
   });
 
   it('asks to commit the config only when saving the first prompt', () => {
-    for (const command of [['baton', 'synthetic-first', draft()], ['new', 'prompt', 'synthetic-next', draft()]]) {
+    for (const command of [['baton', 'synthetic-first', draft()], ['baton', 'synthetic-next', draft()]]) {
       const result = ok(command);
       const output = result.stdout + result.stderr;
-      if (command[0] === 'baton') assert.match(output, /Commit runlist\.config\.mjs[^\n]*promptTracking/);
+      if (command[1] === 'synthetic-first') assert.match(output, /Commit runlist\.config\.mjs[^\n]*promptTracking/);
       else assert.doesNotMatch(output, /Commit runlist\.config\.mjs/);
     }
   });
@@ -109,7 +109,7 @@ describe('zero-setup handoffs: the first baton configures the repository', () =>
     assert.doesNotMatch(check.stdout + check.stderr, /design\.md|warnings: [1-9]|errors: [1-9]/);
 
     const start = ok(['hud'], { session: 'handoffs-b' }).stdout;
-    assert.match(start, /1 pending prompt: resume one only when the user asks/);
+    assert.match(start, /1 saved handoff \(resume-exporter\): resume it only when the user asks/);
     assert.doesNotMatch(start, PLAN_TALK);
 
     const used = ok(['use', 'resume-exporter'], { session: 'handoffs-b' });
@@ -211,7 +211,7 @@ describe('zero-setup handoffs: the first baton configures the repository', () =>
     assert.equal(result.config.docsRoot, at('notes'));
   });
 
-  it('two first batons at once create one config and both prompts', async () => {
+  it('two first batons at once create one config and leave one waiting, the other archived', async () => {
     const run = slug => new Promise(resolve => {
       const child = spawn(process.execPath, [bin, 'baton', slug, draft()], { cwd: repo, env: env(`race-${slug}`) });
       let output = '';
@@ -223,7 +223,9 @@ describe('zero-setup handoffs: the first baton configures the repository', () =>
     for (const result of results) assert.equal(result.status, 0, result.output);
     assert.equal(results.filter(result => /Set up runlist for handoffs here/.test(result.output)).length, 1, results.map(r => r.output).join('\n'));
     assert.equal(read('runlist.config.mjs'), handoffsConfigSource());
-    assert.ok(has('docs/prompts/resume-first.md') && has('docs/prompts/resume-second.md'));
+    const waiting = ['first', 'second'].filter(slug => has(`docs/prompts/resume-${slug}.md`));
+    assert.equal(waiting.length, 1, results.map(r => r.output).join('\n'));
+    assert.ok(has(`docs/prompts/archived/resume-${waiting[0] === 'first' ? 'second' : 'first'}.md`));
   });
 
   it('leaves a prompts/ folder of non-runlist Markdown alone and uses docs/prompts/', () => {
@@ -250,8 +252,14 @@ describe('handoffs-only hints and wording', () => {
     assert.equal(ok(['hud']).stdout, '', 'SessionStart stays silent before the first handoff');
     assert.equal(ok(['hud', '--subagent']).stdout, '');
     const plain = mkdtempSync(path.join(os.tmpdir(), 'runlist-handoffs-plain-'));
-    try { assert.equal(hint('save where we are', { cwd: plain }), ''); }
-    finally { rmSync(plain, { recursive: true, force: true }); }
+    try {
+      const text = hint('save where we are', { cwd: plain });
+      assert.match(text, /not a Git repository[^\n]*Ask the user once, "Save your place in [^"]*\?"[^\n]*`runlist setup --handoffs --yes`/);
+      assert.doesNotMatch(text, PLAN_TALK);
+      assert.equal(hint('pick up where we left off', { cwd: plain }), '');
+      assert.equal(hint('save where we are', { cwd: home }), '', 'a home folder is never a project');
+      assert.deepEqual(readdirSync(plain), []);
+    } finally { rmSync(plain, { recursive: true, force: true }); }
   });
 
   it('speaks only about handoffs once the repository is in handoffs mode', () => {
@@ -261,7 +269,7 @@ describe('handoffs-only hints and wording', () => {
     assert.doesNotMatch(save, /no runlist config here yet/);
     assert.doesNotMatch(save, PLAN_TALK);
     const pickup = hint('pick up where we left off');
-    assert.match(pickup, /1 pending prompt \(docs\/prompts\/resume-exporter\.md\); `\/runlist:pickup` or `runlist use <name>` consumes one \(archives the prompt and prints it\)/);
+    assert.match(pickup, /`runlist use resume-exporter` resumes the saved handoff \(archives it and prints it\)/);
     assert.doesNotMatch(pickup, PLAN_TALK);
     const subagent = ok(['hud', '--subagent']).stdout;
     assert.match(subagent, /planning is off/);
@@ -412,7 +420,7 @@ describe('a copy of a handoffs-only project has the config but no prompt folder'
 
       ok(['baton', 'importer', draft()], { cwd: copy });
       assert.ok(existsSync(path.join(copy, 'docs/prompts/resume-importer.md')));
-      assert.match(ok(['hud'], { cwd: copy, session: 'handoffs-b' }).stdout, /1 pending prompt/);
+      assert.match(ok(['hud'], { cwd: copy, session: 'handoffs-b' }).stdout, /1 saved handoff/);
       assert.match(ok(['use', 'resume-importer'], { cwd: copy, session: 'handoffs-b' }).stdout, /compare the synthetic exporter fields/);
       assert.ok(existsSync(path.join(copy, 'docs/prompts/archived/resume-importer.md')));
     });
@@ -729,7 +737,7 @@ describe('prompts an older runlist saved in a root prompts/ are carried into doc
     const output = saved.stdout + saved.stderr;
     assert.equal(output.match(/Moved 3 prompts an older runlist saved in prompts\/ to docs\/prompts\/\.\n/g)?.length, 1, output);
     assert.ok(output.indexOf('Moved 3 prompts') < output.indexOf('Set up runlist for handoffs here (runlist.config.mjs, prompts in docs/prompts/)'), output);
-    assert.equal(read('runlist.config.mjs'), handoffsConfigSource());
+    assert.equal(read('runlist.config.mjs'), handoffsConfigSource('untracked', 'list'), 'handoffs were already waiting, so the project keeps its list');
 
     assert.ok(has('docs/prompts/resume-older.md') && has('docs/prompts/resume-exporter.md'));
     assert.ok(has('docs/prompts/archived/resume-done.md'), 'an archived prompt stays archived');
@@ -818,6 +826,7 @@ describe('one prompt location: nothing creates a root prompts/', () => {
   it('an unconfigured save beside plans saved before setup goes to docs/prompts/', () => {
     put('plans/sample.md', PLAN);
     ok(['baton', 'exporter', draft()]);
+    ok(['config', 'set', 'handoffs', 'list']);
     ok(['new', 'prompt', 'reminder', draft()]);
     assert.ok(has('docs/prompts/resume-exporter.md') && has('docs/prompts/reminder.md') && !has('prompts'));
     ok(['use', 'resume-exporter'], { session: 'handoffs-b' });
@@ -1082,6 +1091,7 @@ describe('nothing creates a root prompts/ or a docs/prompts/ below the Git tople
     put('plans/sample.md', PLAN);
     put('src/app.js', '');
     ok(['baton', 'exporter', draft()], { cwd: at('src') });
+    ok(['config', 'set', 'handoffs', 'list']);
     ok(['new', 'prompt', 'reminder', draft()], { cwd: at('src') });
     assert.ok(has('docs/prompts/resume-exporter.md') && has('docs/prompts/reminder.md'));
     assert.ok(has('runlist.config.mjs') && has('plans/sample.md'));

@@ -16,7 +16,7 @@ Start with `runlist baton --template` if useful. Resume and subagent outlines ca
    runlist baton <slug> @<draft-file>         # saves resume-<slug>, touches NOTHING else
    ```
 
-   Pick the slug yourself: a few words naming the work (`checkout-totals`); never ask the user to name it. In a Git repository with no runlist config, this first baton also writes a handoffs-only `runlist.config.mjs` and keeps prompts in `docs/prompts/`, first moving any an older runlist saved in a root `prompts/`; relay what baton prints about that. The user saying "save a resume prompt for this" does NOT require a plan — slug mode exists precisely for that.
+   Pick the slug yourself: a few words naming the work (`checkout-totals`); never ask the user to name it. In a Git repository with no runlist config, this first baton also writes a handoffs-only `runlist.config.mjs` and keeps prompts in `docs/prompts/`, first moving any an older runlist saved in a root `prompts/`; relay what baton prints about that. Such a project keeps one saved handoff: the next baton archives the last one and names it. If baton refuses because another open session saved the waiting one, or because several are waiting, ask the user which to keep before `--replace` or archiving any. In a folder without Git baton refuses until the user confirms the folder: ask "Save your place in <folder>?" once, and on a yes run `runlist setup --handoffs --yes` there. The user saying "save a resume prompt for this" does NOT require a plan — slug mode exists precisely for that.
 
    **Only in a project that uses plans**, when this session owns an in-session plan:
 

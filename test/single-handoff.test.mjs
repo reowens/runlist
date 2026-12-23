@@ -169,6 +169,66 @@ describe('runlist doctor in a handoffs-only project', () => {
   });
 });
 
+describe('a new project keeps one handoff', () => {
+  const fresh = () => { rmSync(path.join(repo, 'docs'), { recursive: true, force: true }); rmSync(path.join(repo, 'runlist.config.mjs'), { force: true }); };
+
+  it('says how to come back, before the notes for the agent; the prompt name stays last', () => {
+    fresh();
+    const first = ok(['baton', 'checkout-totals', draft('Next: totals')]).stderr;
+    assert.match(first, /Saved your place: checkout-totals\nNext time, say "pick up where we left off" in this folder\.\nRunlist keeps one saved place here\. Saving again replaces it, and the old one moves to docs\/prompts\/archived\/\.\n\nSet up runlist[\s\S]*\nSaved prompt: resume-checkout-totals\n$/);
+    assert.doesNotMatch(ok(['baton', 'footer', draft('Next: footer')]).stderr, /Saved your place|Set up runlist/);
+    assert.deepEqual(files(), ['resume-footer.md']);
+  });
+
+  it('keeps the list when a handoff was already waiting, so none is archived unasked', () => {
+    fresh();
+    prompt('resume-older');
+    const saved = ok(['baton', 'footer', draft('Next: footer')]).stderr;
+    assert.match(saved, /Saved your place: footer/);
+    assert.doesNotMatch(saved, /keeps one saved place/);
+    assert.deepEqual(files(), ['resume-footer.md', 'resume-older.md']);
+    assert.doesNotMatch(read('runlist.config.mjs'), /handoffs = /);
+  });
+});
+
+describe('switching with runlist config set handoffs', () => {
+  it('refuses single while several wait, changing nothing, then switches once one is left', () => {
+    const list = SINGLE.replace("'single'", "'list'");
+    writeFileSync(path.join(repo, 'runlist.config.mjs'), list);
+    prompt('resume-header'); prompt('resume-footer');
+    const refused = cli(['config', 'set', 'handoffs', 'single']);
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /Nothing changed: one handoff can be kept only when one is left, and 2 are waiting:[\s\S]*ask the user which one to keep[\s\S]*runlist doctor/);
+    assert.equal(read('runlist.config.mjs'), list);
+    assert.deepEqual(files(), ['resume-footer.md', 'resume-header.md']);
+    ok(['prompts', 'archive', 'resume-header']);
+    ok(['config', 'set', 'handoffs', 'single']);
+    assert.equal(read('runlist.config.mjs'), SINGLE);
+  });
+
+  it('refuses in a project that uses plans, and any other value', () => {
+    assert.match(cli(['config', 'set', 'handoffs', 'several']).stderr, /handoffs must be 'single' or 'list'/);
+    writeFileSync(path.join(repo, 'runlist.config.mjs'), "export const root = 'docs';\n");
+    assert.match(cli(['config', 'set', 'handoffs', 'single']).stderr, /each plan can have its own handoff/);
+  });
+});
+
+describe('resuming with no name', () => {
+  it('takes the saved handoff, not an older one from a subagent; says when there is none', () => {
+    prompt('subagent-totals');
+    ok(['baton', 'header', draft('Next: header')]);
+    assert.match(ok(['use']).stdout, /Next: header/);
+    assert.deepEqual(files(), ['subagent-totals.md']);
+    for (const command of [['use'], ['next'], ['prompts', 'next']]) assert.match(cli(command).stderr, /No saved handoff is waiting/);
+  });
+
+  it('refuses to choose when a pull left two', () => {
+    prompt('resume-header'); prompt('resume-footer');
+    assert.match(cli(['use']).stderr, /Nothing resumed:[\s\S]*2 are waiting/);
+    assert.deepEqual(files(), ['resume-footer.md', 'resume-header.md']);
+  });
+});
+
 describe('the handoffs setting', () => {
   it("without it, and with 'list', every handoff is kept", () => {
     for (const config of [SINGLE.replace(/export const handoffs.*\n/, ''), SINGLE.replace("'single'", "'list'")]) {

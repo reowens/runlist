@@ -17,9 +17,14 @@ Usage (write the resume to a file first):
 
 The resume (10–20 lines): the next concrete decision plus any gotchas, and the
 paths it concerns — not a recap. The next session's hud lists the prompt and
-\`runlist use <name>\` resumes it. When a handoff for the same work is already
-pending, baton saves nothing and names it: inspect it with
+\`runlist use <name>\` resumes it.
+
+With \`handoffs: 'single'\` (what a new project gets) one saved handoff is kept:
+saving archives the last and names it. Baton refuses when another open session
+saved that one: ask the user, then pass --replace. With 'list' each is kept
+until it is resumed, and a second one for the same work refuses: inspect it with
 \`runlist prompts show <name>\`, then pass --replace to refresh its text.
+\`runlist config set handoffs <single|list>\` switches.
 
 Options:
   --message / --body     Inline body (one-liners; prefer @path or stdin)

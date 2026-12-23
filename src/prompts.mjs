@@ -414,14 +414,25 @@ export function pendingPromptsOldestFirst(config, index = null) {
     .map(d => ({ doc: d, abs: resolveDocPath(d.path, config), created: d.created ?? '' }));
 }
 
-async function runPromptsNext(argv, config, opts = {}) {
-  const queue = pendingPromptsOldestFirst(config);
-  if (queue.length === 0) {
-    die('No pending prompts.');
+/** What `use` and `next` resume with no name: the oldest pending prompt, or the one saved handoff. */
+export async function nextPromptPath(config, hint = '') {
+  const { keepsOneHandoff, pendingSingleHandoffs, severalHandoffsMessage } = await import('./single-handoff.mjs');
+  if (keepsOneHandoff(config)) {
+    // Never a subagent's that happens to be older.
+    const waiting = pendingSingleHandoffs(config);
+    if (!waiting.length) die('No saved handoff is waiting.');
+    if (waiting.length > 1) die(severalHandoffsMessage(waiting, 'Nothing resumed'));
+    return waiting[0].file;
   }
+  const queue = pendingPromptsOldestFirst(config);
+  if (queue.length === 0) die(`No pending prompts.${hint}`);
   const head = queue[0];
   if (!head.abs) die(`Could not resolve path: ${head.doc.path}`);
-  return consumePrompt(head.abs, config, { ...opts, noClaim: argv.includes('--no-claim') });
+  return head.abs;
+}
+
+async function runPromptsNext(argv, config, opts = {}) {
+  return consumePrompt(await nextPromptPath(config), config, { ...opts, noClaim: argv.includes('--no-claim') });
 }
 
 // Resolve user input to a prompt path. Tries (in order): exact path,

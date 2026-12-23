@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { resolveConfig } from './config.mjs';
 import { snapshotFile, replaceSnapshot } from './atomic-mutation.mjs';
-import { carryLegacyPrompts, handoffsAnchor, handoffsConfigSource, planHandoffsConfig, publishHandoffsConfig } from './handoffs-mode.mjs';
+import { carryLegacyPrompts, handoffsAnchor, handoffsConfigSource, notOneProject, planHandoffsConfig, publishHandoffsConfig } from './handoffs-mode.mjs';
 import { buildIndex } from './index.mjs';
 import { PROMPT_DIR } from './naming.mjs';
 import { promptDirectory } from './new.mjs';
@@ -42,11 +42,9 @@ function physical(folder) {
 
 /** The folder a project without Git keeps its handoffs in: the one named, or why not. */
 export function plainFolderAnchor(cwd, { home = os.homedir() } = {}) {
+  const refusal = notOneProject(cwd, home);
+  if (refusal) return { refusal };
   const folder = physical(cwd);
-  const fromHome = home ? path.relative(folder, physical(home)) : '..';
-  if (path.parse(folder).root === folder || fromHome === '' || (!fromHome.startsWith('..') && !path.isAbsolute(fromHome))) {
-    return { refusal: `${cwd} holds your home folder or is a whole disk, not one project. Run this in the project's own folder.` };
-  }
   const below = repositoryBelow(folder);
   if (below) return { refusal: `${cwd} holds another project (${path.relative(folder, below).split(path.sep).join('/')} is a Git repository), and its settings would apply there too. Run this in the project's own folder.` };
   return { top: path.resolve(cwd) };
@@ -79,7 +77,7 @@ function planPlanningOff(config) {
   const busy = [...new Set([...plans.filter(doc => doc.status === 'in-session').map(doc => doc.path), ...surveyOwnershipClaims(config).map(claim => claim.plan ?? claim.recordPath)])];
   if (busy.length) throw new Error(`Planning stays on: ${busy.length === 1 ? 'a plan is' : `${busy.length} plans are`} being worked on:\n${busy.map(file => `  ${file}`).join('\n')}\nHand ${busy.length === 1 ? 'it' : 'them'} off with \`runlist baton\`, or release with \`runlist set active <plan>\`, then rerun.`);
   const pending = pendingSingleHandoffs(config);
-  if (pending.length > 1) throw new Error(severalHandoffsMessage(pending, 'Planning stays on'));
+  if (pending.length > 1) throw new Error(severalHandoffsMessage(pending, 'Planning stays on', 'saving handoffs only keeps one'));
   return { source, content: handoffsConfigSource(config.promptTracking), plans: plans.length };
 }
 

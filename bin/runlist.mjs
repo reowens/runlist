@@ -1467,6 +1467,8 @@ Run in a terminal for choices and confirmation. Without an interactive terminal,
 setup previews only; add --yes to apply selected actions. --dry-run always
 previews without writing. The CLI works without the optional desktop app.
 
+  --handoffs              Save your place between sessions: no plans, no index, one saved handoff
+  --planning              Handoffs, plans, docs and an index (what --yes alone sets up)
   --docs-root <path>       Fresh project docs folder (default docs); existing roots preserved
   --prompt-tracking <p>    untracked (recommended), tracked, or local; existing choice preserved
   --gitignore             Explicitly add missing ignore rules; default leaves ignore files alone
@@ -1481,11 +1483,18 @@ previews without writing. The CLI works without the optional desktop app.
 
 Examples:
   runlist setup
+  runlist setup --handoffs --yes
   runlist setup --docs-root notes --dry-run
   runlist setup --first-plan example --current-state "Requirements agreed." --next-step "Build a prototype." --dry-run
   runlist setup --first-plan example --current-state "Requirements agreed." --next-step "Build a prototype." --yes
   runlist setup --adopt docs/notes.md --dry-run
 
+In a terminal, setup first asks which of the two you want. --handoffs also works
+in a folder without Git, once you have confirmed it is the project's own folder;
+a home folder, a whole disk or a folder of projects is refused. In a project
+that uses plans it turns planning off: plans stay on disk, unmanaged. It refuses
+while a plan is being worked on or several handoffs wait, and prints the lines
+to set when the config has settings of its own.
 Existing JavaScript hooks, configured folders and prompt locations are preserved.
 In a handoffs-only project (the config the first baton writes), setup turns
 planning on: it rewrites that config's mode, widens its root from docs/prompts
@@ -1525,12 +1534,16 @@ Host integration is separate: runlist install <claude|codex|opencode>.`,
   runlist config get root [--json]
   runlist config get promptDirectory [--json]
   runlist config set promptTracking <untracked|tracked|local> [--dry-run] [--json]
+  runlist config set handoffs <single|list> [--dry-run] [--json]
 
-Shows effective values and their sources: promptTracking, mode (plans, or
+Shows effective values and their sources: promptTracking, handoffs, mode (plans, or
 handoffs when planning is off), root, docsRoots, index.path, archiveDir and
 promptDirectory. Resolved roots, index and prompt
 directory use absolute paths; root keeps its configured string or array.
-Only promptTracking is CLI-editable; other settings give manual config guidance.
+Only promptTracking and handoffs are CLI-editable; other settings give manual
+config guidance. handoffs applies where planning is off: single keeps one saved
+handoff (saving archives the last), list keeps each until it is resumed (what no
+export means). Switching to single refuses while several are waiting.
 Inspection imports the trusted project's JavaScript config but invokes no hooks.
 untracked recommends leaving pending prompts out of commits and warns in guards;
 tracked allows prompt Git operations; local denies them (legacy default for
@@ -1660,6 +1673,11 @@ Usage (write the resume to a file first, then pick the form that matches):
 No setup needed: in a Git repository with no runlist config, the first saved
 prompt also creates a handoffs-only runlist.config.mjs at the worktree root,
 with prompts in docs/prompts/ (planning stays off until \`runlist setup\`).
+Such a project keeps one saved handoff: the next baton archives the last and
+names it, and refuses without --replace when another open session saved it.
+\`runlist config set handoffs list\` keeps each one, as a project whose handoffs
+were already waiting does. Outside Git, \`runlist setup --handoffs --yes\` sets
+up the folder first.
 Prompts an older runlist saved in a root prompts/ move to docs/prompts/ first,
 in one line of output (--dry-run lists the moves); a name collision there
 refuses the save and writes no config. Other files in prompts/ stay put.

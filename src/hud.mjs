@@ -13,7 +13,8 @@ import { findOwnedPlan } from './baton.mjs';
 import { listOwnedPlans, surveyOwnershipClaims } from './pickup.mjs';
 import { handoffNotDoneLine, pendingHandoffsForSession } from './handoff-record.mjs';
 import { actionablePromptStatuses, comparePromptDocs } from './status-metadata.mjs';
-import { handoffsAnchor, isHandoffsMode, wouldCreateHandoffsConfig } from './handoffs-mode.mjs';
+import { keepsOneHandoff } from './single-handoff.mjs';
+import { handoffsAnchor, isHandoffsMode } from './handoffs-mode.mjs';
 
 export { actionablePromptStatuses } from './status-metadata.mjs';
 
@@ -434,9 +435,11 @@ const BATON_TAIL = 'Baton prints the prompt name it saved as its last line; tell
 
 // Handoffs only — a repository with no config yet, or one in handoffs mode —
 // has no plans, so the form is always a name the session picks itself.
-export function buildHandoffsOnlyContext(config, { firstHandoff = false } = {}) {
+export function buildHandoffsOnlyContext(config, { firstHandoff = false, askFolder = null } = {}) {
   const command = 'Save it with `runlist baton <slug> @<file>`, choosing a short slug that names the work (it saves resume-<slug>).';
-  const first = firstHandoff ? ' There is no runlist config here yet: baton also sets one up for handoffs (runlist.config.mjs, prompts in docs/prompts/) unless it finds runlist documents saved before setup, and prints what it did; relay that.' : '';
+  const first = firstHandoff ? ' There is no runlist config here yet: baton also sets one up for handoffs (runlist.config.mjs, prompts in docs/prompts/) unless it finds runlist documents saved before setup, and prints what it did; relay that.'
+    : askFolder ? ` This folder is not a Git repository, so baton refuses until it is set up. Ask the user once, "Save your place in ${askFolder}?", and on a yes run \`runlist setup --handoffs --yes\` there before saving. If they name another folder, do both there.`
+      : keepsOneHandoff(config) ? ' This project keeps one saved handoff: baton archives the one waiting and names it. If it refuses because another open session saved that one, ask the user before `--replace`.' : '';
   const definition = repoBatonDefinition(config);
   if (definition) return `[runlist] Baton: ${command}${first} Where the definition below names a command, use this form. ${BATON_TAIL}\nThis repo defines baton (templates.prompt.baton in its runlist config):\n${definition}`;
   return `[runlist] Baton: ${RESUME_DRAFT} ${command}${first} ${BATON_TAIL}`;
@@ -474,10 +477,11 @@ export function buildHandoffContext(config) {
 }
 
 export async function runPromptSubmitHud(config, { readStdin, cwd = process.cwd() } = {}) {
-  // With no config, only a Git project can take a first handoff (baton refuses
-  // elsewhere); everything else stays silent, as in any repo runlist isn't in.
+  // With no config, a Git project can take a first handoff, and another folder
+  // can once the user confirms it. A home folder or a whole disk stays silent.
   const configured = isRunlistRepo(config);
-  if (!configured && handoffsAnchor(cwd).refusal) return;
+  const anchor = configured ? {} : handoffsAnchor(cwd);
+  if (anchor.refusal && !anchor.askFolder) return;
   let prompt = '';
   try {
     const raw = await readStdin();
@@ -489,7 +493,7 @@ export async function runPromptSubmitHud(config, { readStdin, cwd = process.cwd(
     // setup; the claim records are the cheap way to know, as in a configured repo.
     let owns = false;
     try { owns = listOwnedPlans(config).length > 0; } catch { /* no claims to read */ }
-    process.stdout.write((owns ? buildHandoffContext(config) : buildHandoffsOnlyContext(config, { firstHandoff: wouldCreateHandoffsConfig(cwd, config) })) + '\n');
+    process.stdout.write((owns ? buildHandoffContext(config) : buildHandoffsOnlyContext(config, { firstHandoff: !anchor.askFolder, askFolder: anchor.askFolder ? cwd : null })) + '\n');
     return;
   }
   // Saving wins when both intents are explicit: save now, resume later.
@@ -498,14 +502,19 @@ export async function runPromptSubmitHud(config, { readStdin, cwd = process.cwd(
   } else if (isPickupAsk(prompt)) {
     let prompts;
     try { prompts = findActionablePromptsInPromptDir(config); } catch { return; }
-    if (prompts.length) process.stdout.write(`[runlist] Pickup: ${pendingPromptsLine(prompts, { pickup: true, planning: !isHandoffsMode(config) })}\n`);
+    if (prompts.length) process.stdout.write(`[runlist] Pickup: ${pendingPromptsLine(prompts, { pickup: true, planning: !isHandoffsMode(config), single: keepsOneHandoff(config) })}\n`);
   }
 }
 
 // A count, not names: a queue of dozens printed a dozen names nobody asked
 // about, and `runlist prompts` lists them when the user names one.
-export function pendingPromptsLine(prompts, { pickup = false, planning = true } = {}) {
+export function pendingPromptsLine(prompts, { pickup = false, planning = true, single = false } = {}) {
   const n = prompts.length;
+  if (single && n === 1) {
+    const name = path.basename(prompts[0], '.md');
+    return pickup ? `If the user is asking to resume saved work: \`runlist use ${name}\` resumes the saved handoff (archives it and prints it).`
+      : `1 saved handoff (${name}): resume it only when the user asks (\`runlist use ${name}\` resumes it, \`runlist prompts show ${name}\` peeks).`;
+  }
   if (pickup) {
     const names = n <= 5 ? ` (${prompts.join(', ')})` : '';
     const entry = hasPickupCommand() ? '`/runlist:pickup` or `runlist use <name>`' : '`runlist use <name>`';
@@ -590,7 +599,7 @@ export function runHud(argv, config) {
   const intro = handoffIntroLine(config, hud);
   if (intro) process.stdout.write(dim(intro) + '\n');
   const queue = [];
-  if (hud.prompts.length > 0) queue.push(pendingPromptsLine(hud.prompts));
+  if (hud.prompts.length > 0) queue.push(pendingPromptsLine(hud.prompts, { single: keepsOneHandoff(config) }));
   if (queue.length) process.stdout.write(yellow(`[runlist] ${queue.join(' ')}`) + '\n');
   if (hud.owned && hud.owned.via === 'ownership') {
     process.stdout.write(yellow(`[runlist] in-session (yours): ${hud.owned.path} — continue it; hand off with \`runlist baton @<draft-file>\` before stopping.`) + '\n');

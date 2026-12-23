@@ -653,7 +653,8 @@ describe('runlist hud --prompt-submit', () => {
     }
     const bare = mkdtempSync(path.join(os.tmpdir(), 'dotmd-hud-bare-'));
     try {
-      const r = spawnSync('node', [bin, 'hud', '--prompt-submit'], { cwd: bare, encoding: 'utf8', input: ask('baton') });
+      // An explicit save there is asked about once (test/handoffs-mode.test.mjs).
+      const r = spawnSync('node', [bin, 'hud', '--prompt-submit'], { cwd: bare, encoding: 'utf8', input: ask('pick up where we left off') });
       strictEqual(r.status, 0, r.stderr);
       strictEqual(r.stdout, '');
     } finally {

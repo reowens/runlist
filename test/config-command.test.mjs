@@ -31,11 +31,11 @@ describe('config command reads', () => {
   it('shows the supported setting, default value, source, and missing path', async () => {
     const { output, result } = await invoke(['show']);
     deepStrictEqual(result.settings.promptTracking, { value: 'untracked', source: 'default' });
-    deepStrictEqual(result.editableSettings, ['promptTracking']);
+    deepStrictEqual(result.editableSettings, ['promptTracking', 'handoffs']);
     strictEqual(result.configPath, null);
     deepStrictEqual(result.settings.docsRoots, { value: [dir], source: 'derived' });
     deepStrictEqual(result.settings['index.path'], { value: null, source: 'default' });
-    ok(output.includes('Editable setting: promptTracking'));
+    ok(output.includes('Editable settings: promptTracking, handoffs'));
     ok(output.includes('promptTracking: \"untracked\" (source: default; editable)'));
     ok(output.includes('Config path: (none;'));
     ok(output.includes('git add -A can still stage them'));
@@ -49,7 +49,7 @@ describe('config command reads', () => {
     strictEqual(result.value, 'local');
     strictEqual(result.source, 'legacy-default');
     strictEqual(result.configPath, file);
-    deepStrictEqual(result.supportedSettings, ['promptTracking']);
+    deepStrictEqual(result.supportedSettings, ['promptTracking', 'handoffs']);
   });
 
   it('shows editable policy and effective layout as JSON with explicit sources', async () => {

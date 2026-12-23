@@ -16,7 +16,8 @@ runlist (formerly dotmd) is a CLI for managing markdown documents with YAML fron
 config, the first saved prompt (`runlist baton <slug>`, `runlist new prompt`)
 writes a handoffs-only `runlist.config.mjs` at the Git toplevel
 (`src/handoffs-mode.mjs`): `mode: 'handoffs'` plus `root: 'docs/prompts'`, the
-prompt folder itself, created with `docs/` when missing. The first save tells
+prompt folder itself, created with `docs/` when missing, plus
+`handoffs: 'single'` unless a handoff was already waiting. The first save tells
 the user to commit the config for the team; prompt commits follow
 `promptTracking`. Local `.runlist/` state creates its own `.gitignore`
 containing `*`, preserving an existing file and the user’s root ignore rules. The scan never reaches
@@ -50,6 +51,20 @@ planner, never on a hook path). Setup's upgrade carries them (`plans/`, the
 root `prompts/`) under the pre-config roots (`preConfigView`) before it
 rewrites the config. Plan-mode baton (a plan handed off before setup) keeps
 the old pre-setup behaviour (no config written).
+
+**One saved handoff.** With `handoffs: 'single'` (`src/single-handoff.mjs`,
+handoffs mode only) a save archives the waiting handoff and creates the new one
+under one fixed lock, so two sessions saving at once leave one. No key means
+`'list'`, so existing projects are unchanged. `subagent-*`, `parent_prompt` and
+held prompts never count. Nothing in runlist chooses between several waiting
+handoffs: saves, no-name `use` and the switch (`runlist config set handoffs
+single`) refuse and `doctor` reports them, because which to keep is the user's
+choice. `runlist setup --handoffs` (`src/setup-handoffs.mjs`) uses the first
+save's planner and publisher, so there is one config writer; it is the only way
+in for a folder without Git, where a person confirms the folder. Turning
+planning on removes the `handoffs` line. Turning it off rewrites only a config
+runlist generated: a new shape in `init`'s or setup's output has to be added to
+`GENERATED` there.
 
 The rules that keep it safe, and where each one lives:
 - **The prompt folder is often the user's.** In handoffs mode runlist manages

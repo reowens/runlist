@@ -2,10 +2,19 @@
 // does not evaluate JavaScript or print it back out: only the literal's byte
 // span changes. Unlike the status editor, groups may contain regex literals.
 // Ambiguous lexical contexts are refused rather than guessed.
-const VALUES = ['untracked', 'tracked', 'local'];
+// The settings it can write: the allowed values, and what no export means.
+export const SETTINGS = Object.freeze({
+  promptTracking: { values: ['untracked', 'tracked', 'local'], absent: 'local' },
+  handoffs: { values: ['single', 'list'], absent: 'list' },
+});
 
-function manual(reason) {
-  throw new Error(`${reason} Edit promptTracking manually in your config using one direct declaration, for example: export const promptTracking = 'untracked'; Allowed values: 'untracked', 'tracked', 'local'. Then rerun runlist config show. No config changes were made.`);
+class ManualEdit extends Error {}
+function manual(reason) { throw new ManualEdit(reason); }
+
+const quoted = values => values.map(value => `'${value}'`);
+function oneOf(key, values) {
+  const list = quoted(values);
+  return `${key} must be ${list.length > 2 ? `${list.slice(0, -1).join(', ')}, or ${list.at(-1)}` : list.join(' or ')}.`;
 }
 
 const REGEX_PREFIX = new Set([
@@ -111,8 +120,21 @@ function groupEnd(text, start) {
   manual('Unterminated bracket group.');
 }
 
-export function renderPromptTrackingSetting(content, value) {
-  if (!VALUES.includes(value)) throw new Error("promptTracking must be 'untracked', 'tracked', or 'local'.");
+export function assertSettingValue(key, value) {
+  if (!SETTINGS[key].values.includes(value)) throw new Error(oneOf(key, SETTINGS[key].values));
+}
+
+export function renderSetting(content, key, value) {
+  assertSettingValue(key, value);
+  const { values, absent } = SETTINGS[key];
+  try { return render(content, key, value, values, absent); }
+  catch (err) {
+    if (!(err instanceof ManualEdit)) throw err;
+    throw new Error(`${err.message} Edit ${key} manually in your config using one direct declaration, for example: export const ${key} = '${values[0]}'; Allowed values: ${quoted(values).join(', ')}. Then rerun runlist config show. No config changes were made.`);
+  }
+}
+
+function render(content, key, value, values, absent) {
   const tokens = [];
   let i = 0;
   while ((i = triviaEnd(content, i)) < content.length) {
@@ -129,23 +151,23 @@ export function renderPromptTrackingSetting(content, value) {
         manual('Export lists, reexports, and default exports are outside the supported setting shape.');
       }
     }
-    if (token.raw !== 'promptTracking') continue;
+    if (token.raw !== key) continue;
     // Requiring every top-level occurrence to be this binding also refuses
     // mutable assignments, aliases, and multi-declaration bindings.
     if (tokens[n - 2]?.raw !== 'export' || tokens[n - 1]?.raw !== 'const' || tokens[n + 1]?.raw !== '=') {
-      manual('promptTracking is not a simple named const export.');
+      manual(`${key} is not a simple named const export.`);
     }
-    if (literal) manual('Multiple promptTracking declarations are ambiguous.');
+    if (literal) manual(`Multiple ${key} declarations are ambiguous.`);
     const candidate = tokens[n + 2];
-    if (candidate?.kind !== 'string' || !VALUES.includes(candidate.raw.slice(1, -1))) {
-      manual('promptTracking uses a computed or unsupported value.');
+    if (candidate?.kind !== 'string' || !values.includes(candidate.raw.slice(1, -1))) {
+      manual(`${key} uses a computed or unsupported value.`);
     }
     const after = tokens[n + 3];
     // Semicolonless declarations are safe only at EOF or before another
     // explicit module declaration, separated by a newline.
     if (after && after.raw !== ';' && !(
       ['export', 'import'].includes(after.raw) && /[\r\n]/.test(content.slice(candidate.end, after.start))
-    )) manual('promptTracking has a computed initializer or ambiguous declaration boundary.');
+    )) manual(`${key} has a computed initializer or ambiguous declaration boundary.`);
     literal = candidate;
   }
   if (literal) {
@@ -157,7 +179,7 @@ export function renderPromptTrackingSetting(content, value) {
   }
   const newline = content.includes('\r\n') ? '\r\n' : '\n';
   return {
-    content: content + (content && !content.endsWith('\n') ? newline : '') + `export const promptTracking = '${value}';${newline}`,
-    previousValue: 'local',
+    content: content + (content && !content.endsWith('\n') ? newline : '') + `export const ${key} = '${value}';${newline}`,
+    previousValue: absent,
   };
 }
