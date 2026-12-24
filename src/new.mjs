@@ -15,7 +15,7 @@ import { authorizeManagedDestination } from './managed-path.mjs';
 import { createFileExclusive, mutateFileSet, MutationConflictError } from './atomic-mutation.mjs';
 import { resolveDocArg } from './index.mjs';
 import { PARENT_GUIDANCE, parentConflict, upsertFrontmatterField } from './parent-plan.mjs';
-import { keepsOneHandoff, pendingSingleHandoffs } from './single-handoff.mjs';
+import { keepsOneHandoff } from './handoffs-scope.mjs';
 import { assertPublishedPromptFolder, carriedOnto, carryLegacyPrompts, isHandoffsMode, planHandoffsConfig, planningRefusal, publishHandoffsConfig } from './handoffs-mode.mjs';
 import { PROMPT_DIR, rootIsWorkingFolder } from './naming.mjs';
 
@@ -1116,6 +1116,7 @@ export async function runNew(argv, config, opts = {}) {
   // One handoff kept: a second prompt would leave a list. The handoff's own
   // save replaces it, so this names that instead of choosing for the user.
   if (typeName === 'prompt' && !opts.handoffsPlanned && keepsOneHandoff(config)) {
+    const { pendingSingleHandoffs } = await import('./single-handoff.mjs');
     const waiting = pendingSingleHandoffs(config);
     if (waiting.length) die(`Nothing saved: this project keeps one saved handoff, and ${waiting[0].repoPath} is waiting.\nTo save over it (the old one is archived): runlist baton <slug> @<draft-file>`);
   }

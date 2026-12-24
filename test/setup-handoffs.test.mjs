@@ -153,10 +153,9 @@ describe('moving between planning and handoffs only', () => {
     ok(['use', 'docs/plans/demo.md']);
     const config = readFileSync(at('runlist.config.mjs'), 'utf8');
     assert.match(cli(['setup', '--handoffs', '--yes']).stdout, /being worked on:\n {2}docs\/plans\/demo\.md/);
-    ok(['set', 'active', 'docs/plans/demo.md']);
-    ok(['baton', 'fields', draft()]);
+    ok(['baton', 'docs/plans/demo.md', draft()]);
     ok(['baton', 'header', draft()]);
-    assert.match(cli(['setup', '--handoffs', '--yes']).stdout, /2 are waiting/);
+    assert.match(cli(['setup', '--handoffs', '--yes']).stdout, /saving handoffs only keeps one, and 2 are waiting:[\s\S]*resume-demo\.md {2}\(saved [^)]*; its plan docs\/plans\/demo\.md is active\)/);
     assert.equal(readFileSync(at('runlist.config.mjs'), 'utf8'), config);
   });
 

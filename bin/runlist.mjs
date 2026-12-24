@@ -125,7 +125,7 @@ Commands:
   baton <slug> @<draft-file>   Save a resume prompt for the next session (resume-<slug>)
   prompts                      List saved prompts
   prompts show <name...>       Read saved prompts without consuming them
-  use [<name>]                 Resume a saved prompt (no name: the oldest pending)
+  use [<name>]                 Resume a saved prompt (no name: the saved handoff)
   new prompt <name> @<file>    Save a prompt under a name of its own
   hud                          What a new session is told at startup
   setup                        Turn planning on (plans, docs and an index); prompts stay put

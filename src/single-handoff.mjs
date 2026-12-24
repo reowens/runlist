@@ -4,6 +4,7 @@ import path from 'node:path';
 import { mutateFileSet, processOwnerLiveness, withPathLocks } from './atomic-mutation.mjs';
 import { commitRename } from './durable-rename.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
+import { isWaitingHandoff, keepsOneHandoff } from './handoffs-scope.mjs';
 import { renderLifecycleMutation, runArchive } from './lifecycle.mjs';
 import { authorizeManagedSource } from './managed-path.mjs';
 import { stateDir } from './naming.mjs';
@@ -17,15 +18,14 @@ import { asString, die, isArchivedPath, nowIso, relTime, toRepoPath, warn } from
 // belongs to its parent's, a held prompt was set aside on purpose, and neither
 // is replaced. Projects that use plans keep the list, one handoff per plan.
 
-export function keepsOneHandoff(config) {
-  return config?.mode === 'handoffs' && config.handoffs === 'single';
-}
+export { isWaitingHandoff, keepsOneHandoff };
 
-/** A pending handoff of a session itself, by file name and text. */
-export function isWaitingHandoff(fileName, source) {
-  if (!fileName.endsWith('.md') || fileName.startsWith('subagent-')) return false;
-  const fm = parseSimpleFrontmatter(extractFrontmatter(source).frontmatter ?? '');
-  return asString(fm.type) === 'prompt' && asString(fm.status) === 'pending' && !asString(fm.parent_prompt);
+// A handoff saved while planning was on can outlive its plan's work.
+function planNote(plan, config) {
+  try {
+    const status = asString(parseSimpleFrontmatter(extractFrontmatter(readFileSync(path.resolve(config.repoRoot, plan), 'utf8')).frontmatter ?? '').status);
+    return `its plan ${plan} is ${status || 'without a status'}`;
+  } catch { return `its plan ${plan} is no longer there`; }
 }
 
 /** The pending handoffs a save would replace: normally none or one. */
@@ -42,25 +42,28 @@ export function pendingSingleHandoffs(config) {
     if (!isWaitingHandoff(entry.name, source)) continue;
     const { frontmatter, body } = extractFrontmatter(source);
     const fm = parseSimpleFrontmatter(frontmatter ?? '');
-    found.push({ file, repoPath, name: path.basename(file, '.md'), created: asString(fm.created) || null, source, body });
+    const plan = asString(fm.plan) || null;
+    const about = [asString(fm.created) ? `saved ${relTime(asString(fm.created))}` : null, plan ? planNote(plan, config) : null].filter(Boolean).join('; ');
+    found.push({ file, repoPath, name: path.basename(file, '.md'), line: `  ${repoPath}${about ? `  (${about})` : ''}`, source, body });
   }
   return found.sort((a, b) => a.repoPath.localeCompare(b.repoPath));
 }
 
+const SETTLE = 'read them with `runlist prompts show <name>`, ask the user which one to keep, and archive the others with `runlist prompts archive <name>`.';
+
 export function severalHandoffsMessage(pending, nothing = 'Nothing saved', why = 'this project keeps one saved handoff') {
-  return `${nothing}: ${why}, and ${pending.length} are waiting:\n${pending.map(item => `  ${item.repoPath}`).join('\n')}\nRead them with \`runlist prompts show <name>\`, ask the user which one to keep, and archive the others with \`runlist prompts archive <name>\`. Then rerun. \`runlist doctor\` lists them too.`;
+  return `${nothing}: ${why}, and ${pending.length} are waiting:\n${pending.map(item => item.line).join('\n')}\nTo settle it, ${SETTLE} Then rerun.`;
 }
 
 /** `runlist doctor` in a handoffs-only project: what is waiting, and what to do about several. */
 export function savedHandoffsReport(config) {
   const pending = pendingSingleHandoffs(config);
   if (!pending.length) return 'None waiting.\n';
-  const lines = pending.map(item => `  ${item.repoPath}${item.created ? `  (saved ${relTime(item.created)})` : ''}`);
+  const lines = pending.map(item => item.line);
   if (pending.length === 1) return `1 waiting:\n${lines[0]}\n`;
-  const keep = 'read them with `runlist prompts show <name>`, ask the user which one to keep, and archive the others with `runlist prompts archive <name>`.';
   return `${pending.length} waiting:\n${lines.join('\n')}\n${keepsOneHandoff(config)
-    ? `This project keeps one saved handoff, so the next save is refused until one is left: ${keep}`
-    : `To keep only one here: ${keep} Then run \`runlist config set handoffs single\`.`}\n`;
+    ? `This project keeps one saved handoff, so the next save is refused until one is left: ${SETTLE}`
+    : `To keep only one here: ${SETTLE} Then run \`runlist config set handoffs single\`.`}\n`;
 }
 
 // Which session saved the handoff that is waiting. Local state: it says

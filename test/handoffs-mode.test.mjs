@@ -897,6 +897,20 @@ syncBuiltinESMExports();
     const phases = manifests().map(entry => JSON.parse(readFileSync(at(`.runlist/transactions/${entry}/manifest.json`), 'utf8')).phase);
     assert.deepEqual(phases, [phase], killed.stdout + killed.stderr);
   };
+  it('turning planning off waits for a move left unfinished under the wider root', () => {
+    ok(['setup', '--planning', '--yes']);
+    put('docs/plans/sample.md', `${PLAN}\n## Closeout\n\nShipped the synthetic work.\n`);
+    const killer = path.join(home, 'kill.mjs');
+    writeFileSync(killer, KILLER);
+    const killed = cli(['archive', 'docs/plans/sample.md'], { extra: { NODE_OPTIONS: `--import=${pathToFileURL(killer).href}`, RUNLIST_TEST_KILL_PHASE: 'reservation' } });
+    assertKilledAt('reservation', killed);
+    const config = read('runlist.config.mjs');
+    const refused = cli(['setup', '--handoffs', '--yes']);
+    assert.equal(refused.status, 1);
+    assert.match(refused.stdout, /Planning stays on: a move an earlier runlist command left unfinished would be stranded\. `runlist doctor --transactions`/);
+    assert.equal(read('runlist.config.mjs'), config);
+  });
+
   for (const phase of ['reservation', 'source-move', 'target-publication', 'canonical-commit', 'completed']) it(`killed at ${phase}`, () => {
     const killer = path.join(home, 'kill.mjs');
     writeFileSync(killer, KILLER);

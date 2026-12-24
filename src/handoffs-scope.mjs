@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
-import { die, resolveDocPath } from './util.mjs';
+import { asString, die, resolveDocPath } from './util.mjs';
 
 // In a handoffs-only project (src/handoffs-mode.mjs) runlist owns the prompts
 // in its prompt folder and nothing else there. That folder is often one the
@@ -15,6 +15,17 @@ export const PLANNING_OFF = 'Planning is off in this project; `runlist setup` tu
 
 export function isHandoffsMode(config) {
   return config?.mode === 'handoffs';
+}
+
+export function keepsOneHandoff(config) {
+  return config?.mode === 'handoffs' && config.handoffs === 'single';
+}
+
+/** A pending handoff of a session itself, by file name and text. */
+export function isWaitingHandoff(fileName, source) {
+  if (!fileName.endsWith('.md') || fileName.startsWith('subagent-')) return false;
+  const fm = parseSimpleFrontmatter(extractFrontmatter(source).frontmatter ?? '');
+  return asString(fm.type) === 'prompt' && asString(fm.status) === 'pending' && !asString(fm.parent_prompt);
 }
 
 export function readsAsPrompt(file) {

@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { resolveConfig } from './config.mjs';
-import { snapshotFile, replaceSnapshot } from './atomic-mutation.mjs';
+import { inspectTransactions, snapshotFile, replaceSnapshot } from './atomic-mutation.mjs';
 import { carryLegacyPrompts, handoffsAnchor, handoffsConfigSource, notOneProject, planHandoffsConfig, publishHandoffsConfig } from './handoffs-mode.mjs';
 import { buildIndex } from './index.mjs';
 import { PROMPT_DIR } from './naming.mjs';
@@ -73,6 +73,10 @@ function planPlanningOff(config) {
   if (!isGeneratedPlanningConfig(source.replace(/\r\n/g, '\n')) || path.resolve(promptDirectory(config)) !== path.resolve(config.repoRoot, ...PROMPT_DIR.split('/'))) {
     throw new Error(`${config.configPath} has settings of its own, so setup will not rewrite it. To turn planning off, keep the handoffs in ${PROMPT_DIR}/, remove the index and templates exports, and set these yourself:\n${lines}`);
   }
+  // The new root is the prompt folder alone; a move recorded under docs/ could
+  // not be finished from there.
+  const moves = inspectTransactions(config.repoRoot, { config });
+  if (moves.length) throw new Error(`Planning stays on: ${moves.length === 1 ? 'a move' : `${moves.length} moves`} an earlier runlist command left unfinished would be stranded. \`runlist doctor --transactions\` shows ${moves.length === 1 ? 'it' : 'them'}; rerun once resolved.`);
   const plans = buildIndex(config, { fast: true, invokeHooks: false }).docs.filter(doc => doc.type === 'plan' && !isArchivedPath(doc.path, config));
   const busy = [...new Set([...plans.filter(doc => doc.status === 'in-session').map(doc => doc.path), ...surveyOwnershipClaims(config).map(claim => claim.plan ?? claim.recordPath)])];
   if (busy.length) throw new Error(`Planning stays on: ${busy.length === 1 ? 'a plan is' : `${busy.length} plans are`} being worked on:\n${busy.map(file => `  ${file}`).join('\n')}\nHand ${busy.length === 1 ? 'it' : 'them'} off with \`runlist baton\`, or release with \`runlist set active <plan>\`, then rerun.`);

@@ -30,7 +30,7 @@ function draft(text) {
   writeFileSync(file, `${text}\n`);
   return `@${file}`;
 }
-const cli = (args, { session = 'one', extra } = {}) => spawnSync(process.execPath, [bin, ...args], { cwd: repo, encoding: 'utf8', timeout: 30000, env: env(session, extra) });
+const cli = (args, { session = 'one', extra, input } = {}) => spawnSync(process.execPath, [bin, ...args], { cwd: repo, input, encoding: 'utf8', timeout: 30000, env: env(session, extra) });
 function ok(args, opts) {
   const result = cli(args, opts);
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -111,7 +111,7 @@ describe("handoffs: 'single' keeps one saved handoff", () => {
     prompt('resume-header'); prompt('resume-footer');
     const result = cli(['baton', 'sidebar', draft('Next: sidebar')]);
     assert.equal(result.status, 1);
-    assert.match(result.stderr, /2 are waiting:\n {2}docs\/prompts\/resume-footer\.md\n {2}docs\/prompts\/resume-header\.md/);
+    assert.match(result.stderr, /2 are waiting:\n {2}docs\/prompts\/resume-footer\.md {2}\(saved [^\n]*\)\n {2}docs\/prompts\/resume-header\.md/);
     assert.deepEqual(files(), ['resume-footer.md', 'resume-header.md']);
     ok(['prompts', 'archive', 'resume-footer']);
     ok(['baton', 'sidebar', draft('Next: sidebar')]);
@@ -198,7 +198,7 @@ describe('switching with runlist config set handoffs', () => {
     prompt('resume-header'); prompt('resume-footer');
     const refused = cli(['config', 'set', 'handoffs', 'single']);
     assert.equal(refused.status, 1);
-    assert.match(refused.stderr, /Nothing changed: one handoff can be kept only when one is left, and 2 are waiting:[\s\S]*ask the user which one to keep[\s\S]*runlist doctor/);
+    assert.match(refused.stderr, /Nothing changed: one handoff can be kept only when one is left, and 2 are waiting:[\s\S]*ask the user which one to keep/);
     assert.equal(read('runlist.config.mjs'), list);
     assert.deepEqual(files(), ['resume-footer.md', 'resume-header.md']);
     ok(['prompts', 'archive', 'resume-header']);
@@ -210,6 +210,45 @@ describe('switching with runlist config set handoffs', () => {
     assert.match(cli(['config', 'set', 'handoffs', 'several']).stderr, /handoffs must be 'single' or 'list'/);
     writeFileSync(path.join(repo, 'runlist.config.mjs'), "export const root = 'docs';\n");
     assert.match(cli(['config', 'set', 'handoffs', 'single']).stderr, /each plan can have its own handoff/);
+  });
+});
+
+describe('a subagent handoff beside the saved one', () => {
+  const hint = args => ok(args, { input: JSON.stringify({ session_id: 'x', prompt: 'pick up where we left off' }) }).stdout;
+  it('is not counted at session start or on pickup, as `use` does not take it', () => {
+    prompt('subagent-totals');
+    assert.equal(ok(['hud']).stdout, '');
+    assert.equal(hint(['hud', '--prompt-submit']), '');
+    ok(['baton', 'header', draft('Next: header')]);
+    assert.match(ok(['hud']).stdout, /1 saved handoff \(resume-header\)/);
+    assert.match(hint(['hud', '--prompt-submit']), /`runlist use resume-header` resumes the saved handoff/);
+  });
+
+  it('saved first, says nothing about the project\'s saved place', () => {
+    const saved = ok(['baton', '--subagent', 'totals', draft('Task: totals')]).stderr;
+    assert.doesNotMatch(saved, /Saved your place/);
+    assert.match(ok(['baton', 'header', draft('Next: header')]).stderr, /Saved your place: header/);
+  });
+});
+
+describe('a handoffs-only project from an earlier version', () => {
+  it('keeps its list, its wording and its way to planning', () => {
+    writeFileSync(path.join(repo, 'runlist.config.mjs'), `// runlist.config.mjs — created by the first saved prompt here, for session handoffs.
+// Planning is off: runlist only manages the prompts in docs/prompts/.
+// \`runlist setup\` turns planning on (adds plans and an index; prompts stay put).
+export const mode = 'handoffs';
+export const root = 'docs/prompts';
+export const promptTracking = 'untracked';
+`);
+    ok(['baton', 'header', draft('Next: header')]);
+    const second = ok(['baton', 'footer', draft('Next: footer')]).stderr;
+    assert.doesNotMatch(second, /Saved your place|preserved/);
+    assert.deepEqual(files(), ['resume-footer.md', 'resume-header.md']);
+    assert.match(ok(['hud']).stdout, /2 pending prompts: resume one only when the user asks/);
+    assert.match(ok(['hud', '--prompt-submit'], { input: JSON.stringify({ prompt: 'pick up where we left off' }) }).stdout, /2 pending prompts \([^)]*\)[^\n]*Ask which one/);
+    ok(['setup', '--planning', '--yes']);
+    assert.match(read('runlist.config.mjs'), /^export const mode = 'plans';$/m);
+    assert.deepEqual(files(), ['resume-footer.md', 'resume-header.md']);
   });
 });
 

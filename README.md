@@ -59,7 +59,7 @@ them, so stage files by name rather than with `git add -A`. The local `.runlist/
 folder hides itself with its own `.gitignore`.
 
 Planning is optional: when you want plans, docs and an index, run `runlist
-setup --planning` in the project (see the [beginner setup guide](GETTING_STARTED.md)). It
+setup` in the project (see the [beginner setup guide](GETTING_STARTED.md)). It
 previews first, and your saved handoffs stay where they are.
 
 Outside a Git repository nothing marks where the project starts, so Claude asks

@@ -623,9 +623,10 @@ export async function runBaton(argv, config, opts = {}) {
   }
   const verdict = replacement?.alreadyCurrent ? '✓ Handoff kept' : pendingHandoff ? '✓ Prompt saved' : replacement ? '✓ Baton replaced' : '✓ Baton passed';
   if (!handoffsLine && !dryRun && (planPath || replacement)) process.stderr.write(unconfiguredPromptHint(config));
+  if (subagent && handoffsLine) process.stderr.write(`${handoffsLine}\n`);
   // The first save here is somebody's first look at runlist: say what happened
   // and how to come back, before the notes for the agent.
-  if (!dryRun && (handoffsLine || singleSave?.first)) {
+  if (!dryRun && !subagent && (handoffsLine || singleSave?.first)) {
     process.stderr.write(`\n${green('Saved your place')}: ${createdSlug.replace(/^resume-/, '')}\nNext time, say "pick up where we left off" in this folder.\n${single ? `Runlist keeps one saved place here. Saving again replaces it, and the old one moves to ${toRepoPath(path.join(promptDirectory(config), config.archiveDir), config.repoRoot)}/.\n` : ''}${handoffsLine ? `\n${handoffsLine}\n` : ''}`);
   } else process.stderr.write(`\n${prefix}${green(verdict)}: ${createdSlug} (the next session's hud surfaces it — nothing to paste into chat)\n`);
   if (archivedPromptRepoPath) process.stderr.write(dim(`${prefix}Previous handoff preserved: ${archivedPromptRepoPath}\n`));

@@ -13,7 +13,7 @@ import { findOwnedPlan } from './baton.mjs';
 import { listOwnedPlans, surveyOwnershipClaims } from './pickup.mjs';
 import { handoffNotDoneLine, pendingHandoffsForSession } from './handoff-record.mjs';
 import { actionablePromptStatuses, comparePromptDocs } from './status-metadata.mjs';
-import { keepsOneHandoff } from './single-handoff.mjs';
+import { isWaitingHandoff, keepsOneHandoff } from './handoffs-scope.mjs';
 import { handoffsAnchor, isHandoffsMode } from './handoffs-mode.mjs';
 
 export { actionablePromptStatuses } from './status-metadata.mjs';
@@ -69,8 +69,12 @@ export function findActionablePromptsInPromptDir(config) {
     const repoPath = toRepoPath(abs, config.repoRoot);
     if (isArchivedPath(repoPath, config)) continue;
     let fm;
-    try { fm = parseSimpleFrontmatter(extractFrontmatter(readFileSync(abs, 'utf8')).frontmatter ?? ''); }
-    catch { continue; }
+    try {
+      const source = readFileSync(abs, 'utf8');
+      // Where one handoff is kept, only that one is offered, as `use` takes it.
+      if (keepsOneHandoff(config) && !isWaitingHandoff(entry.name, source)) continue;
+      fm = parseSimpleFrontmatter(extractFrontmatter(source).frontmatter ?? '');
+    } catch { continue; }
     const status = asString(fm.status);
     if (asString(fm.type) !== 'prompt' || !actionable.has(status)) continue;
     docs.push({ path: repoPath, status, created: asString(fm.created) || null, updated: asString(fm.updated) || null });

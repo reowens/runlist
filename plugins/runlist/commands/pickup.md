@@ -13,6 +13,9 @@ Resume saved work. The user's `/runlist:pickup` is the request to consume a hand
   compact survey of the full pending queue. Only pending prompts are candidates.
   With exactly one pending prompt, consume it with `runlist use <name>` using
   its explicit name.
+- Where the project keeps one saved handoff (the startup hint says "1 saved
+  handoff"), `runlist use <that name>` is all it takes; leave `subagent-*`
+  handoffs to the session that reads them.
 - With several pending prompts: list their names from the
   compact survey. Ask which one to resume; never consume the oldest by default.
 - With none pending: say there are no pending handoffs. In a project that

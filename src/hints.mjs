@@ -25,7 +25,7 @@ const TEMPLATES = [
       `${count}× attempts to use a path that is already archived. Use \`runlist prompts list\` to see what is actually pending, or \`runlist next\` for the oldest live prompt.`,
   },
   {
-    match: /No pending prompts/i,
+    match: /No pending prompts|No saved handoff is waiting/i,
     hint: ({ count }) =>
       `${count}× \`runlist next\` with no pending prompts in the queue. Either queue one with \`runlist new prompt <slug> "..."\` or pass an explicit prompt file to \`runlist use\`.`,
   },

@@ -103,7 +103,7 @@ terminal \`use\` and \`next\` print the body and the command the session runs.
 
 Subcommands:
   list                       List pending prompts (default)
-  next                       Consume the oldest pending prompt
+  next                       Consume the saved handoff (the oldest, in a list)
   use <name>                 Consume a named prompt (\`resume\` is an alias)
   show <name...>             Read prompts without consuming them (\`peek\` is an alias)
   archive <name>             Set a prompt aside without reading it
