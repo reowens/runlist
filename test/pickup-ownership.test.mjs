@@ -1420,6 +1420,30 @@ describe('taking over an unclaimed in-session plan', () => {
 });
 
 describe('path entry spelling', () => {
+  // A coarse clock gives a folder the same times before and after a change.
+  it('finds a file added while the folder kept its times', () => {
+    const dir = fs.realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'runlist-spelling-')));
+    const original = { statSync: fs.statSync, readdirSync: fs.readdirSync };
+    try {
+      writeFileSync(path.join(dir, 'a.md'), 'a');
+      const frozen = original.statSync(dir, { bigint: true });
+      let listings = 0;
+      fs.statSync = (target, ...rest) => (String(target) === dir ? frozen : original.statSync(target, ...rest));
+      fs.readdirSync = (target, ...rest) => { if (String(target) === dir) listings++; return original.readdirSync(target, ...rest); };
+      syncBuiltinESMExports();
+      canonicalizePathEntrySpelling(path.join(dir, 'a.md'));
+      writeFileSync(path.join(dir, 'b.md'), 'b');
+      canonicalizePathEntrySpelling(path.join(dir, 'b.md'));
+      strictEqual(listings, 2, 'the missing name was looked for again');
+      canonicalizePathEntrySpelling(path.join(dir, 'b.md'));
+      strictEqual(listings, 2, 'and the fresh listing is kept');
+    } finally {
+      Object.assign(fs, original);
+      syncBuiltinESMExports();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('lists each directory again only after it changes', () => {
     // A Windows temp folder can be a short name, which the lookup spells out.
     const dir = fs.realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'runlist-spelling-')));

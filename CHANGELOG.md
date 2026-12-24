@@ -8,6 +8,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
   - It needs Node.js 22 or newer. When Node.js is missing or older, session start tells Claude, which offers to install it, and `runlist` says the same instead of failing with a shell error.
   - `runlist update` run from the plugin's copy says that updating the plugin updates it.
   - `runlist install claude` and `runlist setup --host claude` no longer ask for a separate install.
+- A plan file created moments after its folder was read is found under its real spelling. On Windows, whose folder times are coarse, it could be missed.
 
 ## 0.121.0 — 2026-12-23
 

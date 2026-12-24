@@ -104,23 +104,25 @@ function sameIdentity(left, right, fs = { statSync }) {
 // Recover the directory entry spelling at every level. The resulting identity
 // survives atomic replacement because it is path-based, not keyed by inode.
 // Ownership checks spell every plan's ancestors, so each directory's listing
-// is kept while the directory's own times are unchanged.
+// is kept while the directory's own times are unchanged. Two changes can share
+// one time where the clock is coarse (Windows), so a name the kept listing
+// lacks is looked for in a fresh one before it counts as missing.
 const directoryListings = new Map();
 
-function listDirectory(dir) {
+function listDirectory(dir, { fresh = false } = {}) {
   let stamp;
   try {
     const s = statSync(dir, { bigint: true });
     stamp = `${s.mtimeNs}:${s.ctimeNs}:${s.ino}`;
   } catch { return readdirSync(dir); }
   const cached = directoryListings.get(dir);
-  if (cached?.stamp === stamp) return cached.entries;
+  if (!fresh && cached?.stamp === stamp) return cached.entries;
   const entries = readdirSync(dir);
   directoryListings.set(dir, { stamp, entries });
   return entries;
 }
 
-const defaultSpellingFs = { readdirSync: listDirectory, statSync };
+const defaultSpellingFs = { readdirSync: dir => listDirectory(dir), relist: dir => listDirectory(dir, { fresh: true }), statSync };
 
 export function canonicalizePathEntrySpelling(input, fs = defaultSpellingFs) {
   const absolute = path.resolve(input);
@@ -131,8 +133,12 @@ export function canonicalizePathEntrySpelling(input, fs = defaultSpellingFs) {
     const requested = path.join(current, segment);
     let entries;
     try { entries = fs.readdirSync(current); } catch { return absolute; }
-    const exact = entries.find(entry => entry === segment);
-    const actual = exact ?? entries.find(entry => sameIdentity(path.join(current, entry), requested, fs));
+    const match = names => names.find(entry => entry === segment)
+      ?? names.find(entry => sameIdentity(path.join(current, entry), requested, fs));
+    let actual = match(entries);
+    if (!actual && fs.relist) {
+      try { actual = match(fs.relist(current)); } catch { return absolute; }
+    }
     if (!actual) return absolute;
     current = path.join(current, actual);
   }
