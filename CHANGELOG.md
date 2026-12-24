@@ -2,7 +2,7 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
-## Unreleased
+## 0.121.0 — 2026-12-23
 
 - New projects that only save handoffs keep one saved place. Saving again replaces it and archives the last one, so there is no list to choose from:
   - The first save says how to come back, and that saving again replaces it.
