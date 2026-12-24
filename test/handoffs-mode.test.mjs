@@ -80,7 +80,7 @@ describe('zero-setup handoffs: the first baton configures the repository', () =>
     for (const command of [['baton', 'synthetic-first', draft()], ['baton', 'synthetic-next', draft()]]) {
       const result = ok(command);
       const output = result.stdout + result.stderr;
-      if (command[1] === 'synthetic-first') assert.match(output, /Commit runlist\.config\.mjs[^\n]*promptTracking/);
+      if (command[1] === 'synthetic-first') assert.match(output, /Commit runlist\.config\.mjs to share this/);
       else assert.doesNotMatch(output, /Commit runlist\.config\.mjs/);
     }
   });

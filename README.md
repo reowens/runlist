@@ -17,8 +17,8 @@ On Windows, the Claude Code plugin also needs [Git for Windows](https://git-scm.
 
 ## Handoffs in 3 steps
 
-A saved note is called a *handoff*; the command that saves one is `baton`. There is
-no setup step.
+A saved note is called a *handoff*; the command that saves one is `baton`.
+There is no setup step.
 
 1. **Install the plugin** (once).
 

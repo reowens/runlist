@@ -166,11 +166,9 @@ Plan and doc statuses come with planning; \`runlist setup\` turns it on.`;
 const HELP = {
   _main: `runlist v${pkg.version} — session handoffs, plans and docs in Markdown
 
-Handoffs:
+Common commands:
   save <name> @<file>   Save where you are for the next session (same as baton)
   resume                Pick up the saved handoff (same as use)
-
-Common commands:
   setup                 Guided project setup; preview changes before applying
   plans                 Live plans (excludes archived)
   show <file>           Plan/doc outline and open boxes; --section reads one section;
@@ -185,8 +183,7 @@ Common commands:
   use [<file-or-slug>]  Open a doc by type: prompt → consume, plan → start, doc → read
                         (no file: consume oldest pending prompt; outside an
                         agent session a prompt is printed, not consumed)
-  baton [<plan>|<slug>] @<draft-file>
-                        Save a resume prompt (+ release the plan, if one is in-session)
+  baton [<plan>] @<file>  Save a resume prompt and release the plan in session
   archive <file>        Close out a plan (status → archived, move, update refs)
 
 More help:
