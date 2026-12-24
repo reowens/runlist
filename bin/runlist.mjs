@@ -258,6 +258,7 @@ reports a missing integration but never installs one.`,
   update: `runlist update — update the CLI and already installed host integrations
 
   runlist update                 update the CLI on PATH and installed integrations
+  runlist update --verbose       show every command as it runs, not one line per update
   runlist update --check         report CLI vs plugin versions, do nothing (network-free)
   runlist update --check --json  offline executable/profile/source report; no host programs run
   runlist update --cli-only      only the PATH CLI (npm global or pinned; pull checkout links manually)
@@ -2499,7 +2500,7 @@ async function main() {
     requireCommandPolicy(command, dispatchPolicy);
     try { restArgs = validateCommandArgs(command, restArgs); } catch (err) { die(err.message); }
     const { runUpdate } = await import('../src/update.mjs');
-    await runUpdate(restArgs, { repoRoot: process.cwd() }, { dryRun });
+    await runUpdate(restArgs, { repoRoot: process.cwd() }, { dryRun, verbose });
     return;
   }
 
@@ -2898,7 +2899,7 @@ async function main() {
   }
   if (command === 'hud') { const { runHud } = await import('../src/hud.mjs'); runHud(restArgs, config); return; }
   if (command === 'guard') { const { runGuard } = await import('../src/guard.mjs'); await runGuard(restArgs, config, { dryRun }); return; }
-  if (command === 'update') { const { runUpdate } = await import('../src/update.mjs'); await runUpdate(restArgs, config, { dryRun }); return; }
+  if (command === 'update') { const { runUpdate } = await import('../src/update.mjs'); await runUpdate(restArgs, config, { dryRun, verbose }); return; }
   if (command === 'install') { const { runInstall } = await import('../src/install.mjs'); runInstall(restArgs, config, { dryRun }); return; }
   if (command === 'errors') { const { runErrors } = await import('../src/errors-read.mjs'); runErrors(restArgs); return; }
   if (command === 'misuse') { const { runMisuse } = await import('../src/misuse-read.mjs'); runMisuse(restArgs, config); return; }

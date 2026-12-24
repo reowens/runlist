@@ -70,9 +70,10 @@ export function updatePathCli(target, env, run) {
     const npmPrefix = invoke(['prefix', '-g']);
     if (!npmPrefix || realpathSync(npmPrefix) !== prefix) throw new Error(`npm prefix ${npmPrefix} differs from PATH installation prefix ${prefix}`);
   }
-  const info = JSON.parse(invoke(['view', 'runlist@latest', 'version', 'dist.integrity', '--json']));
-  const version = info.version;
-  if (!/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(version)) throw new Error('Invalid published Runlist version');
+  // npm 12 answers with a list of one; earlier versions with the object itself.
+  const info = [JSON.parse(invoke(['view', 'runlist@latest', 'version', 'dist.integrity', '--json']))].flat()[0];
+  const version = info?.version;
+  if (!/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(version ?? '')) throw new Error('npm did not say which Runlist version is newest');
   if (target.kind === 'global') {
     invoke(['i', '-g', `runlist@${version}`]);
   } else {
@@ -102,7 +103,7 @@ function launcherVersion(file, env, run) {
   return output(run, file, ['--version'], env, { timeout: 5000 });
 }
 
-export function warnOtherVersions(selected, env, run) {
+export function warnOtherVersions(selected, env, run, warn = text => process.stderr.write(`Warning: ${text}\n`)) {
   const seen = new Set([realpathSync(selected.launcher)]);
   for (const dir of (env.PATH ?? '').split(path.delimiter).filter(Boolean)) {
     if (isPluginBin(dir)) continue;
@@ -114,7 +115,7 @@ export function warnOtherVersions(selected, env, run) {
         if (seen.has(real)) continue;
         seen.add(real);
         const version = launcherVersion(file, env, run);
-        if (version !== selected.version) process.stderr.write(`Warning: ${file} reports ${version}; selected CLI is ${selected.version}\n`);
+        if (version !== selected.version) warn(`${file} reports ${version}; selected CLI is ${selected.version}`);
       } catch { /* PATH entries may be missing or unavailable. */ }
     }
   }

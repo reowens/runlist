@@ -480,6 +480,9 @@ runlist update --cli-only
 runlist update --plugin-only
 ```
 
+It prints one line per update, with the old and new version. Add `--verbose` to
+see every command as it runs.
+
 Since 0.108.4, the updater follows the persistent Runlist launcher on PATH. For an npm global
 installation it checks the prefix and its permissions before installing. For a
 pinned installation it verifies the published tarball, prepares a new artifact,

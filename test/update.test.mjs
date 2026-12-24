@@ -456,8 +456,9 @@ test('update runs every host step past a failed one, then exits 1 naming the fai
     });
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout, /cannot establish wrapper-to-profile mapping/);
-    assert.match(result.stdout, /updated opencode integration/);
-    assert.match(result.stdout, /1 step failed: cannot establish wrapper-to-profile mapping/);
+    assert.match(result.stdout, /✗ Claude Code +still on 0\.1\.0\n +cannot establish wrapper-to-profile mapping/);
+    assert.match(result.stdout, /✓ OpenCode +0\.1\.0 → \d/);
+    assert.match(result.stdout, /1 update failed\. The rest are done/);
     assert.notEqual(installedVersion(stale.path), '0.1.0');
   });
 });
@@ -504,7 +505,7 @@ for (const where of ['PATH', 'nvm']) test(`self-update refreshes initially curre
     writeFileSync(installed, oldVersion);
     writeNodeCommand(fakeBin, 'npm', `const fs = require('node:fs');
 if (process.argv[2] === 'prefix') { console.log(${JSON.stringify(prefix)}); return; }
-if (process.argv[2] === 'view') { console.log(JSON.stringify({version: ${JSON.stringify(newVersion)}})); return; }
+if (process.argv[2] === 'view') { console.log(JSON.stringify([{version: ${JSON.stringify(newVersion)}}])); return; } // npm 12 answers with a list
 const root = ${JSON.stringify(fixture)};
 fs.writeFileSync(root + '/package.json', JSON.stringify({name: 'runlist', type: 'module', version: ${JSON.stringify(newVersion)}}));
 const plugin = root + '/plugins/runlist-codex/.codex-plugin/plugin.json';
@@ -529,6 +530,11 @@ if (process.argv[3] === 'list') console.log(JSON.stringify({installed: [{pluginI
     });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(installedVersion(oc.path), newVersion);
+    // One line per update, and none of the commands or paths behind it.
+    const arrow = `${oldVersion.replaceAll('.', '\\.')} → ${newVersion.replaceAll('.', '\\.')}`;
+    for (const label of ['Runlist command', 'Codex', 'OpenCode']) assert.match(result.stdout, new RegExp(`✓ ${label} +${arrow}\n`), result.stdout);
+    assert.doesNotMatch(result.stdout, /\$ |CLI candidate|integration/);
+    assert.match(result.stdout, /\nDone\. Start a new session to use the new version\.\n$/);
     assert.match(readFileSync(oc.path, 'utf8'), /new release asset/);
     assert.equal(readFileSync(installed, 'utf8'), newVersion);
   });
