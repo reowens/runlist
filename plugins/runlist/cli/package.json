@@ -1,0 +1,61 @@
+{
+  "name": "runlist",
+  "version": "0.122.0",
+  "description": "CLI for managing markdown documents with YAML frontmatter — index, query, validate, graph, export, lifecycle, and AI summaries.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "runlist": "bin/runlist.mjs",
+    "rl": "bin/runlist.mjs",
+    "dotmd": "bin/dotmd.mjs"
+  },
+  "exports": {
+    ".": "./src/index.mjs",
+    "./gates": "./src/gate-api.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "assets/",
+    "plugins/runlist-codex/",
+    "GETTING_STARTED.md",
+    "scripts/postinstall.mjs",
+    "runlist.config.example.mjs"
+  ],
+  "keywords": [
+    "markdown",
+    "frontmatter",
+    "cli",
+    "docs",
+    "plans",
+    "adr",
+    "rfc",
+    "document-management",
+    "yaml",
+    "graph",
+    "export",
+    "ai-summary",
+    "validation",
+    "lifecycle"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/reowens/runlist.git"
+  },
+  "homepage": "https://github.com/reowens/runlist#readme",
+  "scripts": {
+    "check:linux": "node scripts/check-linux-docker.mjs",
+    "check:public": "node scripts/check-public.mjs",
+    "prepack": "node scripts/check-public.mjs",
+    "test": "node --import ./test/setup-env.mjs --test --test-concurrency=4 test/*.test.mjs",
+    "postinstall": "node scripts/postinstall.mjs",
+    "preversion": "node scripts/release-preflight.mjs && npm test",
+    "version": "node scripts/prepare-version-commit.mjs",
+    "postversion": "bash scripts/postversion.sh",
+    "release": "node scripts/release-remote.mjs",
+    "release:resume": "node scripts/release-remote.mjs --resume"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
