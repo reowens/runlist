@@ -1,8 +1,10 @@
 ---
 description: "See saved handoffs and prompts waiting for a later session, load one, or queue a new one"
 when_to_use: "Use when the user asks what handoffs or saved prompts are waiting, wants to look at one without loading it, or wants to queue a reminder for a later session."
-allowed-tools: "Bash(runlist:*), Bash(rl:*), Bash(dotmd:*), Read"
+allowed-tools: "Bash(runlist:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\":*), Bash(rl:*), Bash(dotmd:*), Read"
 ---
+
+If `runlist` cannot run by name, use `sh "${CLAUDE_PLUGIN_ROOT}/scripts/runlist"` in its place (PowerShell: `& "${CLAUDE_PLUGIN_ROOT}/scripts/runlist.cmd"`).
 
 Run `Bash(runlist prompts list)` to show the saved-prompt queue (pending / archived), then help the user.
 

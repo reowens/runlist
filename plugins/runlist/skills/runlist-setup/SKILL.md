@@ -5,6 +5,8 @@ description: Set up Runlist planning in a project, including before any Runlist 
 
 # Runlist project setup
 
+If `runlist` cannot run by name, use `sh "${CLAUDE_PLUGIN_ROOT}/scripts/runlist"` in its place (PowerShell: `& "${CLAUDE_PLUGIN_ROOT}/scripts/runlist.cmd"`).
+
 Session handoffs need no setup in a Git repository: if the user only wants to
 save where they are and pick it up later, do not run setup; the first
 `runlist baton <slug> @<draft-file>` writes a handoffs-only `runlist.config.mjs`

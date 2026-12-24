@@ -4,11 +4,15 @@
 # The plugin's hooks drive the whole workflow through `runlist` (`runlist hud`,
 # `runlist guard`). They use the one on PATH when there is one, so hooks and the
 # commands Claude types run the same copy, then the copy the plugin carries
-# (../cli, see bin/runlist), then the legacy `dotmd`. The carried copy needs
+# (../cli, see scripts/runlist), then the legacy `dotmd`. The carried copy needs
 # only Node.js. When nothing can run, runlist can't report its own absence, so
 # the check lives here, outside the program.
 #
-# Usage: runlist-hook [--hint] <runlist-subcommand> [args...]
+# Usage: runlist-hook [--path] [--hint] <runlist-subcommand> [args...]
+#   --path  make the carried copy a command Claude can type (see below). Only
+#           SessionStart and CwdChanged pass this: Claude Code gives those a
+#           CLAUDE_ENV_FILE of their own, while any other hook could inherit one
+#           the user set, which is theirs.
 #   --hint  say on stdout what is missing when nothing can run.
 #           Only SessionStart passes this, so the hint surfaces once per hook
 #           invocation (stdout becomes session context), never on a tool call.
@@ -17,10 +21,14 @@
 # stay non-blocking, and the PreToolUse guard in particular must never deny a
 # tool just because the optional CLI isn't installed.
 hint=0
-if [ "$1" = "--hint" ]; then
-  hint=1
-  shift
-fi
+addpath=0
+while :; do
+  case "$1" in
+    --hint) hint=1; shift ;;
+    --path) addpath=1; shift ;;
+    *) break ;;
+  esac
+done
 
 bundled="${0%/*}/../cli/bin/runlist.mjs"
 found=
@@ -36,6 +44,40 @@ elif [ -f "$bundled" ]; then
     *) if [ "$major" -ge 22 ]; then CLI=bundled; else found="on the PATH this app sees is $version"; fi ;;
   esac
 fi
+
+# claude.ai and Cowork refuse a plugin with a bin/ folder, which Claude Code would
+# put on the PATH, so this adds the folder to the PATH of later commands instead:
+# last, so a runlist the user installs comes first. It does not wait for Node.js,
+# because a command's PATH can have one this hook's lacks, and the launcher says
+# what is missing. With a runlist already on PATH nothing is written, since one
+# line that reads $PATH keeps every hook's variables from PowerShell commands.
+if [ "$addpath" = 1 ] && [ -n "$CLAUDE_ENV_FILE" ] && [ "$CLI" != runlist ] && [ -f "$bundled" ]; then
+  dir=${0%/*}
+  case "$dir" in
+    [A-Za-z]:*) dir=$(cygpath -u "$dir" 2>/dev/null) ;;
+  esac
+  quoted=
+  while :; do
+    case "$dir" in
+      *\'*) quoted="$quoted${dir%%\'*}'\\''"; dir=${dir#*\'} ;;
+      *) quoted="$quoted$dir"; break ;;
+    esac
+  done
+  # The file outlives a resumed session and this folder's name has the version in
+  # it, so an earlier line of ours goes, or an updated plugin would run its old copy.
+  if [ -n "$quoted" ]; then
+    others=
+    if [ -f "$CLAUDE_ENV_FILE" ]; then
+      # The (pattern) form: macOS's bash 3.2 cannot parse a bare one inside $( ).
+      others=$(while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in (*'# runlist plugin') ;; (*) printf '%s\n' "$line" ;; esac
+      done < "$CLAUDE_ENV_FILE")
+    fi
+    { [ -z "$others" ] || printf '%s\n' "$others"
+      printf '%s\n' "export PATH=\"\$PATH\":'$quoted' # runlist plugin"; } > "$CLAUDE_ENV_FILE"
+  fi
+fi
+
 if [ -z "$CLI" ] && command -v dotmd >/dev/null 2>&1; then
   CLI=dotmd
 fi

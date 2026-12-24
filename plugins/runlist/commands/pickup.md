@@ -1,8 +1,10 @@
 ---
 description: "Pick up where you left off — load a saved handoff from an earlier session"
 when_to_use: "Use when the user says pick up where we left off, where were we, resume my handoff, load my last handoff, or continue from the last session."
-allowed-tools: "Bash(runlist:*), Bash(rl:*), Bash(dotmd:*)"
+allowed-tools: "Bash(runlist:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\":*), Bash(rl:*), Bash(dotmd:*)"
 ---
+
+If `runlist` cannot run by name, use `sh "${CLAUDE_PLUGIN_ROOT}/scripts/runlist"` in its place (PowerShell: `& "${CLAUDE_PLUGIN_ROOT}/scripts/runlist.cmd"`).
 
 Resume saved work. The user's `/runlist:pickup` is the request to consume a handoff.
 

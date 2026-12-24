@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Copies the npm package into the Claude Code plugin, so installing the plugin
-// is enough to run runlist: plugins/runlist/bin/runlist starts it with Node.js.
+// is enough to run runlist: plugins/runlist/scripts/runlist starts it with Node.js.
 // The version commit runs this after every version file is written, so the copy
 // is the package npm publishes from the same commit, file for file. Between
 // releases it stays at the last one, because Claude Code installs the plugin
@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { packagePaths } from './check-public.mjs';
 
 export const PLUGIN_CLI = 'plugins/runlist/cli';
-const LAUNCHER = 'plugins/runlist/bin/runlist';
+const LAUNCHER = 'plugins/runlist/scripts/runlist';
 
 function git(projectRoot, args) {
   return spawnSync('git', args, { cwd: projectRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
@@ -32,9 +32,13 @@ function packedFiles(projectRoot) {
 }
 
 // Returns the copied files' repository paths. A tree without the launcher has
-// no plugin to fill, which is not an error.
+// no plugin to fill, which is not an error unless it already holds a copy: the
+// release would then quietly keep the old one.
 export function bundlePluginCli(projectRoot, { list = packedFiles, into = path.join(projectRoot, PLUGIN_CLI) } = {}) {
-  if (!existsSync(path.join(projectRoot, LAUNCHER))) return [];
+  if (!existsSync(path.join(projectRoot, LAUNCHER))) {
+    if (existsSync(path.join(projectRoot, PLUGIN_CLI))) throw new Error(`${LAUNCHER} is missing, so ${PLUGIN_CLI} would stay at the last release`);
+    return [];
+  }
   const files = list(projectRoot);
   if (!files.includes('bin/runlist.mjs') || !files.includes('package.json')) throw new Error('the npm package has no bin/runlist.mjs or package.json');
   rmSync(into, { recursive: true, force: true });

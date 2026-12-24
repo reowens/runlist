@@ -1,10 +1,12 @@
 ---
 name: runlist
 description: Save and resume session handoffs, and manage this repo's plans, docs, and prompts with the runlist CLI. Use for explicit consume requests for saved prompts, saving or resuming a handoff, when the user asks what's on the plate, references a plan/doc/prompt (or a slug under docs/), queues work, or wants to start, transition, or close one. Covers the order of operations (plans → use → set → archive) and the rules for handling saved prompts.
-allowed-tools: "Bash(runlist:*), Bash(rl:*), Bash(dotmd:*), Read"
+allowed-tools: "Bash(runlist:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\":*), Bash(rl:*), Bash(dotmd:*), Read"
 ---
 
 # runlist workflow
+
+If `runlist` cannot run by name, use `sh "${CLAUDE_PLUGIN_ROOT}/scripts/runlist"` in its place (PowerShell: `& "${CLAUDE_PLUGIN_ROOT}/scripts/runlist.cmd"`). With no tool that runs commands, as in claude.ai chat, say that Runlist works in Claude Code and stop.
 
 For an explicit `consume <prompt>` request, run `runlist use <prompt>` before file discovery or other task commands. If the native request hook already supplied the consumed handoff, continue from that output without consuming it again. Report a consumption failure before starting the handoff's work.
 

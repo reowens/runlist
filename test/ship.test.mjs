@@ -30,7 +30,7 @@ describe('isAllowed', () => {
     ok(isAllowed('plugins/runlist/skills/runlist/SKILL.md'));
     ok(isAllowed('plugins/runlist/commands/plans.md'));
     ok(isAllowed('plugins/runlist/hooks.json'));
-    ok(isAllowed('plugins/runlist/bin/runlist-hook'));
+    ok(isAllowed('plugins/runlist/scripts/runlist-hook'));
     ok(isAllowed('plugins/runlist/.claude-plugin/plugin.json'));
     ok(isAllowed('.claude-plugin/marketplace.json'));
     ok(isAllowed('package.json'));

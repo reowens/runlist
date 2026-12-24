@@ -36,7 +36,7 @@ it('opts in with a separate module and keeps automatic workflow hooks independen
   const { hooks, modules } = json('plugins/runlist/hooks.json');
   strictEqual(modules, undefined);
   for (const name of ['SessionStart', 'UserPromptSubmit', 'SubagentStart', 'CwdChanged', 'PreToolUse']) {
-    match(hooks[name][0].hooks[0].command, /bin\/runlist-hook/);
+    match(hooks[name][0].hooks[0].command, /scripts\/runlist-hook/);
   }
   deepStrictEqual(json('plugins/runlist-questions/hooks/hooks.json'), { modules: ['./register.ts'] });
   ok(!json('.claude-plugin/marketplace.json').plugins.some(p => p.name === 'runlist-questions'));

@@ -1,7 +1,7 @@
 #!/bin/sh
-# The plugin's own `runlist`. Claude Code puts a plugin's bin/ on the PATH of
-# the commands Claude runs, after the user's own entries, so a separately
-# installed runlist still comes first. The program is ../cli, the published npm
+# The plugin's own `runlist`. Session start puts this folder on the PATH of
+# the commands Claude runs, after the user's own entries (runlist-hook --path),
+# so a separately installed runlist still comes first. The program is ../cli, the published npm
 # package, copied in by the version commit (scripts/bundle-plugin-cli.mjs).
 cli="${0%/*}/../cli/bin/runlist.mjs"
 if [ ! -f "$cli" ]; then

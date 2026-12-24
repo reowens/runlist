@@ -1,8 +1,10 @@
 ---
 description: "See your plans: what is active, what to pick up next, and how to start or close one"
 when_to_use: "Use when the user asks what is on the plate, what plans are active, what to work on next, or to start, pause or close a plan."
-allowed-tools: "Bash(runlist:*), Bash(rl:*), Bash(dotmd:*), Read"
+allowed-tools: "Bash(runlist:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\":*), Bash(rl:*), Bash(dotmd:*), Read"
 ---
+
+If `runlist` cannot run by name, use `sh "${CLAUDE_PLUGIN_ROOT}/scripts/runlist"` in its place (PowerShell: `& "${CLAUDE_PLUGIN_ROOT}/scripts/runlist.cmd"`).
 
 Run `Bash(runlist plans)` to load the compact plan dashboard, then orient the user. If it says planning is off, relay that line and stop: the project uses runlist for handoffs only (`/runlist:baton`, `/runlist:pickup`), and `runlist setup` turns planning on when the user wants it — run it only if they ask. For a structured view across the repo, use `runlist agent-context`; `runlist briefing` is comprehensive and may be large.
 

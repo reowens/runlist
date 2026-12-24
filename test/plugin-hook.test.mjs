@@ -15,9 +15,9 @@ import { saveRequests, pickupRequests, mixedRequests, longRequest } from './fixt
 // Run from a folder of its own: beside plugins/runlist/cli it would find the copy
 // the plugin carries, which test/plugin-bundle.test.mjs covers.
 const alone = mkdtempSync(path.join(os.tmpdir(), 'runlist-hook-'));
-const wrapper = path.join(alone, 'bin', 'runlist-hook');
+const wrapper = path.join(alone, 'scripts', 'runlist-hook');
 mkdirSync(path.dirname(wrapper));
-copyFileSync(path.resolve(import.meta.dirname, '..', 'plugins', 'runlist', 'bin', 'runlist-hook'), wrapper);
+copyFileSync(path.resolve(import.meta.dirname, '..', 'plugins', 'runlist', 'scripts', 'runlist-hook'), wrapper);
 after(() => rmSync(alone, { recursive: true, force: true }));
 
 // Invoke exactly as Claude Code would: `sh <wrapper> <args...>`. `pathDir` goes

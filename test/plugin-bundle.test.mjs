@@ -19,7 +19,7 @@ const needsShell = { skip: !existsSync(sh) && 'Git Bash is not installed' };
 const system = windows ? [path.join(process.env.SystemRoot, 'System32'), path.join(path.dirname(path.dirname(sh)), 'cmd')] : [];
 
 let root, plugin, home, project, bins;
-const bin = name => path.join(plugin, 'bin', name);
+const bin = name => path.join(plugin, 'scripts', name);
 const pathOf = (...dirs) => [...dirs, ...system].join(path.delimiter);
 
 function run(file, args, PATH, { input, env = {} } = {}) {
@@ -29,7 +29,7 @@ function run(file, args, PATH, { input, env = {} } = {}) {
     env: { ...base, HOME: home, USERPROFILE: home, NO_COLOR: '1', PATH, ...env } });
 }
 // Forward slashes after the plugin folder, as hooks.json writes them.
-const script = name => `${plugin}/bin/${name}`;
+const script = name => `${plugin}/scripts/${name}`;
 const launch = (args, PATH, options) => run(sh, [script('runlist'), ...args], PATH, options);
 const hook = (args, PATH, options) => run(sh, [script('runlist-hook'), ...args], PATH, options);
 
@@ -99,6 +99,57 @@ for (const [dir, says] of [['none', /Node\.js was not found on the PATH this app
   });
 }
 
+// Claude Code runs what session start leaves in CLAUDE_ENV_FILE before each command.
+const envFile = () => path.join(mkdtempSync(path.join(root, 'env-')), 'hook.sh');
+const typed = (file, command, PATH) => run(sh, ['-c', `${existsSync(file) ? readFileSync(file, 'utf8') : ''}\n${command}`], PATH);
+
+test('session start makes the plugin\'s copy a command, whatever its folder is called', needsShell, () => {
+  const odd = path.join(root, windows ? "it's $HOME here" : 'it\'s "$HOME" `here`', 'runlist');
+  cpSync(plugin, odd, { recursive: true });
+  const file = envFile();
+  writeFileSync(file, 'export OTHER="a  b\\\\c"');
+  // A resumed session keeps the file, and an update moves the plugin's folder.
+  for (const dir of [plugin, plugin, odd]) assert.equal(run(sh, [`${dir}/scripts/runlist-hook`, '--path', '--hint', 'hud'], pathOf(nodeDir()), { env: { CLAUDE_ENV_FILE: file } }).status, 0);
+  const lines = readFileSync(file, 'utf8').trim().split('\n');
+  assert.equal(lines.length, 2, 'only the newest folder is left');
+  assert.equal(lines[0], 'export OTHER="a  b\\\\c"', 'another plugin\'s line is kept');
+  rmSync(path.join(odd, 'scripts/runlist.cmd'));
+  assert.match(typed(file, 'command -v runlist', pathOf(nodeDir())).stdout, /here.*\/runlist\/scripts\/runlist\n$/);
+  const result = typed(file, 'runlist --version', pathOf(nodeDir()));
+  assert.equal(result.stdout.trim(), version, result.stderr);
+});
+
+test('the command is there when only the hook lacks Node.js', posixOnly, () => {
+  const file = envFile();
+  hook(['--path', '--hint', 'hud'], path.join(bins, 'none'), { env: { CLAUDE_ENV_FILE: file } });
+  assert.equal(typed(file, 'runlist --version', path.join(bins, 'node')).stdout.trim(), version);
+  assert.match(typed(file, 'runlist --version', path.join(bins, 'none')).stderr, /^runlist needs Node\.js 22/);
+});
+
+test('only the hooks that ask write the file, and a separate runlist leaves it alone', posixOnly, () => {
+  const file = envFile(), env = { CLAUDE_ENV_FILE: file };
+  hook(['hud', '--subagent'], path.join(bins, 'node'), { env });
+  hook(['guard'], path.join(bins, 'node'), { env, input: '{}' });
+  hook(['--path', 'hud'], [path.join(bins, 'global'), path.join(bins, 'node')].join(':'), { env });
+  assert.equal(existsSync(file), false);
+  const { hooks } = JSON.parse(readFileSync(path.join(plugin, 'hooks.json'), 'utf8'));
+  assert.deepEqual(Object.keys(hooks).filter(name => hooks[name][0].hooks[0].command.includes(' --path ')), ['SessionStart', 'CwdChanged']);
+});
+
+// https://claude.com/docs/plugins: what the directory refuses or warns about.
+test('the plugin meets the directory\'s rules', () => {
+  const at = file => path.join(repo, 'plugins/runlist', file);
+  assert.equal(existsSync(at('bin')), false, 'claude.ai and Cowork refuse a top-level bin/');
+  assert.ok(existsSync(at('scripts/runlist')), 'the version commit looks for the launcher here');
+  assert.ok(readFileSync(at('README.md'), 'utf8').split(/\s+/).length >= 40);
+  const icon = readFileSync(at('.claude-plugin/icon.png'));
+  assert.equal(icon.subarray(1, 4).toString(), 'PNG');
+  const [width, height] = [icon.readUInt32BE(16), icon.readUInt32BE(20)];
+  assert.ok(width === height && width >= 512 && width <= 2048, `${width}x${height}`);
+  const texts = [...['baton', 'docs', 'pickup', 'plans', 'prompts'].map(name => `commands/${name}.md`), ...['runlist', 'runlist-setup'].map(name => `skills/${name}/SKILL.md`)];
+  for (const file of texts) assert.match(readFileSync(at(file), 'utf8'), /\n(?:.*)`sh "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/runlist"`/, `${file} says what to do when the command is missing`);
+});
+
 test('update from the plugin\'s copy points at the plugin instead of refusing', needsShell, () => {
   const result = launch(['update', '--dry-run'], pathOf(nodeDir()));
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -106,8 +157,8 @@ test('update from the plugin\'s copy points at the plugin instead of refusing', 
   assert.doesNotMatch(result.stdout, /Refused/);
 });
 
-test('a plugin\'s bin is not an installed CLI to updates or to the release check', () => {
-  const PATH = path.join(plugin, 'bin');
+test('a plugin\'s command folder is not an installed CLI to updates or to the release check', () => {
+  const PATH = path.join(plugin, 'scripts');
   assert.equal(persistentCliOnPath({ env: { PATH }, cwd: project }).available, false);
   assert.deepEqual(discoverExecutables(['runlist', 'runlist.cmd'], PATH), []);
   const asked = [];
@@ -129,8 +180,8 @@ test('the copy is staged whole, follows removals and rolls back to HEAD', () => 
   git('init', '-q');
   write('package.json', '{"version":"1.0.0"}\n'); write('bin/runlist.mjs', '// one\n'); write('src/gone.mjs', '// gone\n');
   assert.deepEqual(bundlePluginCli(tree), [], 'no launcher, nothing to fill');
-  mkdirSync(path.join(tree, 'plugins/runlist/bin'), { recursive: true });
-  copyFileSync(path.join(repo, 'plugins/runlist/bin/runlist'), path.join(tree, 'plugins/runlist/bin/runlist'));
+  mkdirSync(path.join(tree, 'plugins/runlist/scripts'), { recursive: true });
+  copyFileSync(path.join(repo, 'plugins/runlist/scripts/runlist'), path.join(tree, 'plugins/runlist/scripts/runlist'));
   git('add', '.'); git('commit', '-qm', 'before any copy');
   const files = ['package.json', 'bin/runlist.mjs', 'src/gone.mjs'];
   const make = names => stagePluginCli(tree, bundlePluginCli(tree, { list: () => names }));
@@ -140,6 +191,10 @@ test('the copy is staged whole, follows removals and rolls back to HEAD', () => 
   assert.equal(git('status', '--porcelain'), '', 'a first copy rolls back to nothing');
 
   make(files); git('commit', '-qm', 'first copy');
+  const launcher = path.join(tree, 'plugins/runlist/scripts/runlist');
+  rmSync(launcher);
+  assert.throws(() => bundlePluginCli(tree), /scripts\/runlist is missing/, 'a release never keeps the last copy silently');
+  git('checkout', '-q', '--', 'plugins/runlist/scripts');
   write('bin/runlist.mjs', '// two\n');
   assert.deepEqual(make(files.slice(0, 2)).sort(), [`${PLUGIN_CLI}/bin/runlist.mjs`, `${PLUGIN_CLI}/src/gone.mjs`]);
   restorePluginCli(tree);

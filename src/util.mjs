@@ -398,8 +398,9 @@ export function resolveRefPath(relPath, docDir, repoRoot) {
   return null;
 }
 
-// A Claude Code plugin's bin/ folder. Claude Code adds it to the PATH of the
-// commands Claude runs, and the runlist plugin's holds its own `runlist`. That
+// A folder directly inside a Claude Code plugin that is on PATH: bin/, which
+// Claude Code adds for the commands Claude runs, or the runlist plugin's
+// scripts/, which its session start adds and which holds its own `runlist`. That
 // copy belongs to the plugin and moves with it, so anything looking for an
 // installed CLI on PATH (updates, the release's copy check) passes it over.
 export function isPluginBin(dir, exists = existsSync) {

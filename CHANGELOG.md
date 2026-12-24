@@ -2,6 +2,13 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- The Claude Code plugin is ready for Anthropic's plugin directory, which claude.ai, Claude Code and the desktop app share.
+  - It has no `bin/` folder, which claude.ai and Cowork refuse. Session start adds `runlist` to the commands Claude can run instead, after anything you installed yourself. In a session that never got that step, the plugin's commands and skills run the same copy by its full path.
+  - It has a README that says what it runs, what it stores and when it goes online, and an icon.
+- A release stops when the plugin's launcher is missing, instead of keeping the last release's copy of `runlist`.
+
 ## 0.122.0 — 2026-12-23
 
 - The Claude Code plugin brings its own copy of `runlist`, so installing the plugin is enough. `npm install -g runlist` is now only for your own terminal, Codex and OpenCode; a copy installed that way still comes first.
