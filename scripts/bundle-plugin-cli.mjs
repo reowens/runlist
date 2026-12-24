@@ -11,7 +11,6 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnHostSync } from '../src/util.mjs';
 import { packagePaths } from './check-public.mjs';
 
 export const PLUGIN_CLI = 'plugins/runlist/cli';
@@ -23,8 +22,10 @@ function git(projectRoot, args) {
 
 function packedFiles(projectRoot) {
   // Scripts stay off: prepack runs the public check over the whole tree.
-  const result = spawnHostSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
+  // npm is a .cmd on Windows, which only a shell can start.
+  const result = spawnSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
     cwd: projectRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, windowsHide: true,
+    shell: process.platform === 'win32',
   });
   if (result.status !== 0) throw new Error(`cannot list the npm package: ${result.error?.message ?? String(result.stderr).trim()}`);
   return packagePaths(JSON.parse(result.stdout));
