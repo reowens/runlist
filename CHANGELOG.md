@@ -8,6 +8,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
   - The first save says how to come back, and that saving again replaces it.
   - Baton asks before replacing a handoff another open session saved, and stops when several are waiting. Subagent handoffs and held prompts are never replaced.
   - `runlist use` with no name resumes the saved handoff.
+  - `runlist new prompt` refuses while a handoff is waiting, and the next baton archives a prompt saved this way. Both say so, and that `runlist config set handoffs list` allows a queue.
   - `runlist config set handoffs <single|list>` switches. Existing projects keep their list, as do projects that use plans and projects where a handoff was already waiting at the first save. Switching to `single` refuses while several are waiting.
 - `runlist setup` first asks whether to save your place between sessions, or to save your place and manage plans. `--handoffs` and `--planning` choose without the question; `--yes` alone still sets up planning.
 - `runlist setup --handoffs` sets up a folder without Git, which a first handoff cannot do alone. Claude asks once, then runs it. A home folder, a whole disk or a folder of projects is refused.

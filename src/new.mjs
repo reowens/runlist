@@ -1109,7 +1109,7 @@ export async function runNew(argv, config, opts = {}) {
       config = published.config;
       assertPublishedPromptFolder(setup, published, promptDirectory(config));
       handoffsLine = published.line;
-      if (handoffsLine) process.stdout.write(`${handoffsLine}\n${keepsOneHandoff(config) ? 'This project keeps one saved handoff, this one: the next `runlist baton` replaces and archives it.\n' : ''}`);
+      if (handoffsLine) process.stdout.write(`${handoffsLine}\n`);
     }
   }
 
@@ -1118,7 +1118,7 @@ export async function runNew(argv, config, opts = {}) {
   if (typeName === 'prompt' && !opts.handoffsPlanned && keepsOneHandoff(config)) {
     const { pendingSingleHandoffs } = await import('./single-handoff.mjs');
     const waiting = pendingSingleHandoffs(config);
-    if (waiting.length) die(`Nothing saved: this project keeps one saved handoff, and ${waiting[0].repoPath} is waiting.\nTo save over it (the old one is archived): runlist baton <slug> @<draft-file>`);
+    if (waiting.length) die(`Nothing saved: this project keeps one saved handoff, and ${waiting[0].repoPath} is waiting.\nTo save over it (the old one is archived): runlist baton <slug> @<draft-file>\nTo keep both, and any more: runlist config set handoffs list, then rerun.`);
   }
 
   const promptFolderOnly = typeName === 'prompt' && (!config.configFound || isHandoffsMode(config));
@@ -1299,6 +1299,7 @@ export async function runNew(argv, config, opts = {}) {
   // resolved policy, then flag an actually ignored target for any type.
   if (typeName === 'prompt') {
     if (!handoffsLine) process.stdout.write(unconfiguredPromptHint(config));
+    if (keepsOneHandoff(config) && !opts.handoffsPlanned) process.stdout.write('This project keeps one saved handoff, now this one: the next `runlist baton` archives and replaces it. To queue several, run `runlist config set handoffs list`.\n');
     const tracking = config.promptTracking ?? 'local';
     const policy = tracking === 'tracked' ? 'Prompt commits are allowed.'
       : tracking === 'untracked' ? 'Leave untracked to reduce commit churn; git add -A can still stage it.'

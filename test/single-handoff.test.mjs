@@ -221,6 +221,7 @@ describe('a subagent handoff beside the saved one', () => {
     assert.equal(hint(['hud', '--prompt-submit']), '');
     ok(['baton', 'header', draft('Next: header')]);
     assert.match(ok(['hud']).stdout, /1 saved handoff \(resume-header\)/);
+    assert.match(ok(['doctor']).stdout, /1 waiting:[^\n]*\n[^\n]*resume-header[^\n]*\n1 subagent handoff also pending/);
     assert.match(hint(['hud', '--prompt-submit']), /`runlist use resume-header` resumes the saved handoff/);
   });
 
@@ -249,6 +250,18 @@ export const promptTracking = 'untracked';
     ok(['setup', '--planning', '--yes']);
     assert.match(read('runlist.config.mjs'), /^export const mode = 'plans';$/m);
     assert.deepEqual(files(), ['resume-footer.md', 'resume-header.md']);
+  });
+});
+
+describe('a reminder saved with new prompt', () => {
+  it('is told it is the one handoff; a second refuses and names the way to a queue', () => {
+    assert.match(ok(['new', 'prompt', 'reminder', draft('Look at the totals')]).stdout, /keeps one saved handoff, now this one: the next `runlist baton` archives and replaces it/);
+    const refused = cli(['new', 'prompt', 'another', draft('Look at the footer')]);
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /reminder\.md is waiting[\s\S]*runlist config set handoffs list/);
+    ok(['config', 'set', 'handoffs', 'list']);
+    assert.doesNotMatch(ok(['new', 'prompt', 'another', draft('Look at the footer')]).stdout, /keeps one saved handoff/);
+    assert.deepEqual(files(), ['another.md', 'reminder.md']);
   });
 });
 

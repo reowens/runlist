@@ -49,6 +49,10 @@ The prompt lands in docs/prompts/<name>.md as pending; the next session's hud
 lists it and \`runlist use <name>\` resumes it. A name with a folder in it must
 stay inside docs/prompts/.
 
+A project that keeps one saved handoff (\`handoffs: 'single'\`) has room for this or
+a baton's, not both: this refuses while one is waiting, and the next baton
+archives this one. \`runlist config set handoffs list\` allows a queue.
+
 Body: @<file> (preferred for more than one line), - (stdin), --message "...",
 or inline for one-liners.
 

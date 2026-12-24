@@ -162,11 +162,14 @@ describe('moving between planning and handoffs only', () => {
   it('never rewrites a config with settings of its own; it prints the lines to set', () => {
     git();
     ok(['setup', '--yes']);
-    const config = `${readFileSync(at('runlist.config.mjs'), 'utf8')}export const limits = { planLines: 400 };\n`;
-    writeFileSync(at('runlist.config.mjs'), config);
-    const result = cli(['setup', '--handoffs', '--yes']);
-    assert.equal(result.status, 1);
-    assert.match(result.stdout, /has settings of its own[\s\S]*export const mode = 'handoffs';/);
-    assert.equal(readFileSync(at('runlist.config.mjs'), 'utf8'), config);
+    const generated = readFileSync(at('runlist.config.mjs'), 'utf8');
+    for (const own of ['export const limits = { planLines: 400 };', '// Keep the root here: the synthetic exporter reads it.', '/* synthetic note */']) {
+      const config = `${generated}${own}\n`;
+      writeFileSync(at('runlist.config.mjs'), config);
+      const result = cli(['setup', '--handoffs', '--yes']);
+      assert.equal(result.status, 1, own);
+      assert.match(result.stdout, /has settings of its own[\s\S]*export const mode = 'handoffs';/);
+      assert.equal(readFileSync(at('runlist.config.mjs'), 'utf8'), config);
+    }
   });
 });

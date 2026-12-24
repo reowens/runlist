@@ -50,8 +50,18 @@ export function plainFolderAnchor(cwd, { home = os.homedir() } = {}) {
   return { top: path.resolve(cwd) };
 }
 
-// What runlist itself writes in a planning config. Anything else in there was
-// written by a person, and is not dropped by rewriting the file.
+// What runlist itself writes in a planning config, comments included. Anything
+// else in there was written by a person, and is not dropped by rewriting the
+// file.
+const GENERATED_COMMENTS = new Set([
+  '// runlist.config.mjs — document management configuration',
+  '// All exports are optional. See runlist.config.example.mjs for full reference.',
+  "// Frontmatter fields graph / deps / unblocks / pickup's Related: resolver",
+  '// traverse. Defaults match what the built-in plan/doc/prompt templates scaffold.',
+  '// Add field names here (and to your templates) to track more relationships.',
+  '// Prompts are saved in the prompts/ folder inside the docs root.',
+  '// runlist.config.mjs — document management configuration (planning turned on by `runlist setup`).',
+]);
 const GENERATED = [
   /export const mode = 'plans';/,
   /export const root = (?:'docs'|"docs");/,
@@ -62,7 +72,7 @@ const GENERATED = [
 ];
 
 function isGeneratedPlanningConfig(source) {
-  let rest = source.replace(/^[ \t]*\/\/[^\n]*$/gm, '');
+  let rest = source.split('\n').filter(line => !GENERATED_COMMENTS.has(line)).join('\n');
   for (const statement of GENERATED) rest = rest.replace(statement, '');
   return rest.trim() === '';
 }

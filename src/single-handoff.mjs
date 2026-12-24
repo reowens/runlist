@@ -28,18 +28,32 @@ function planNote(plan, config) {
   } catch { return `its plan ${plan} is no longer there`; }
 }
 
-/** The pending handoffs a save would replace: normally none or one. */
-export function pendingSingleHandoffs(config) {
+function* livePromptFiles(config) {
   const folder = promptDirectory(config);
-  if (!existsSync(folder)) return [];
-  const found = [];
+  if (!existsSync(folder)) return;
   for (const entry of readdirSync(folder, { withFileTypes: true, recursive: true })) {
     if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
     const file = path.join(entry.parentPath ?? entry.path, entry.name);
     const repoPath = toRepoPath(file, config.repoRoot);
     if (isArchivedPath(repoPath, config)) continue;
-    const source = readFileSync(file, 'utf8');
-    if (!isWaitingHandoff(entry.name, source)) continue;
+    yield { file, repoPath, fileName: entry.name, source: readFileSync(file, 'utf8') };
+  }
+}
+
+function pendingChildren(config) {
+  let count = 0;
+  for (const { fileName, source } of livePromptFiles(config)) {
+    const fm = parseSimpleFrontmatter(extractFrontmatter(source).frontmatter ?? '');
+    if (asString(fm.type) === 'prompt' && asString(fm.status) === 'pending' && !isWaitingHandoff(fileName, source)) count++;
+  }
+  return count;
+}
+
+/** The pending handoffs a save would replace: normally none or one. */
+export function pendingSingleHandoffs(config) {
+  const found = [];
+  for (const { file, repoPath, fileName, source } of livePromptFiles(config)) {
+    if (!isWaitingHandoff(fileName, source)) continue;
     const { frontmatter, body } = extractFrontmatter(source);
     const fm = parseSimpleFrontmatter(frontmatter ?? '');
     const plan = asString(fm.plan) || null;
@@ -57,6 +71,11 @@ export function severalHandoffsMessage(pending, nothing = 'Nothing saved', why =
 
 /** `runlist doctor` in a handoffs-only project: what is waiting, and what to do about several. */
 export function savedHandoffsReport(config) {
+  const children = pendingChildren(config);
+  return report(config) + (children ? `${children} subagent handoff${children === 1 ? '' : 's'} also pending; \`runlist prompts\` lists ${children === 1 ? 'it' : 'them'}.\n` : '');
+}
+
+function report(config) {
   const pending = pendingSingleHandoffs(config);
   if (!pending.length) return 'None waiting.\n';
   const lines = pending.map(item => item.line);
