@@ -4,6 +4,14 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 
 ## Unreleased
 
+- On Windows without Git Bash, the Claude Code plugin's file check can no longer stop Claude from reading, editing or running commands when it cannot start. The plugin still needs Git for Windows to work there, and its README now says so.
+- `runlist baton <name> draft.md`, without the `@`, saved the words "draft.md" as the handoff and archived the real one. It is refused now, with the command to run instead; so is `runlist new`.
+- `runlist` on its own, in a project where nothing is saved yet, says what it does and how to start, instead of listing untagged files.
+- `runlist save`, `resume`, `handoff` and `pickup` work: they are `baton` and `use`.
+- `runlist prompts show <name>` shows the newest archived handoff saved under that name, and names the earlier ones. When nothing is waiting, `runlist use` says how to read the last one again.
+- `runlist setup` and `runlist init` run in a subfolder of a Git project set up the project, not the subfolder. Setup used to fail there and leave files behind.
+- Saving through Claude asks for fewer approvals.
+- The README opens with handoffs, and installs the plugin from Claude Desktop's Code tab first.
 - `runlist update` shows what it is doing. In a terminal, everything it will update is listed from the start, and the line being worked on names the step and counts the seconds.
 - `runlist update` moves the short name `rl` along with a pinned `runlist`. It stayed on the old version.
 - When npm is set to wait before installing new versions (`min-release-age`), `runlist update` says so and how to skip the wait once, instead of showing npm's "no matching version" error.

@@ -1,4 +1,4 @@
-import { readFileSync, existsSync, openSync, readSync, closeSync } from 'node:fs';
+import { readFileSync, existsSync, openSync, readSync, readdirSync, closeSync } from 'node:fs';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
@@ -6,7 +6,7 @@ import { agentSessionSource, asString, toRepoPath, die, resolveDocPath, resolveR
 import { buildIndex, collectDocFiles, parseDocFile, resolveDocArg } from './index.mjs';
 import { runQuery } from './query.mjs';
 import { completePlanClaim, regenIndex, renderLifecycleMutation, runArchive } from './lifecycle.mjs';
-import { runNew } from './new.mjs';
+import { promptDirectory, runNew } from './new.mjs';
 import { green, dim, yellow } from './color.mjs';
 import { authorizeManagedSource } from './managed-path.mjs';
 import { isHandoffsMode, managesFile, outsideHandoffs, outsideHandoffsLine } from './handoffs-scope.mjs';
@@ -420,12 +420,15 @@ export async function nextPromptPath(config, hint = '') {
   if (keepsOneHandoff(config)) {
     // Never a subagent's that happens to be older.
     const waiting = pendingSingleHandoffs(config);
-    if (!waiting.length) die('No saved handoff is waiting.');
+    if (!waiting.length) {
+      const last = lastArchivedHandoff(config);
+      die(`No saved handoff is waiting.${last ? `\nThe last one is in the archive. To read it again: runlist prompts show ${last}` : ''}`);
+    }
     if (waiting.length > 1) die(severalHandoffsMessage(waiting, 'Nothing resumed'));
     return waiting[0].file;
   }
   const queue = pendingPromptsOldestFirst(config);
-  if (queue.length === 0) die(`No pending prompts.${hint}`);
+  if (queue.length === 0) die(config.configFound === false ? 'No pending prompts: nothing is saved in this project yet.' : `No pending prompts.${hint}`);
   const head = queue[0];
   if (!head.abs) die(`Could not resolve path: ${head.doc.path}`);
   return head.abs;
@@ -777,6 +780,38 @@ function readPromptForShow(filePath, config, { strict }) {
 // backlog was the one thing `show` could not do: sessions sweeping 25-28 saved
 // prompts had to fall back to Read, which the guard then warned about once per
 // file. `--all` and multiple paths make the supported route the cheap one.
+// When a prompt was archived, and which came later where that is the same second:
+// a name already in archived/ gets the next number.
+function archivedPrompts(folder, pattern) {
+  let names = [];
+  try { names = readdirSync(folder); } catch { return []; }
+  return names.map(name => ({ name, match: pattern.exec(name) })).filter(entry => entry.match).map(({ name, match }) => {
+    const file = path.join(folder, name);
+    const fm = parseSimpleFrontmatter(extractFrontmatter(readFileSync(file, 'utf8')).frontmatter ?? '');
+    return { file, context: asString(fm.context), type: asString(fm.type), updated: Date.parse(asString(fm.updated) ?? '') || 0, copy: Number(match[1] ?? 0) };
+  }).filter(entry => entry.type === 'prompt').sort((a, b) => b.updated - a.updated || b.copy - a.copy);
+}
+
+// A name saved more than once leaves `name.md`, `name-2.md`, … in the archive,
+// and the plain name is the oldest of them. Asked for by name, show the newest
+// and say where the others are. `context` tells another copy of this prompt from
+// one saved under the name `name-2`. A path always means that file.
+function newestSavedAs(file, input, config) {
+  if (!file || /[\\/]/.test(input) || !isArchivedPath(toRepoPath(file, config.repoRoot), config)) return file;
+  const name = path.basename(file, '.md');
+  const copies = archivedPrompts(path.dirname(file), new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:-(\\d+))?\\.md$`));
+  const own = copies.find(copy => copy.file === file);
+  const same = copies.filter(copy => copy.context === own?.context);
+  if (same.length < 2) return file;
+  process.stderr.write(dim(`${same.length} archived prompts were saved as ${name}; this is the newest. Earlier: ${same.slice(1).map(copy => toRepoPath(copy.file, config.repoRoot)).join(', ')}\n`));
+  return same[0].file;
+}
+
+function lastArchivedHandoff(config) {
+  const [last] = archivedPrompts(path.join(promptDirectory(config), config.archiveDir), /^resume-.*?(?:-(\d+))?\.md$/);
+  return last ? toRepoPath(last.file, config.repoRoot) : null;
+}
+
 function runPromptsShow(argv, config) {
   const all = argv.includes('--all');
   const limitIdx = argv.indexOf('--limit');
@@ -800,7 +835,7 @@ function runPromptsShow(argv, config) {
     if (!queue.length) die('No pending prompts.');
     targets = queue.filter(entry => entry.abs).map(entry => entry.abs);
   } else {
-    targets = inputs.map(input => resolvePromptInput(input, config));
+    targets = inputs.map(input => newestSavedAs(resolvePromptInput(input, config), input, config));
   }
   const total = targets.length;
   if (limit !== null) targets = targets.slice(0, limit);

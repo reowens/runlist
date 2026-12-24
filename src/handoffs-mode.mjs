@@ -85,6 +85,18 @@ export function handoffsAnchor(cwd, { home = os.homedir() } = {}) {
   return { top };
 }
 
+// Where a new planning config goes: the top of the Git project, wherever in it
+// the command ran, because everything else about the project is resolved from
+// there. A home folder kept in Git (dotfiles) is not the project of what is in it.
+export function planningAnchor(cwd, { home = os.homedir() } = {}) {
+  const top = gitToplevel(cwd);
+  if (!top || samePath(top, cwd)) return { top: cwd };
+  if (home && samePath(top, home)) {
+    return { top: cwd, refusal: `${cwd} is not a Git repository of its own, and the one around it is your home folder. Run \`git init\` here first, then set up Runlist.` };
+  }
+  return { top };
+}
+
 // A folder that holds someone's home (or a whole disk) is never one project.
 export function notOneProject(cwd, home = os.homedir()) {
   const physical = folder => { try { return realpathSync.native(folder); } catch { return path.resolve(folder); } };
@@ -183,7 +195,7 @@ function setupLine(created, dryRun) {
   const where = `${created.config}, prompts in ${created.promptDirectory}/`;
   return dryRun
     ? `[dry-run] Would set up runlist for handoffs here (${where}). Planning stays off; \`runlist setup\` turns it on.`
-    : `Set up runlist for handoffs here (${where}). Planning is off; \`runlist setup\` turns it on.\nCommit runlist.config.mjs so everyone gets handoffs mode; leave prompts out of commits when promptTracking calls for it.`;
+    : `Set up runlist for handoffs here (${where}). Planning is off; \`runlist setup\` turns it on.\nCommit runlist.config.mjs to share this with everyone on the project. The saved notes can stay out of commits.`;
 }
 
 /**

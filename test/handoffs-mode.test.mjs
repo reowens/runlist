@@ -1231,7 +1231,7 @@ describe('handoffs-only output asks for nothing planning would', () => {
     }
     assert.doesNotMatch(ok(['help', 'statuses']).stdout, /in-session|queued-after/);
     assert.equal(ok(['plans', '--help']).stdout, 'Planning is off in this project; `runlist setup` turns it on (your prompts stay where they are).\n');
-    for (const command of ['pickup', 'release', 'finish', 'unpickup', 'handoff']) {
+    for (const command of ['release', 'finish', 'unpickup']) {
       const removed = cli([command]);
       assert.equal(removed.status, 1);
       assert.match(removed.stderr, /was removed\. Handoffs: `runlist baton <slug> @<file>` saves one/);

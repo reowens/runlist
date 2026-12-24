@@ -1,36 +1,39 @@
 # runlist
 
-CLI for managing Markdown documents with YAML frontmatter.
+Save where you are, and pick it up in your next Claude session.
 
-runlist (formerly dotmd) indexes, queries, validates, graphs, exports, and lifecycle-manages plans,
-ADRs, RFCs, design docs, and other structured Markdown. It is built for
-AI-assisted development workflows where documents need to remain current and
-safe to mutate.
+When you stop, Claude writes a short note about where things stand and what comes
+next. In a new session, say "pick up where we left off" and Claude carries on from
+it instead of starting from a blank page. The note is a Markdown file in your
+project, and Runlist does not send it anywhere.
 
-- Zero runtime dependencies
-- Node.js 22 or newer
-- Runtime support for Linux, macOS, and Windows
-- Type-aware lifecycle rules for plans, docs, and saved prompts
+Runlist can also manage the plans, decisions and docs you keep as Markdown:
+statuses, links that stay correct when files move, checks and an index. That part
+is off until you ask for it.
 
-**New to Runlist? Start with the [beginner setup guide](GETTING_STARTED.md).**
-It covers the terminal, asking an assistant to set up a project, agent plugins,
-and the optional Runlist desktop app.
+It needs Node.js 22 or newer and runs on Mac, Windows and Linux. (It was called
+dotmd before.)
+On Windows, the Claude Code plugin also needs [Git for Windows](https://git-scm.com/downloads/win).
 
 ## Handoffs in 3 steps
 
-The quickest way to get value from runlist: **save where you are, pick it up in
-a later session.** A saved handoff (runlist calls it a *baton*) is a short
-resume note kept in your project, so the next Claude session starts oriented
-instead of from a blank page. There is no setup step.
+A saved note is called a *handoff*; the command that saves one is `baton`. There is
+no setup step.
 
-1. **Install** (once, in a terminal):
+1. **Install the plugin** (once).
+
+   In Claude Desktop's **Code** tab: click **+** next to the prompt box, then **Add
+   plugins** (or **Plugins**, then **Browse plugins**). Choose **Add marketplace**,
+   enter `reowens/runlist`, and install **runlist** from the list.
+
+   Or in a terminal:
 
    ```bash
    claude plugin marketplace add reowens/runlist
    claude plugin install runlist@runlist
    ```
 
-   The plugin brings its own copy of `runlist`; it needs
+   Then start a new session. The plugin brings its own copy of `runlist`; it needs
    [Node.js](https://nodejs.org) 22 or newer, and says so when a session starts
    without it. `npm install -g runlist` is only for running `runlist` in your own
    terminal. A copy installed that way is the one Claude uses too.
@@ -43,13 +46,12 @@ instead of from a blank page. There is no setup step.
 
    The `claude` command comes with the Claude Code CLI
    ([install it](https://code.claude.com/docs/en/setup)). If it is missing,
-   `npx runlist install claude` prints these same commands and where to get it. In
-   Claude Desktop, once the marketplace is registered, the **Code** tab → **+** →
-   **Add plugins** browser lists runlist too (the menu item may read
-   **Plugins** → **Browse plugins**; not available in cloud or WSL sessions).
+   `npx runlist install claude` prints these same commands and where to get it.
+   The plugin browser is not available in cloud or WSL sessions.
 2. **Stop with a handoff.** In a Claude Code session in your project's Git
    repository (terminal or Desktop's Code tab), say "baton" or "save where we
-   are", or type `/runlist:baton`. The first handoff in a project also writes a small
+   are", or type `/runlist:baton`. Claude may ask before it uses Runlist or saves the
+   note; allow it. The first handoff in a project also writes a small
    `runlist.config.mjs`. Runlist keeps one saved place in `docs/prompts/`: saving
    again replaces it and archives the old one.
 3. **Pick it up next time.** In a new session, type `/runlist:pickup` or say "pick up
@@ -207,18 +209,6 @@ Host source, cache and registry copies are labelled separately; a cache entry
 alone does not prove which copy a running host has loaded. No package manager or
 host command runs to produce the `doctor --project` installation report.
 
-**0.98.1 is published and installed locally.** `runlist show` briefs a plan
-(outline, open boxes and `--section` reads with line numbers), marks each
-phase's tally and the active phase, groups open boxes by phase, and caps long
-related-plan and link lists; `runlist use <doc>` briefs a doc over 500 lines.
-The agent workflow says to read plans that way. The desktop app's own code is
-unchanged from 0.96.1; it bundles the 0.98.1 engine. The Mac installer is signed, notarized and verified; installation
-retained the previous app for rollback. Open it with `rl desktop`. See the
-[release validation](desktop/VALIDATION.md#current-mac-release--2026-10-22)
-for checks and evidence. Full-app dialog accessibility remains an open finding;
-fresh/minimum-host and controlled whole-app performance qualification remain
-follow-up work.
-
 Optional installed-app diagnostics, separate from release acceptance:
 
 ```bash
@@ -237,29 +227,6 @@ bounded handoff reconciliation:
 record completed results in durable plans before explicitly archiving the
 selected prompts. Historical nested-archive origin recovery stays deferred until
 a concrete case needs it.
-
-Remaining product work:
-
-1. Resolve full-app dialog accessibility and extend native offline, fresh/minimum-Mac
-   installation/upgrade/recovery and whole-app performance qualification.
-2. Finish the broader native-plan, identity/migration, history/verification,
-   scoped-relationship and advanced settings/diagnostics contracts. Reviewed
-   legacy plan status/archive operations already ship.
-3. Qualify additional local-commit filter, hook, signing and platform profiles.
-   Push remains deferred.
-4. Deploy and qualify an exact optional grepmax provider against an existing
-   index, after the separately recorded watcher/resource hold is resolved.
-   Compatibility fixtures pass; successful live retrieval remains unverified.
-   Local model chat remains deferred.
-5. Complete post-release agent-workflow measurement and assess the installed
-   OpenCode prompt-hook API. A Rust engine migration remains planned pending
-   performance evidence.
-
-The current Mac installer is linked in the release-version section above.
-CLI and desktop include the optional product yardstick.
-The supported desktop
-release is Apple Silicon macOS 13.5 or newer. Broader platform work and
-experimental semantic search remain separate follow-up work.
 
 Maintainer release automation is POSIX-only because it uses Bash and POSIX
 command-line tools. The published Node.js CLI remains cross-platform.

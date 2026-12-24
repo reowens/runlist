@@ -8,7 +8,8 @@ your project. The next session sees that a note is waiting and carries on from i
 
 ## Try it
 
-- "Save where we are." Claude writes the note and saves it.
+- "Save where we are." Claude writes the note and saves it. It may ask before it uses
+  Runlist or writes the note; allow it, or nothing is saved.
 - "Pick up where we left off." In a new session, Claude loads the note and continues.
 - "What handoffs are waiting?" Claude lists them without opening one.
 
@@ -21,12 +22,20 @@ ask for it: "Set up Runlist planning in this project."
 
 ## Install
 
-In Claude Code: `/plugin install runlist --marketplace reowens/runlist`
+In Claude Desktop's **Code** tab: click **+** next to the prompt box, then **Add
+plugins** (or **Plugins**, then **Browse plugins**). Choose **Add marketplace**, enter
+`reowens/runlist`, and install **runlist** from the list.
+
+In Claude Code in a terminal: `/plugin install runlist --marketplace reowens/runlist`
 
 ## What you need
 
 Node.js 22 or newer on your computer ([nodejs.org](https://nodejs.org)). Everything
 else is in the plugin. If Node.js is missing, Claude tells you and offers to help.
+
+On Windows, also [Git for Windows](https://git-scm.com/downloads/win), because the
+plugin's scripts run in its Git Bash. Without it Claude works as usual, but Runlist
+does not start by itself.
 
 Runlist works in Claude Code: the terminal, the editor extensions and the desktop
 app's Code tab. Start a new session after installing it. It needs a project folder and

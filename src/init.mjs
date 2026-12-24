@@ -305,6 +305,12 @@ export async function runInit(cwd, config, opts = {}) {
     }
   }
   const existingConfig = Boolean(config.configPath && existsSync(config.configPath));
+  if (!existingConfig) {
+    const { planningAnchor } = await import('./handoffs-mode.mjs');
+    const { top } = planningAnchor(cwd);
+    if (top !== cwd) process.stdout.write(`Setting up the whole project, at ${top}, not only the folder this ran in.\n`);
+    cwd = top;
+  }
   // An existing planning config gets init as it always was. A new project, and
   // a handoffs-only one setup is turning planning on in (`handoffsUpgrade`,
   // internal), keep prompts out of the root prompts/ (src/naming.mjs).

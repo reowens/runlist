@@ -1,7 +1,7 @@
 import { applyTemplateOverride, readTemplateStore, templateFile } from './template-store.mjs';
 import { HANDOFF_TEMPLATES } from './prompt-handoff.mjs';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, mkdirSync, fstatSync } from 'node:fs';
+import { existsSync, readFileSync, mkdirSync, fstatSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runNewDecision } from './decision.mjs';
@@ -355,6 +355,17 @@ function isBodyPlaceholder(file) {
 // stdin, unconditionally. That follows the universal CLI convention rather than
 // the placeholder rule below (where a real file wins): under this convention a
 // file actually named `-` is spelled `./-`, which still takes the file branch.
+// `runlist baton login draft.md` means the file, not the words: without this the
+// file's name was saved as the whole text. --message still takes any text.
+export function refuseFileNameBody(source, command) {
+  if (typeof source !== 'string' || source === '-' || source.startsWith('@') || /[\r\n]/.test(source)) return;
+  let isFile = false;
+  try { isFile = statSync(source).isFile(); } catch { /* not a path */ }
+  if (!isFile && !/^\S+\.(?:md|markdown|txt)$/i.test(source)) return;
+  const quoted = /\s/.test(source) ? `"@${source}"` : `@${source}`;
+  die(`Nothing saved: \`${source}\` is a file name, not the text to save. To save what is in that file, put @ in front of it:\n  ${command} ${quoted}\nTo save those exact words, use --message.`);
+}
+
 export function readBodyInput(source) {
   if (source === '-' || source === '@-') {
     try { return readFileSync(0, 'utf8'); } catch (err) { die(`Could not read body from stdin: ${err.message}`); }
@@ -1002,6 +1013,7 @@ export async function runNew(argv, config, opts = {}) {
   if (bodyFlag !== null) { bodyInput = readBodyInput(bodyFlag); bodyInputSource = bodyFlagName; }
   else if (opts.bodyInput != null) { bodyInput = opts.bodyInput; bodyInputSource = 'the calling command'; }
   else if (bodyArg !== null) {
+    refuseFileNameBody(bodyArg, `runlist new ${typeName} ${name}`);
     bodyInput = readBodyInput(bodyArg);
     bodyInputSource = (bodyArg === '-' || bodyArg === '@-')
       ? `stdin (\`${bodyArg}\`)`
@@ -1471,7 +1483,10 @@ function runNewDecisionArgs(argv, config, opts) {
   const [, planArg, ...rest] = positional;
   let record = null;
   if (bodyFlag !== null) record = readBodyInput(bodyFlag);
-  else if (rest.length) record = readBodyInput(rest.join(' '));
+  else if (rest.length) {
+    refuseFileNameBody(rest.join(' '), `runlist new decision ${planArg}`);
+    record = readBodyInput(rest.join(' '));
+  }
   else record = readPipedBodyInput();
   return runNewDecision({ planArg, question, disposition, record, answers }, config, { dryRun: opts.dryRun });
 }

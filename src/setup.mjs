@@ -294,7 +294,7 @@ export async function runSetup(argv, config, options = {}) {
     report.choices = choices;
     const existing = Boolean(config.configPath && existsSync(config.configPath));
     if (config.configPath && !existing) throw new Error(`The selected config does not exist: ${config.configPath}. Setup will not redirect initialization to a different config. Create the selected config manually, or rerun without --config for the standard fresh-project config.`);
-    const cwd = existing ? config.repoRoot : (options.cwd ?? process.cwd());
+    let cwd = existing ? config.repoRoot : (options.cwd ?? process.cwd());
     const upgrade = existing && config.mode === 'handoffs';
     const interactive = options.interactive ?? Boolean(input.isTTY && prompts.isTTY);
     if (!flags.yes && !dryRun && !json && interactive) {
@@ -308,6 +308,14 @@ export async function runSetup(argv, config, options = {}) {
       return report;
     }
     if (session) await collect(choices, seen, existing, session.ask);
+    const started = cwd;
+    if (!existing) {
+      const { planningAnchor } = await import('./handoffs-mode.mjs');
+      const anchor = planningAnchor(started);
+      if (anchor.refusal) throw new Error(anchor.refusal);
+      cwd = anchor.top;
+      if (cwd !== started) report.notes.push({ id: 'project-folder', description: `Setting up the whole project, at ${cwd}, not only the folder this ran in` });
+    }
     validate(choices, config, existing, upgrade, cwd);
     const configPath = existing ? config.configPath : null;
     const request = { cwd, configPath, choices };

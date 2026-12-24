@@ -128,5 +128,5 @@ test('Claude command guidance uses registered names and private draft placeholde
     assert.doesNotMatch(body, /(?<![\w/:.-])\/(?:pickup|baton|plans|docs|prompts)(?![\w/.*-])/);
     assert.doesNotMatch(body, /\/tmp\/(?:baton|draft)\.md|runlist use "\$ARGUMENTS"/);
   }
-  assert.match(read('plugins/runlist/commands/baton.md'), /fresh temporary file.*mktemp/);
+  assert.match(read('plugins/runlist/commands/baton.md'), /with the Write tool, to a new file of your own in the temporary folder/);
 });

@@ -8,9 +8,9 @@ If `runlist` cannot run by name, use `sh "${CLAUDE_PLUGIN_ROOT}/scripts/runlist"
 
 Save a resume prompt for the work in flight (and, in a project that uses plans, bring the plans up to date). The user's `/runlist:baton` (or "baton", "save where we are", "hand off", "pick it up next time") is the request. The next session loads it with `/runlist:pickup`. If the repo defines baton (`templates.prompt.baton` in its runlist config, printed by the hook when the user asks for a baton), that definition wins wherever it differs from the steps below.
 
-Start with `runlist baton --template` if useful. Resume and subagent outlines can be customized in the Runlist desktop app's Templates editor (`runlist.templates.json`; not a Claude Desktop feature); repository baton instructions still apply.
+`runlist baton --template` prints an outline if you need one; run it by itself. Resume and subagent outlines can be customized in the Runlist desktop app's Templates editor (`runlist.templates.json`; not a Claude Desktop feature); repository baton instructions still apply.
 
-1. **Write the draft** to a fresh temporary file of your own (for example, a path from `mktemp`): 10–20 lines — the next concrete decision plus any gotchas, NOT a recap. Reference the relevant file paths inside the draft so the next session can orient.
+1. **Write the draft** with the Write tool, to a new file of your own in the temporary folder. Not through the shell: a heredoc or `mktemp` line stops to ask the user for approval, and so does `runlist` joined to other commands. 10–20 lines — the next concrete decision plus any gotchas, NOT a recap. Reference the relevant file paths inside the draft so the next session can orient.
 
 2. **Run the verb.** If this session owns an in-session plan, use the plan form further down (no slug) so the plan is handed off with the prompt. Otherwise — the usual case, and the only one when the project has no runlist config yet or `runlist plans` says planning is off:
 

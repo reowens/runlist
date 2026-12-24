@@ -150,6 +150,19 @@ test('the plugin meets the directory\'s rules', () => {
   for (const file of texts) assert.match(readFileSync(at(file), 'utf8'), /\n(?:.*)`sh "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/runlist"`/, `${file} says what to do when the command is missing`);
 });
 
+// Without Git Bash, Claude Code on Windows runs hooks in PowerShell, where `sh`
+// is missing, and lets a failed PreToolUse hook stop the tool it was checking:
+// https://code.claude.com/docs/en/hooks#failed-hooks-on-windows-without-git-bash
+test('a guard that cannot run never stops Claude', () => {
+  const { hooks } = JSON.parse(readFileSync(path.join(plugin, 'hooks.json'), 'utf8'));
+  const guard = hooks.PreToolUse[0].hooks[0];
+  assert.equal(guard.onFailure, 'continue');
+  if (!windows) return;
+  const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const result = run(powershell, ['-NoProfile', '-Command', guard.command], path.dirname(powershell), { input: '{}' });
+  assert.ok(![0, 2].includes(result.status), `expected a plain failure, got ${result.status}: ${result.stdout}${result.stderr}`);
+});
+
 test('update from the plugin\'s copy points at the plugin instead of refusing', needsShell, () => {
   const result = launch(['update', '--dry-run'], pathOf(nodeDir()));
   assert.equal(result.status, 0, result.stdout + result.stderr);
