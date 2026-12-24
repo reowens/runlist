@@ -76,7 +76,7 @@ test('README quick path is install, baton, /pickup — no setup step, planning o
   const path3 = quickPath();
   assert.match(path3, /```bash\n\s+claude plugin marketplace add reowens\/runlist\n\s+claude plugin install runlist@runlist\n\s+```/);
   assert.match(path3, /There is no setup step\./);
-  assert.match(path3, /^1\. \*\*Install\*\* \(once, in a terminal\):/m);
+  assert.match(path3, /^1\. \*\*Install the plugin\*\* \(once\)\./m);
   assert.match(path3, /^2\. \*\*Stop with a handoff\.\*\*/m);
   assert.match(path3, /^3\. \*\*Pick it up next time\.\*\* In a new session, type `\/runlist:pickup`/m);
   const steps = path3.slice(path3.indexOf('1. **Install'), path3.indexOf('Planning is optional'));
@@ -84,8 +84,9 @@ test('README quick path is install, baton, /pickup — no setup step, planning o
   assert.match(steps, /first handoff in a project also writes a small\s+`runlist\.config\.mjs`/);
   assert.match(path3, /Planning is optional: when you want plans, docs and an index, run `runlist\s+setup`/);
   assert.match(path3, /your saved handoffs stay where they are/);
-  // Desktop's plugin browser is only for finding runlist once the marketplace is registered.
-  assert.match(path3, /once the marketplace is registered/);
+  // Claude Desktop needs no terminal: its plugin browser adds the marketplace itself.
+  assert.match(steps, /\*\*Add marketplace\*\*,\s+enter `reowens\/runlist`/);
+  assert.ok(steps.indexOf('**Add marketplace**') < steps.indexOf('claude plugin marketplace add'), 'the Code tab comes before the terminal');
   assert.doesNotMatch(path3, /untested|has no shell|have no shell|restart it from a terminal|Restart Claude Desktop/);
   // The PATH diagnosis is one possibility, and doctor --session is not a PATH check.
   assert.match(path3, /either\s+runlist is not installed yet or the app is searching a different PATH/);
