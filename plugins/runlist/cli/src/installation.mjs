@@ -167,7 +167,7 @@ export function installationReport(config={}, {root=packageRoot,home=os.homedir(
   const cache=path.join(home,'.codex/plugins/cache',market,'runlist-codex');
   let cached=[];
   try {cached=readdirSync(cache).slice(0,20).map(version=>({path:path.join(cache,version),version,role:'cached copy; active host copy unverified'}));}catch{}
-  const pluginFiles=['skills','commands','hooks','hooks.json','bin','.claude-plugin','.codex-plugin'];
+  const pluginFiles=['skills','commands','hooks','hooks.json','bin','scripts','.claude-plugin','.codex-plugin'];
   const pluginCopy = (file,version,role,source) => {
     const fingerprint=file?sourceFingerprint(file,pluginFiles):{state:'unavailable'},expected=sourceFingerprint(source,pluginFiles);
     return {path:file,version:version??null,role,fingerprint,sameSource:fingerprint.sha256&&expected.sha256?fingerprint.sha256===expected.sha256:null};

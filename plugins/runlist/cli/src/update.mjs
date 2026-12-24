@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { green, dim, yellow } from './color.mjs';
+import { createUpdateReport, outputTail } from './update-report.mjs';
 import { executableName, spawnHostSync } from './util.mjs';
 import { CLAUDE_MARKETPLACE, claudeMarketplaceRefusalHint, opencodeStatus } from './host-integration.mjs';
 import { codexStatus, installedCodexStatus } from './codex-integration.mjs';
@@ -355,7 +356,7 @@ export async function updateInstalledHosts(expectedVersion, opts = {}) {
     process.exitCode = 1;
     return { ok: false };
   }
-  const result = await runUpdate(['--plugin-only'], null, { ...opts, expectedVersion });
+  const result = await runUpdate(['--plugin-only'], null, { verbose: true, ...opts, expectedVersion });
   if (!process.exitCode) process.stdout.write(`Installed host integrations verified against ${expectedVersion}\n`);
   return result;
 }
@@ -408,13 +409,16 @@ export async function runUpdate(argv, _config, opts = {}) {
     return report;
   }
 
+  // A preview explains its choices; a run shows them only with --verbose.
+  const report = createUpdateReport({ verbose: Boolean(opts.verbose || argv.includes('--verbose')) });
+  const say = dryRun ? text => process.stdout.write(text) : report.log;
   const selected = name => !host || host === name;
   if (!cliOnly) {
     const source = agentHostReport(_config, reportOptions).candidate;
-    process.stdout.write(`CLI candidate: ${source.path} (${source.kind}, version ${source.version ?? 'unknown'}). `
+    say(`CLI candidate: ${source.path} (${source.kind}, version ${source.version ?? 'unknown'}). `
       + (source.kind === 'checkout' ? 'This may contain unpublished assets; candidate parity is not a published-release attestation.\n' : 'Managed assets are compared with this CLI package.\n'));
-    process.stdout.write('Claude updates use registered marketplace catalogs; Codex/OpenCode managed assets come from this CLI installation.\n');
-    if (!pluginOnly) process.stdout.write('The CLI update may replace this installation before host installers read its assets.\n');
+    say('Claude updates use registered marketplace catalogs; Codex/OpenCode managed assets come from this CLI installation.\n');
+    if (!pluginOnly) say('The CLI update may replace this installation before host installers read its assets.\n');
   }
   const opencode = !cliOnly && selected('opencode') ? opencodeStatus({ version: pkg.version, homedir: home, env }) : null;
   const codex = !cliOnly && selected('codex') ? (dryRun ? codexStatus({ version: pkg.version, homedir: home, env })
@@ -468,6 +472,7 @@ export async function runUpdate(argv, _config, opts = {}) {
   // together at the end. Stopping at the first one left OpenCode stale behind a
   // Claude registry problem — silently, since the abort said nothing about the
   // steps it never reached.
+  const { log } = report;
   let ran = false;
   const failures = [];
   const failedKinds = new Set();
@@ -475,53 +480,91 @@ export async function runUpdate(argv, _config, opts = {}) {
   let hostEntry = path.join(__dirname, '..', 'bin', 'runlist.mjs');
   let hostVersion = pkg.version;
   let verifiedPathCli = false;
+  const installedProfiles = profiles.filter(profile => profile.installed);
+  const claudeLabel = profile => installedProfiles.length > 1 ? `Claude Code (${profile.configDir.replace(home, '~')})` : 'Claude Code';
+  const claudeRow = configDir => {
+    const profile = profiles.find(item => item.configDir === configDir);
+    return report.row(`claude:${configDir ?? ''}`, profile ? claudeLabel(profile) : 'Claude Code');
+  };
+  const versionsOf = plugin => [...new Set((plugin?.entries ?? []).map(entry => entry.version ?? '?'))].join(', ') || null;
+  const rowFor = step => {
+    if (step.kind === 'cli' || /^npm not found|came with the Claude Code plugin/.test(step.reason ?? '')) return report.row('cli', 'Runlist command');
+    if (step === cliStep) return report.row('cli', 'Runlist command');
+    if (step.kind === 'desktop') return report.row('desktop', 'Mac app');
+    if (step.kind === 'codex' || (codex?.plugin && step.reason?.startsWith(codex.plugin))) return report.row('codex', 'Codex');
+    if (step.kind === 'opencode' || (opencode?.path && step.reason?.startsWith(opencode.path))) return report.row('opencode', 'OpenCode');
+    return claudeRow(step.profile ?? profiles.find(profile => step.reason?.includes(profile.configDir))?.configDir ?? profiles[0]?.configDir);
+  };
+  const fail = (row, failure, text = failure.reason) => {
+    failures.push(failure);
+    row.failures.push(text);
+    log(yellow(`${text}\n`));
+  };
+  // Every line exists before the first step, so the order never depends on what fails.
+  for (const step of steps) if (step.kind !== 'skip' || step === cliStep) rowFor(step);
+  for (const profile of selected('claude') && !cliOnly ? installedProfiles : []) claudeRow(profile.configDir).before = versionsOf(profile.installed);
+  if (codex?.exists && !codex.foreign) report.row('codex', 'Codex').before = codex.installed?.version ?? codex.version ?? null;
+  if (opencode?.exists && !opencode.foreign) report.row('opencode', 'OpenCode').before = opencode.version ?? null;
+  if (desktop && report.has('desktop')) report.row('desktop').before = await installedDesktopVersion(desktop).catch(() => null);
   for (const s of steps) {
     if (s.kind === 'cli') {
-      process.stdout.write(s.reason + '\n');
+      const row = rowFor(s);
+      log(s.reason + '\n');
+      report.working(row.label);
+      row.before = s.target.version;
       try {
-        const selected = s.target.kind === 'checkout' ? s.target : updatePathCli(s.target, env, run);
-        if (s.target.kind !== 'checkout') {
+        const current = s.target.kind === 'checkout' ? s.target : updatePathCli(s.target, env, run);
+        if (s.target.kind === 'checkout') {
+          Object.assign(row, { left: true, text: `${s.target.version}, a checkout: pull ${s.target.root} to update it` });
+        } else {
           ran = true;
-          hostEntry = selected.entry;
-          hostVersion = selected.version;
+          hostEntry = current.entry;
+          hostVersion = current.version;
           verifiedPathCli = true;
-          process.stdout.write(`Verified ${selected.launcher} at ${hostVersion}\n`);
+          row.after = hostVersion;
+          log(`Verified ${current.launcher} at ${hostVersion}\n`);
         }
-        warnOtherVersions(selected, env, run);
+        warnOtherVersions(current, env, run, text => { row.notes.push(text); log(yellow(`${text}\n`)); });
       } catch (error) {
-        failures.push({ reason: error.message });
-        process.stdout.write(yellow(error.message + '\n'));
+        row.after = s.target.version;
+        fail(row, { reason: error.message });
       }
       continue;
     }
     if (s.kind === 'refusal') {
-      failures.push(s);
       failedKinds.add(`${s.dependencyKey ?? ''}:plugin`);
-      process.stdout.write(yellow(`${s.reason}\n`));
+      fail(rowFor(s), s);
       continue;
     }
     if (s.kind === 'skip') {
-      process.stdout.write(dim(`skip: ${s.reason}\n`));
+      log(dim(`skip: ${s.reason}\n`));
+      // Something that was never installed is not news, unless it was asked for by name.
+      if (s === cliStep || !/not installed/.test(s.reason)) Object.assign(rowFor(s), { left: true, text: s.reason });
+      else if (host) Object.assign(report.row(host, { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode' }[host]), { left: true, text: `not installed; \`runlist install ${host}\` adds it` });
       continue;
     }
     if (s.kind === 'manual') {
-      process.stdout.write(`${yellow(s.reason)} — run these from a Claude Code session:\n`);
-      for (const line of s.lines) process.stdout.write(`  ${line}\n`);
+      Object.assign(rowFor(s), { left: true, text: `${s.reason}. Run in a Claude Code session:` }).notes.push(...s.lines);
+      log(`${yellow(s.reason)} — run these from a Claude Code session:\n${s.lines.map(line => `  ${line}\n`).join('')}`);
       continue;
     }
+    const command = `${s.cmd.join(' ')}${s.cwd ? ` (in ${s.cwd})` : ''}`;
     if (s.needs && failedKinds.has(`${s.dependencyKey ?? ''}:${s.needs}`)) {
-      process.stdout.write(dim(`skip: ${s.cmd.join(' ')} — the ${s.needs} step it depends on failed\n`));
+      log(dim(`skip: ${s.cmd.join(' ')} — the ${s.needs} step it depends on failed\n`));
       continue;
     }
-    if (s.reason) process.stdout.write(dim(`${s.reason}\n`));
-    process.stdout.write(dim(`$ ${s.cmd.join(' ')}${s.cwd ? ` (in ${s.cwd})` : ''}\n`));
+    const row = rowFor(s);
+    if (s.reason) log(dim(`${s.reason}\n`));
+    log(dim(`$ ${command}\n`));
+    report.working(s.kind === 'desktop' ? `${row.label} (a download can take a minute)` : row.label);
     // npm can replace this package during the CLI step. A new Node process
     // reads the new installers/assets; this process still holds the old modules.
     // Use the verified entry after a switch, or the running installation on failure.
     const ownCli = s.cmd[0] === 'runlist';
     const r = run(ownCli ? process.execPath : path.isAbsolute(s.cmd[0]) ? s.cmd[0] : executableName(s.cmd[0]),
       ownCli ? [hostEntry, ...s.cmd.slice(1)] : s.cmd.slice(1), {
-      stdio: 'inherit',
+      // Nobody can answer a question whose text is held back, so there is no input to wait for.
+      ...(report.verbose ? { stdio: 'inherit' } : { stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', maxBuffer: 16 * 1024 ** 2 }),
       env: { ...env, HOME: home, USERPROFILE: home, ...(s.profile ? { CLAUDE_CONFIG_DIR: s.profile } : {}) },
       ...(s.cwd ? { cwd: s.cwd } : {}),
       shell: !ownCli && process.platform === 'win32' && (!path.isAbsolute(s.cmd[0]) || /\.(?:cmd|bat)$/i.test(s.cmd[0])),
@@ -529,10 +572,17 @@ export async function runUpdate(argv, _config, opts = {}) {
     ran = true;
     if (r.status !== 0) {
       failedKinds.add(`${s.dependencyKey ?? ''}:${s.kind}`);
-      failures.push(s);
-      process.stdout.write(yellow(`(${s.cmd[0]} ${r.error ? `failed: ${r.error.message}` : `exited ${r.status ?? '?'}`})\n`));
-      if (s.kind === 'marketplace') for (const line of claudeMarketplaceRefusalHint('runlist')) process.stdout.write(yellow(`${line}\n`));
-    } else if (s.kind === 'marketplace' && s.dependencyKey) refreshedStores.add(s.dependencyKey);
+      const hint = s.kind === 'marketplace' ? claudeMarketplaceRefusalHint('runlist') : [];
+      fail(row, s, [`${command} ${r.error ? `failed: ${r.error.message}` : `exited ${r.status ?? '?'}`}`, outputTail(r), ...hint].filter(Boolean).join('\n'));
+    } else {
+      if (s.kind === 'marketplace' && s.dependencyKey) refreshedStores.add(s.dependencyKey);
+      // Runlist's own installers say what still needs the user: a hook to trust, a warning.
+      if (ownCli && !report.verbose) {
+        if (/^Codex hook trust: (?!ready)/m.test(r.stdout ?? '')) row.notes.push("Codex will not run Runlist's hooks until you review them: open /hooks in Codex.");
+        const warned = String(r.stderr ?? '').trim();
+        if (warned) row.notes.push(warned);
+      }
+    }
   }
   const currentVersion = opts.expectedVersion ?? hostVersion;
   if (!cliOnly) {
@@ -542,9 +592,10 @@ export async function runUpdate(argv, _config, opts = {}) {
     const after = { opencode: opencode && inspectOpenCode({ version: currentVersion, homedir: home, env }),
       codex: codex && currentCodexStatus(currentVersion, { home, env, run, inspectSource: inspectCodex, binary: inventory.codex.selected?.path, searched: inventory.codex.searched }) };
     for (const reason of verifyManagedHostUpdates({ opencode, codex }, after, currentVersion)) {
-      failures.push({ reason });
-      process.stdout.write(yellow(`${reason}\n`));
+      fail(/^codex/i.test(reason) ? report.row('codex', 'Codex') : report.row('opencode', 'OpenCode'), { reason });
     }
+    if (report.has('codex')) report.row('codex').after = after.codex?.installed?.version ?? after.codex?.version ?? null;
+    if (report.has('opencode')) report.row('opencode').after = after.opencode?.version ?? null;
   }
   if (!cliOnly && selected('claude')) for (const profile of profiles) {
     if (!profile.installed) continue;
@@ -552,39 +603,41 @@ export async function runUpdate(argv, _config, opts = {}) {
     // Shared-store aliases remain separately visible in the inventory report.
     const plugin = profile.installed;
     const after = readInstalledPlugin({ home, configDir: profile.configDir, env });
+    const row = claudeRow(profile.configDir);
+    row.after = versionsOf(after);
     const published = after ? publishedClaudePluginStatus(after, profile) : { state: 'unknown' };
     const verified = verifyPluginScopeUpdates(plugin.id === LEGACY_PLUGIN_ID ? { ...plugin, id: DEFAULT_PLUGIN_ID } : plugin, after, opts.expectedVersion ? { expectedVersion: currentVersion }
       : published.version ? { expectedVersion: published.version } : {});
     if (!verified.ok) {
-      const reason = `${profile.configDir}: ${verified.reason}`;
-      failures.push({ reason }); process.stdout.write(yellow(`${reason}\n`));
+      fail(row, { reason: `${profile.configDir}: ${verified.reason}` });
     }
     if (published.state === 'mismatch') {
       const reason = `${profile.configDir}: installed Claude assets differ from the ${refreshedStores.has(profile.storeKey) ? 'refreshed ' : ''}registered official marketplace catalog`;
-      failures.push({ reason }); process.stdout.write(yellow(`${reason}\n`));
-    } else if (published.state === 'unknown') process.stdout.write(dim(`${profile.configDir}: published Claude source parity unknown; loaded session unknown\n`));
+      fail(row, { reason });
+    } else if (published.state === 'unknown') log(dim(`${profile.configDir}: published Claude source parity unknown; loaded session unknown\n`));
     if (profile.plugins.some(item => item.id === LEGACY_PLUGIN_ID) && readInstalledPluginRecords({ home, configDir: profile.configDir, id: LEGACY_PLUGIN_ID })) {
-      failures.push({ reason: `${profile.configDir}: legacy Claude plugin ${LEGACY_PLUGIN_ID} remains installed; migration is incomplete` });
+      fail(row, { reason: `${profile.configDir}: legacy Claude plugin ${LEGACY_PLUGIN_ID} remains installed; migration is incomplete` });
     }
   }
   if (desktop && steps.some(step => step.kind === 'desktop') && !failedKinds.has(':desktop')) {
-    if (compareDesktopVersions(await installedDesktopVersion(desktop), currentVersion) < 0) {
-      failures.push({ reason: 'The matching desktop installer is not published yet; retry `runlist update` after the product release completes.' });
+    const row = report.row('desktop');
+    row.after = await installedDesktopVersion(desktop);
+    if (compareDesktopVersions(row.after, currentVersion) < 0) {
+      fail(row, { reason: 'The matching desktop installer is not published yet; retry `runlist update` after the product release completes.' });
     }
   }
   if (!cliOnly && !pluginOnly && !verifiedPathCli) {
-    process.stdout.write(`Host results use running CLI ${hostVersion}; the latest published CLI was not verified.\n`);
+    log(`Host results use running CLI ${hostVersion}; the latest published CLI was not verified.\n`);
   }
+  report.finish();
   if (failures.length) {
-    process.stdout.write(yellow(`\n${failures.length === 1 ? '1 step' : `${failures.length} steps`} failed: ${failures.map(s => s.cmd ? `${s.cmd.join(' ')}${s.cwd ? ` (in ${s.cwd})` : ''}` : s.reason).join('; ')}\n`));
-    if (ran && failures.length < steps.filter(s => s.kind !== 'skip' && s.kind !== 'manual').length) {
-      process.stdout.write(dim('the other steps completed; restart the affected host sessions to load the updated integrations.\n'));
-    }
+    const failedRows = report.failed();
+    process.stdout.write(yellow(`\n${failedRows === 1 ? '1 update' : `${failedRows} updates`} failed.`)
+      + `${ran && report.succeeded() ? ' The rest are done; start a new session to use them.' : ''}${report.verbose ? '' : ' `runlist update --verbose` shows every command.'}\n`);
     process.exitCode = 1;
     return { ok: false, failures, steps };
   }
-  if (ran && !cliOnly) {
-    process.stdout.write(green('\n✓ restart the affected host sessions to load the updated integrations.\n'));
-  }
+  if (report.changed()) process.stdout.write(green(cliOnly ? '\nDone.\n' : '\nDone. Start a new session to use the new version.\n'));
+  else if (ran) process.stdout.write('\nNothing to update.\n');
   return { ok: true, steps };
 }

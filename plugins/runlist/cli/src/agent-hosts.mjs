@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { codexHomeDir, codexHooksStatus } from './codex-integration.mjs';
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PLUGIN_FILES = ['skills', 'commands', 'hooks', 'hooks.json', 'bin', '.claude-plugin', '.codex-plugin'];
+const PLUGIN_FILES = ['skills', 'commands', 'hooks', 'hooks.json', 'bin', 'scripts', '.claude-plugin', '.codex-plugin'];
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const real = file => { try { return realpathSync(file); } catch { return path.resolve(file); } };
 function readJson(file) {

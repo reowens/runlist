@@ -173,8 +173,8 @@ controls are experimental; live retrieval depends on a compatible external
 provider. Local chat and push are deferred.
 
 <!-- runlist:release:start -->
-CLI and desktop release version: **0.122.0**.
-[Mac installer and release notes](https://github.com/reowens/runlist/releases/tag/desktop-v0.122.0).
+CLI and desktop release version: **0.123.0**.
+[Mac installer and release notes](https://github.com/reowens/runlist/releases/tag/desktop-v0.123.0).
 Normal product releases publish both components. Local app installation is separate from release acceptance.
 <!-- runlist:release:end -->
 
@@ -479,6 +479,9 @@ runlist update --dry-run
 runlist update --cli-only
 runlist update --plugin-only
 ```
+
+It prints one line per update, with the old and new version. Add `--verbose` to
+see every command as it runs.
 
 Since 0.108.4, the updater follows the persistent Runlist launcher on PATH. For an npm global
 installation it checks the prefix and its permissions before installing. For a
