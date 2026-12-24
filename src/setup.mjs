@@ -140,7 +140,7 @@ function runHost({ host, dryRun, cwd, configPath }) {
 }
 
 function checkHostCli(report, cwd) {
-  const missing = !persistentCliOnPath({ cwd }).available;
+  const missing = report.checks.host.host !== 'claude' && !persistentCliOnPath({ cwd }).available;
   if (missing) report.checks.host.persistentCliMissing = true;
   else delete report.checks.host.persistentCliMissing;
   report.outstanding = report.outstanding.filter(item => item.id !== 'persistent-cli');

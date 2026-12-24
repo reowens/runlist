@@ -1,15 +1,15 @@
 #!/bin/sh
 # runlist compatibility plugin hook wrapper.
 #
-# The plugin's hooks drive the whole workflow through the PATH `runlist` binary
-# (`runlist hud`, `runlist guard`), falling back to the legacy `runlist` alias. If a user enables the plugin but hasn't run
-# `npm install -g runlist`, the binary is missing, the hook errors `command not
-# found`, and the session is primed with *silent nothing* — no signal that the
-# whole workflow is one install away. runlist can't warn about its own absence
-# (it's the thing that's missing), so the check lives here, outside the binary.
+# The plugin's hooks drive the whole workflow through `runlist` (`runlist hud`,
+# `runlist guard`). They use the one on PATH when there is one, so hooks and the
+# commands Claude types run the same copy, then the copy the plugin carries
+# (../cli, see bin/runlist), then the legacy `dotmd`. The carried copy needs
+# only Node.js. When nothing can run, runlist can't report its own absence, so
+# the check lives here, outside the program.
 #
 # Usage: runlist-hook [--hint] <runlist-subcommand> [args...]
-#   --hint  emit a short install hint to stdout when no CLI is on PATH.
+#   --hint  say on stdout what is missing when nothing can run.
 #           Only SessionStart passes this, so the hint surfaces once per hook
 #           invocation (stdout becomes session context), never on a tool call.
 #
@@ -22,22 +22,45 @@ if [ "$1" = "--hint" ]; then
   shift
 fi
 
+bundled="${0%/*}/../cli/bin/runlist.mjs"
+found=
+CLI=
 if command -v runlist >/dev/null 2>&1; then
   CLI=runlist
-elif command -v dotmd >/dev/null 2>&1; then
+elif [ -f "$bundled" ]; then
+  version=$(node --version 2>/dev/null)
+  major=${version#v}
+  major=${major%%.*}
+  case "$major" in
+    ''|*[!0-9]*) found='was not found on the PATH this app sees' ;;
+    *) if [ "$major" -ge 22 ]; then CLI=bundled; else found="on the PATH this app sees is $version"; fi ;;
+  esac
+fi
+if [ -z "$CLI" ] && command -v dotmd >/dev/null 2>&1; then
   CLI=dotmd
-else
+fi
+if [ -z "$CLI" ]; then
   if [ "$hint" = "1" ]; then
     # Pure shell on purpose (this is the no-CLI path). Say which PATH was searched so the
     # reader can compare it with their terminal's. printf, not echo: some shells' echo
     # interprets backslash sequences in $PATH.
     searched=$(printf '%.200s' "$PATH")
     [ "${#PATH}" -gt 200 ] && searched="$searched..."
-    printf '%s\n' "runlist plugin: neither runlist nor dotmd was found on the PATH this app sees, so its hooks are doing nothing here. PATH searched: $searched"
-    printf '%s\n' 'Not installed yet? Run `npm install -g runlist`, then fully quit and reopen the app. Installed already? In a terminal compare `command -v runlist` and `echo $PATH` with the PATH above. If the folder holding runlist is missing here, add it, then fully quit and reopen the app: on macOS/Linux `npm prefix -g` plus /bin, in your shell profile; on Windows the `npm prefix -g` folder itself, in your user environment variables.'
+    if [ -n "$found" ]; then
+      printf '%s\n' "runlist plugin: Runlist needs Node.js 22 or newer, and Node.js $found, so it cannot save or load handoffs here yet. PATH searched: $searched"
+      printf '%s\n' 'Tell the user this once, in plain words, and offer to install Node.js for them (the installer at https://nodejs.org, or the package manager they already use); install it only if they agree. They then fully quit and reopen the app. If a newer Node.js is already installed, its folder is missing from the PATH above: add it in the shell profile on macOS/Linux, or in the user environment variables on Windows, then fully quit and reopen the app.'
+    else
+      printf '%s\n' "runlist plugin: neither runlist nor dotmd was found on the PATH this app sees, so its hooks are doing nothing here. PATH searched: $searched"
+      printf '%s\n' 'Not installed yet? Run `npm install -g runlist`, then fully quit and reopen the app. Installed already? In a terminal compare `command -v runlist` and `echo $PATH` with the PATH above. If the folder holding runlist is missing here, add it, then fully quit and reopen the app: on macOS/Linux `npm prefix -g` plus /bin, in your shell profile; on Windows the `npm prefix -g` folder itself, in your user environment variables.'
+    fi
   fi
   exit 0
 fi
+
+run() {
+  if [ "$CLI" = bundled ]; then exec node "$bundled" "$@"; fi
+  exec "$CLI" "$@"
+}
 
 # PreToolUse fast path: the guard fires on matched tool calls, and
 # a full Node boot (~100ms: CLI startup + config discovery) is pure overhead for
@@ -55,7 +78,7 @@ if [ "$1" = "guard" ]; then
   # included. Always route those forms through the guard.
   case "$payload" in
     *git*add*|*git*stage*|*git*commit*)
-      printf '%s' "$payload" | "$CLI" "$@"
+      printf '%s' "$payload" | run "$@"
       exit $?
       ;;
   esac
@@ -63,7 +86,7 @@ if [ "$1" = "guard" ]; then
     *.md*)
       case "$payload" in
         *prompts/*|*prompts\\*|*status*)
-          printf '%s' "$payload" | "$CLI" "$@"
+          printf '%s' "$payload" | run "$@"
           exit $?
           ;;
       esac
@@ -86,11 +109,11 @@ if [ "$1" = "hud" ] && [ "$2" = "--prompt-submit" ]; then
   payload=$(cat)
   case "$payload" in
     *[Bb][Aa][Tt][Oo][Nn]*|*[Hh][Aa][Nn][Dd]*[Oo][Ff][Ff]*|*[Rr][Ee][Ss][Uu][Mm][Ee]*|*[Pp][Ii][Cc][Kk]*[Uu][Pp]*|*\ [Ll][Aa][Tt][Ee][Rr][!a-zA-Z0-9_]*|*[Tt][Oo][Mm][Oo][Rr][Rr][Oo][Ww]*|*[Tt][Oo][Dd][Aa][Yy]*|*[Yy][Ee][Ss][Tt][Ee][Rr][Dd][Aa][Yy]*|*[Ff][Oo][Rr]*[Nn][Oo][Ww]*|*[Nn][Ee][Xx][Tt]*[Ss][Ee][Ss][Ss][Ii][Oo][Nn]*|*[Nn][Ee][Ww]*[Ss][Ee][Ss][Ss][Ii][Oo][Nn]*|*[Ll][Aa][Ss][Tt]*[Ss][Ee][Ss][Ss][Ii][Oo][Nn]*|*[Nn][Ee][Xx][Tt]\ [Tt][Ii][Mm][Ee][!a-zA-Z0-9_]*|*[Ll][Aa][Ss][Tt]*[Tt][Ii][Mm][Ee]*|*[Cc][Oo][Nn][Tt][Ee][Xx][Tt]*[Tt][Ii][Gg][Hh][Tt]*|*[Ww][Hh][Ee][Rr][Ee]\ [WwIiYy]*|*\ [Dd][Aa][Yy]*|*[Tt][Oo][Nn][Ii][Gg][Hh][Tt]*)
-      printf '%s' "$payload" | "$CLI" "$@"
+      printf '%s' "$payload" | run "$@"
       exit 0
       ;;
   esac
   exit 0
 fi
 
-exec "$CLI" "$@"
+run "$@"

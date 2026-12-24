@@ -3,6 +3,7 @@ import { accessSync, constants, existsSync, readFileSync, readlinkSync, realpath
 import path from 'node:path';
 import { LEGACY_PRODUCT_NAME } from './naming.mjs';
 import { persistentCliOnPath } from './installation.mjs';
+import { isPluginBin } from './util.mjs';
 import { isLocalCLIReceipt, preparePublishedCLI, selectLocalCLI, validateLocalCLI } from './local-cli.mjs';
 
 const windows = process.platform === 'win32';
@@ -104,6 +105,7 @@ function launcherVersion(file, env, run) {
 export function warnOtherVersions(selected, env, run) {
   const seen = new Set([realpathSync(selected.launcher)]);
   for (const dir of (env.PATH ?? '').split(path.delimiter).filter(Boolean)) {
+    if (isPluginBin(dir)) continue;
     for (const name of ['runlist', 'rl', LEGACY_PRODUCT_NAME]) {
       const file = path.resolve(dir, windows ? name + '.cmd' : name);
       try {

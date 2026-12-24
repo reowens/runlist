@@ -8,7 +8,7 @@ import { executableName, spawnHostSync } from './util.mjs';
 import { CLAUDE_MARKETPLACE, claudeMarketplaceRefusalHint, opencodeStatus } from './host-integration.mjs';
 import { codexStatus, installedCodexStatus } from './codex-integration.mjs';
 import { desktopLaunch } from './desktop.mjs';
-import { installationReport, formatInstallationReport, readInstalledPluginRecords, sourceFingerprint } from './installation.mjs';
+import { installationReport, formatInstallationReport, persistentCliOnPath, readInstalledPluginRecords, runsFromClaudePlugin, sourceFingerprint } from './installation.mjs';
 export { readInstalledPluginRecords } from './installation.mjs';
 import { compareDesktopVersions, installedDesktopVersion } from './desktop-install.mjs';
 import { agentHostReport, discoverClaudeProfiles, discoverHostExecutables } from './agent-hosts.mjs';
@@ -423,7 +423,9 @@ export async function runUpdate(argv, _config, opts = {}) {
   // Keep the existing all-host planner; replace only its single-default-profile
   // Claude plan with the discovered stores and their explicit environments.
   let cliStep;
-  if (!pluginOnly) {
+  if (!pluginOnly && runsFromClaudePlugin && !persistentCliOnPath({ env }).available) {
+    cliStep = { kind: 'skip', reason: 'this runlist came with the Claude Code plugin; updating the plugin updates it' };
+  } else if (!pluginOnly) {
     try {
       const target = classifyCli(env);
       if (target.kind !== 'checkout' && !inventoryNpm(env)) throw new Error(`npm not found on PATH; cannot update ${target.launcher}`);

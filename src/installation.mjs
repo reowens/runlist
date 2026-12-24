@@ -8,6 +8,7 @@ import { codexStatus } from './codex-integration.mjs';
 import { opencodeStatus } from './host-integration.mjs';
 import { sourceFingerprint } from './agent-hosts.mjs';
 import { LEGACY_PRODUCT_NAME, PRODUCT_NAME } from './naming.mjs';
+import { isPluginBin } from './util.mjs';
 export { sourceFingerprint } from './agent-hosts.mjs';
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,7 +31,10 @@ function executable(name, env, { cwd = process.cwd(), runnable = false, accept =
   return null;
 }
 
-export const PERSISTENT_CLI_WARNING = 'Host hooks need a globally installed `runlist` on PATH and will not run without one. A temporary npx/one-shot copy does not count; run `npm install -g runlist`, then restart/reload the host.';
+// This process is the copy the Claude Code plugin carries (plugins/runlist/cli).
+export const runsFromClaudePlugin = path.basename(packageRoot) === 'cli' && isPluginBin(packageRoot);
+
+export const PERSISTENT_CLI_WARNING = 'Codex and OpenCode need a globally installed `runlist` on PATH; their hooks will not run without one. A temporary npx/one-shot copy does not count; run `npm install -g runlist`, then restart/reload the host.';
 
 export function isOneShotCliPath(file) {
   const value = file.replace(/\\/g, '/');
@@ -115,6 +119,7 @@ export function persistentCliOnPath({ env = process.env, cwd = process.cwd() } =
     const realFile = resolved(file) || file;
     return !injectedBins.has(normalize(dir)) && !injectedBins.has(normalize(realDir))
       && !injectedBins.has(normalize(path.dirname(realFile)))
+      && !isPluginBin(dir) && !isPluginBin(realDir)
       && !inCache(dir) && !inCache(realDir) && !inCache(realFile);
   };
   for (const name of [PRODUCT_NAME, LEGACY_PRODUCT_NAME]) {

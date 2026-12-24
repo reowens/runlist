@@ -551,8 +551,8 @@ export async function runInit(cwd, config, opts = {}) {
       process.stdout.write(`            travel to every session and subagent automatically:\n\n`);
       process.stdout.write(`              /plugin marketplace add reowens/runlist\n`);
       process.stdout.write(`              /plugin install runlist@runlist\n\n`);
-      process.stdout.write(`            The plugin's hooks call \`runlist\` on your PATH, so install the CLI\n`);
-      process.stdout.write(`            globally too — ${green('npm i -g runlist')} (a project devDependency won't power them).\n\n`);
+      process.stdout.write(`            The plugin brings its own copy of runlist and needs Node.js 22 or newer.\n`);
+      process.stdout.write(`            To run it in your own terminal too: ${green('npm i -g runlist')}.\n\n`);
       process.stdout.write(`            Or, without the plugin, wire \`runlist hud\` at SessionStart by hand —\n`);
       process.stdout.write(`            add to .claude/settings.json (merge into any existing hooks):\n\n`);
       process.stdout.write(`              "hooks": { "SessionStart": [\n`);

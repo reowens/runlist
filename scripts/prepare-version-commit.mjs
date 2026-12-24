@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertGitIndex } from '../src/git.mjs';
+import { bundlePluginCli, restorePluginCli, stagePluginCli } from './bundle-plugin-cli.mjs';
 import { writeReleaseIntent } from './release-intent.mjs';
 import { syncPluginVersions } from './sync-plugin-version.mjs';
 import { prepareDesktopVersionUpdates } from '../desktop/scripts/version.mjs';
@@ -108,11 +109,17 @@ export function prepareVersionCommit(
     sync(projectRoot);
     for (const { file, content } of updates) writeFileSync(file, content);
     changelogStamped = stampChangelog(projectRoot, version, today);
-    const stagedPaths = [...MANIFEST_PATHS, ...desktopPaths, ...(changelogStamped ? [CHANGELOG_PATH] : [])];
-    const add = git(projectRoot, ['add', '--', ...stagedPaths]);
+    const versionPaths = [...MANIFEST_PATHS, ...desktopPaths, ...(changelogStamped ? [CHANGELOG_PATH] : [])];
+    const add = git(projectRoot, ['add', '--', ...versionPaths]);
     if (add.status !== 0) throw new Error(add.stderr.trim() || 'git add failed');
+    // Last, so the plugin's copy holds the files as this commit leaves them.
+    const stagedPaths = [...versionPaths, ...stagePluginCli(projectRoot, bundlePluginCli(projectRoot))];
     assertGitIndex(projectRoot, stagedPaths);
   } catch (err) {
+    if (manifestsTouched) {
+      try { restorePluginCli(projectRoot); }
+      catch (failure) { throw new Error(`${err.message}; automatic version rollback also failed: ${failure.message}`); }
+    }
     const restorePaths = manifestsTouched ? [...RELEASE_PATHS, ...desktopPaths] : ['package.json', 'package-lock.json'];
     // Only restore the changelog when this run rewrote it — the path may not
     // exist in HEAD at all, and `git restore` errors on an unmatched pathspec.

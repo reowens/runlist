@@ -397,3 +397,11 @@ export function resolveRefPath(relPath, docDir, repoRoot) {
   if (existsSync(repoRelative)) return repoRelative;
   return null;
 }
+
+// A Claude Code plugin's bin/ folder. Claude Code adds it to the PATH of the
+// commands Claude runs, and the runlist plugin's holds its own `runlist`. That
+// copy belongs to the plugin and moves with it, so anything looking for an
+// installed CLI on PATH (updates, the release's copy check) passes it over.
+export function isPluginBin(dir, exists = existsSync) {
+  return exists(path.join(dir, '..', '.claude-plugin', 'plugin.json'));
+}

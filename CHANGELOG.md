@@ -2,6 +2,13 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- The Claude Code plugin brings its own copy of `runlist`, so installing the plugin is enough. `npm install -g runlist` is now only for your own terminal, Codex and OpenCode; a copy installed that way still comes first.
+  - It needs Node.js 22 or newer. When Node.js is missing or older, session start tells Claude, which offers to install it, and `runlist` says the same instead of failing with a shell error.
+  - `runlist update` run from the plugin's copy says that updating the plugin updates it.
+  - `runlist install claude` and `runlist setup --host claude` no longer ask for a separate install.
+
 ## 0.121.0 — 2026-12-23
 
 - New projects that only save handoffs keep one saved place. Saving again replaces it and archives the last one, so there is no list to choose from:

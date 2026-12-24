@@ -32,10 +32,11 @@ the user chose another; report its path. Several installed copies alone do not
 require a new user decision.
 
 With no suitable shell or checkout access, supply concrete terminal instructions
-and leave execution outstanding. Bootstrap the CLI with `npm install -g runlist`
-or the user's chosen project scope (`npm install -D runlist`, then
-`npx runlist setup`); `npx runlist setup` is also an ephemeral bootstrap. Host
-hooks still need a persistent CLI on their `PATH`. Execute installations only
+and leave execution outstanding. This plugin carries its own `runlist`, which
+needs only Node.js 22 or newer, so nothing else has to be installed to run setup
+here. For the user's own terminal, or for Codex and OpenCode hooks, install the
+CLI with `npm install -g runlist`; `npm install -D runlist` with
+`npx runlist setup` keeps it to one project. Execute installations only
 within the authorized scope. A plugin skill is unavailable before that
 plugin is installed and loaded; do not claim an unavailable skill was invoked.
 

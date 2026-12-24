@@ -2,7 +2,7 @@
 
 Runlist manages Markdown plans, docs and saved prompts in a project folder.
 If all you want is session handoffs (save where you are, pick it up next time),
-you need no setup: install the CLI and plugin
+you need no setup: install the plugin
 ([three-step quick path](README.md#handoffs-in-3-steps)) and say "baton" in a
 Claude Code session in your project's Git repository. The first handoff writes a
 handoffs-only `runlist.config.mjs` and keeps one saved handoff in `docs/prompts/`:
@@ -21,8 +21,10 @@ is not proof that an installed copy contains unreleased changes.
 ## 1. Choose where to install the CLI
 
 Open a terminal on the computer where your project and assistant will run.
-You need Node.js 22 or newer for the CLI. Check `node --version` and
-`npm --version`, then install a persistent CLI:
+You need Node.js 22 or newer. The Claude Code plugin brings its own copy of the
+CLI, so inside Claude Code you can skip this step. To run `runlist` in your own
+terminal, or for Codex or OpenCode, check `node --version` and `npm --version`,
+then install a persistent CLI:
 
 ```bash
 npm install -g runlist
@@ -36,9 +38,9 @@ Node versions can change which Runlist copy your shell finds.
 
 Alternatively, install into the project with `npm install -D runlist` and use
 `npx --no-install runlist setup` from that project. `npx runlist setup` can
-bootstrap without a permanent installation. Agent hooks need a persistent
-`runlist` executable on the PATH of the host process; an ephemeral npx run does
-not provide that. npm installs neither agent integrations nor the desktop app.
+bootstrap without a permanent installation. Codex and OpenCode hooks need a
+persistent `runlist` executable on the PATH of the host process; an ephemeral npx
+run does not provide that. npm installs neither agent integrations nor the desktop app.
 
 ## 2. Preview and apply project setup
 

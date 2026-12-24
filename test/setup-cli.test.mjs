@@ -153,6 +153,11 @@ function hostPath({ local = false, persistent = false } = {}) {
       process.platform === 'win32' ? `@echo off\r\n${body}\r\n` : `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   };
   stub(tools, 'claude', process.platform === 'win32' ? 'echo %*>>"%HOST_CALLS%"' : 'printf "%s\\n" "$*" >> "$HOST_CALLS"');
+  // `codex plugin list` answers with the plugin installed, as after a real add.
+  const installed = JSON.stringify({ installed: [{ pluginId: 'runlist-codex@personal', installed: true,
+    version: JSON.parse(readFileSync(path.join(path.dirname(bin), '../package.json'), 'utf8')).version }] });
+  stub(tools, 'codex', process.platform === 'win32' ? `echo %*>>"%HOST_CALLS%"\r\nif "%2"=="list" echo ${installed}`
+    : `printf "%s\\n" "$*" >> "$HOST_CALLS"\nif [ "$2" = list ]; then printf '%s\\n' '${installed}'; fi`);
   if (process.platform !== 'win32') stub(tools, 'which', 'command -v "$1"');
   const temporary = local ? path.join(root, 'node_modules/.bin') : path.join(root, 'cache/_npx/abc123/node_modules/.bin');
   stub(temporary, 'runlist');
@@ -167,7 +172,7 @@ for (const local of [false, true]) for (const apply of [false, true]) {
   test(`setup ${apply ? 'apply' : 'preview'} JSON keeps a ${local ? 'project-local' : 'npx'} CLI prerequisite outstanding`, () => {
     hostPath({ local });
     const before = snapshot();
-    const result = cli(['setup', '--host', 'claude', '--json', ...(apply ? ['--yes'] : ['--dry-run'])]);
+    const result = cli(['setup', '--host', 'codex', '--json', ...(apply ? ['--yes'] : ['--dry-run'])]);
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const report = JSON.parse(result.stdout);
     assert.equal(report.checks.host.persistentCliMissing, true);
@@ -177,15 +182,15 @@ for (const local of [false, true]) for (const apply of [false, true]) {
     assert.equal(report.completed.some(item => item.id === 'persistent-cli'), false);
     assert.doesNotMatch(JSON.stringify(report.completed), /globally installed `runlist`|npm install -g runlist/);
     if (apply) {
-      assert.equal(report.completed.find(item => item.id === 'host').description, 'claude install verb completed');
-      assert.match(readFileSync(env.HOST_CALLS, 'utf8'), /plugin install/);
+      assert.equal(report.completed.find(item => item.id === 'host').description, 'codex install verb completed');
+      assert.match(readFileSync(env.HOST_CALLS, 'utf8'), /plugin add/);
     } else assert.deepEqual(snapshot(), before);
   });
 }
 
 for (const apply of [false, true]) test(`setup ${apply ? 'apply' : 'preview'} prints the CLI warning under Outstanding`, () => {
   hostPath();
-  const result = cli(['setup', '--host', 'claude', ...(apply ? ['--yes'] : ['--dry-run'])]);
+  const result = cli(['setup', '--host', 'codex', ...(apply ? ['--yes'] : ['--dry-run'])]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const [completed, outstanding] = result.stdout.split(/\nOutstanding: \d+\n/);
   assert.match(outstanding, /globally installed `runlist` on PATH.*npm install -g runlist.*restart\/reload/);
@@ -200,4 +205,13 @@ for (const apply of [false, true]) test(`setup ${apply ? 'apply' : 'preview'} ha
   assert.equal(Object.hasOwn(report.checks.host, 'persistentCliMissing'), false);
   assert.equal(report.outstanding.some(item => item.id === 'persistent-cli'), false);
   assert.doesNotMatch(result.stdout + result.stderr, /globally installed `runlist`|npm install -g runlist/);
+});
+
+test('setup for Claude Code asks for no separate CLI: its plugin carries one', () => {
+  hostPath();
+  const result = cli(['setup', '--host', 'claude', '--json', '--dry-run']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(Object.hasOwn(report.checks.host, 'persistentCliMissing'), false);
+  assert.equal(report.outstanding.some(item => item.id === 'persistent-cli'), false);
 });

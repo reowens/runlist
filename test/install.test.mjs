@@ -38,7 +38,14 @@ function install(args) {
   return spawnSync(process.execPath, [bin, 'install', ...args], { cwd: root, env, encoding: 'utf8', timeout: 20_000 });
 }
 
-for (const host of ['claude', 'codex', 'opencode']) {
+test('claude install needs no CLI on PATH: the plugin carries one', () => {
+  const result = install(['claude', '--dry-run']);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(result.stderr, '');
+  assert.equal(Object.hasOwn(JSON.parse(install(['claude', '--dry-run', '--json']).stdout), 'persistentCliMissing'), false);
+});
+
+for (const host of ['codex', 'opencode']) {
   test(`${host} install warns under npx in preview and still applies the explicit action`, () => {
     const preview = install([host, '--dry-run']);
     assert.equal(preview.status, 0, preview.stdout + preview.stderr);
@@ -86,7 +93,7 @@ test('a project devDependency alone is missing from the lasting host PATH', () =
   const local = path.join(root, 'node_modules/.bin');
   stub(local, 'runlist');
   env.PATH = [local, tools, process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32') : null].filter(Boolean).join(path.delimiter);
-  const result = install(['claude', '--dry-run']);
+  const result = install(['codex', '--dry-run']);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stderr, /globally installed `runlist` on PATH.*npm install -g runlist.*restart\/reload/);
 });
@@ -100,12 +107,12 @@ for (const context of ['dlx', 'run', 'exec']) test(`Yarn ${context} temporary wr
   env.PATH = [binDir, tools].join(path.delimiter);
   env.BERRY_BIN_FOLDER = binDir;
   env.npm_execpath = path.join(binDir, 'yarn');
-  const result = install(['claude', '--dry-run']);
+  const result = install(['codex', '--dry-run']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(result.stderr, `Warning: ${PERSISTENT_CLI_WARNING}\n`);
-  assert.equal(JSON.parse(install(['claude', '--dry-run', '--json']).stdout).persistentCliMissing, true);
+  assert.equal(JSON.parse(install(['codex', '--dry-run', '--json']).stdout).persistentCliMissing, true);
   delete env.BERRY_BIN_FOLDER;
-  const unmarked = install(['claude', '--dry-run']);
+  const unmarked = install(['codex', '--dry-run']);
   assert.equal(unmarked.status, 0, unmarked.stdout + unmarked.stderr);
   assert.equal(unmarked.stderr, '');
 });
@@ -115,7 +122,7 @@ test('pnpm dlx with a custom cache directory warns before installing', () => {
   stub(binDir, 'runlist');
   env.PATH = [binDir, tools].join(path.delimiter);
   delete env.npm_command;
-  const result = install(['claude', '--dry-run']);
+  const result = install(['codex', '--dry-run']);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.equal(result.stderr, `Warning: ${PERSISTENT_CLI_WARNING}\n`);
 });

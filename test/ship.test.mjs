@@ -240,13 +240,15 @@ describe('npm version lifecycle prepares release artifacts', () => {
     // The point is that the version commit stages nothing beyond what it
     // synchronized itself: plugin/desktop manifests and current-version docs,
     // plus CHANGELOG.md when it
-    // promoted the Unreleased heading. `test/release-lifecycle.test.mjs` covers
+    // promoted the Unreleased heading, and the plugin's copy of the npm package. `test/release-lifecycle.test.mjs` covers
     // the resulting index for both cases; this guards the derivation so no
     // unrelated path can be appended to the add.
-    ok(prepareScript.includes("['add', '--', ...stagedPaths]"),
+    ok(prepareScript.includes("['add', '--', ...versionPaths]"),
       'version preparation should stage exactly the paths it derived');
-    ok(prepareScript.includes('const stagedPaths = [...MANIFEST_PATHS, ...desktopPaths, ...(changelogStamped ? [CHANGELOG_PATH] : [])];'),
+    ok(prepareScript.includes('const versionPaths = [...MANIFEST_PATHS, ...desktopPaths, ...(changelogStamped ? [CHANGELOG_PATH] : [])];'),
       'staged paths should come only from synchronized artifacts and the stamped changelog');
+    ok(prepareScript.includes('const stagedPaths = [...versionPaths, ...stagePluginCli(projectRoot, bundlePluginCli(projectRoot))];'),
+      'the only other staged paths are the copy the plugin carries');
     ok(prepareScript.includes('assertGitIndex(projectRoot, stagedPaths)'),
       'version preparation should assert the index matches exactly what it staged');
   });

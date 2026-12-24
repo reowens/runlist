@@ -1,6 +1,6 @@
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import { strictEqual, ok, match, deepStrictEqual } from 'node:assert';
-import { mkdtempSync, writeFileSync, readFileSync, chmodSync, rmSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync, readFileSync, chmodSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
@@ -12,7 +12,13 @@ import { saveRequests, pickupRequests, mixedRequests, longRequest } from './fixt
 //   - dotmd off PATH, no --hint (SubagentStart…)  → silent, exit 0
 //   - dotmd off PATH, guard (PreToolUse)          → silent, exit 0 (never block)
 //   - dotmd on PATH                               → execs the real binary
-const wrapper = path.resolve(import.meta.dirname, '..', 'plugins', 'runlist', 'bin', 'runlist-hook');
+// Run from a folder of its own: beside plugins/runlist/cli it would find the copy
+// the plugin carries, which test/plugin-bundle.test.mjs covers.
+const alone = mkdtempSync(path.join(os.tmpdir(), 'runlist-hook-'));
+const wrapper = path.join(alone, 'bin', 'runlist-hook');
+mkdirSync(path.dirname(wrapper));
+copyFileSync(path.resolve(import.meta.dirname, '..', 'plugins', 'runlist', 'bin', 'runlist-hook'), wrapper);
+after(() => rmSync(alone, { recursive: true, force: true }));
 
 // Invoke exactly as Claude Code would: `sh <wrapper> <args...>`. `pathDir` goes
 // first on PATH (so a planted fake `dotmd` wins); the trailing system dirs only

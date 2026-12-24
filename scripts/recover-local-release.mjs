@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { restorePluginCli } from './bundle-plugin-cli.mjs';
 import { clearReleaseIntent, readReleaseIntent } from './release-intent.mjs';
 import { prepareDesktopVersionUpdates } from '../desktop/scripts/version.mjs';
 import { prepareReleaseDocUpdates } from './stamp-release-docs.mjs';
@@ -45,6 +46,7 @@ export function recoverLocalRelease(projectRoot = process.cwd()) {
     const changelog = git(projectRoot, ['ls-files', '--error-unmatch', 'CHANGELOG.md']).status === 0 ? ['CHANGELOG.md'] : [];
     const restore = git(projectRoot, ['restore', '--source=HEAD', '--staged', '--worktree', '--', ...RELEASE_PATHS, ...desktopPaths, ...changelog]);
     if (restore.status !== 0) throw new Error(`cannot roll back failed version attempt: ${restore.stderr.trim()}`);
+    restorePluginCli(projectRoot);
     clearReleaseIntent(projectRoot);
     return {
       ready: false,

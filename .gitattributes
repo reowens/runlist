@@ -1,3 +1,6 @@
 # Tests and hook scripts read these files as written, so a Windows checkout
 # keeps LF too.
 * text=auto eol=lf
+
+# The version commit writes this copy of the npm package (scripts/bundle-plugin-cli.mjs).
+plugins/runlist/cli/** linguist-generated

@@ -1,0 +1,19 @@
+#!/bin/sh
+# The plugin's own `runlist`. Claude Code puts a plugin's bin/ on the PATH of
+# the commands Claude runs, after the user's own entries, so a separately
+# installed runlist still comes first. The program is ../cli, the published npm
+# package, copied in by the version commit (scripts/bundle-plugin-cli.mjs).
+cli="${0%/*}/../cli/bin/runlist.mjs"
+if [ ! -f "$cli" ]; then
+  printf '%s\n' 'This runlist plugin does not carry the command. Run `npm install -g runlist`.' >&2
+  exit 127
+fi
+version=$(node --version 2>/dev/null)
+major=${version#v}
+major=${major%%.*}
+case "$major" in
+  ''|*[!0-9]*) found='was not found on the PATH this app sees' ;;
+  *) if [ "$major" -ge 22 ]; then exec node "$cli" "$@"; fi; found="here is $version" ;;
+esac
+printf '%s\n' "runlist needs Node.js 22 or newer; Node.js $found. Install it from https://nodejs.org, then fully quit and reopen the app." >&2
+exit 127

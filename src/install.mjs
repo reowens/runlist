@@ -264,7 +264,8 @@ export function runInstall(argv, _config, opts = {}) {
   }
 
   const dryRun = Boolean(opts.dryRun);
-  const persistentCliMissing = !argv.includes('--remove') && !persistentCliOnPath().available;
+  // The Claude Code plugin carries its own copy; the other hosts run the PATH's.
+  const persistentCliMissing = host !== 'claude' && !argv.includes('--remove') && !persistentCliOnPath().available;
   const prerequisites = persistentCliMissing ? { persistentCliMissing: true } : {};
   if (persistentCliMissing && !json) process.stderr.write(`Warning: ${PERSISTENT_CLI_WARNING}\n`);
   if (host === 'claude') { installClaude(argv, dryRun, json, opts, prerequisites); return; }

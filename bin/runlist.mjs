@@ -246,9 +246,10 @@ host gets that a different way:
             \`runlist.js\` without that stamp is treated as hand-authored and is
             never overwritten or removed without --force.
 
-Before installing, warns if no persistent CLI is on PATH. Temporary npx,
-pnpm dlx, bunx, Yarn wrapper bins and npm-injected project bins do not
-count. Run \`npm install -g runlist\`, then restart/reload the host.
+The Claude Code plugin carries its own copy of runlist and needs Node.js 22
+or newer. For Codex and OpenCode, warns before installing if no persistent
+CLI is on PATH. Temporary npx, pnpm dlx, bunx, Yarn wrapper bins and
+npm-injected project bins do not count. Run \`npm install -g runlist\`, then restart/reload the host.
 --json reports persistentCliMissing only when true.
 
 Writing outside the repo is why this is an explicit verb: \`runlist doctor\`
@@ -1507,7 +1508,7 @@ and local handoff/ownership state. Foreign files stay put.
 Setup must finish transaction recovery before writing the first config; unresolved
 transactions stay Outstanding. Inspect them with runlist doctor --transactions.
 Untracked does not mean ignored: git add -A may include prompts (.runlist/ hides itself).
-Setup lists a missing persistent CLI on PATH under Outstanding.
+For Codex and OpenCode, setup lists a missing persistent CLI on PATH under Outstanding.
 JSON includes checks.host.persistentCliMissing only when true.
 Run \`npm install -g runlist\` before reloading.
 Setup reports pre-existing document issues and unfinished host integration;

@@ -74,7 +74,7 @@ test('baton --done after a slug-mode handoff fails, which is why /baton must not
 
 test('README quick path is install, baton, /pickup — no setup step, planning optional', () => {
   const path3 = quickPath();
-  assert.match(path3, /npm install -g runlist\n\s+claude plugin marketplace add reowens\/runlist\n\s+claude plugin install runlist@runlist\n\s+```/);
+  assert.match(path3, /```bash\n\s+claude plugin marketplace add reowens\/runlist\n\s+claude plugin install runlist@runlist\n\s+```/);
   assert.match(path3, /There is no setup step\./);
   assert.match(path3, /^1\. \*\*Install\*\* \(once, in a terminal\):/m);
   assert.match(path3, /^2\. \*\*Stop with a handoff\.\*\*/m);

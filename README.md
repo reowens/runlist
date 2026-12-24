@@ -26,10 +26,14 @@ instead of from a blank page. There is no setup step.
 1. **Install** (once, in a terminal):
 
    ```bash
-   npm install -g runlist
    claude plugin marketplace add reowens/runlist
    claude plugin install runlist@runlist
    ```
+
+   The plugin brings its own copy of `runlist`; it needs
+   [Node.js](https://nodejs.org) 22 or newer, and says so when a session starts
+   without it. `npm install -g runlist` is only for running `runlist` in your own
+   terminal. A copy installed that way is the one Claude uses too.
 
    Terminal sessions, Claude Desktop's **Code** tab (local sessions) and VS Code
    read the same plugin settings, so one install covers them all. It covers
@@ -39,7 +43,7 @@ instead of from a blank page. There is no setup step.
 
    The `claude` command comes with the Claude Code CLI
    ([install it](https://code.claude.com/docs/en/setup)). If it is missing,
-   `runlist install claude` prints these same commands and where to get it. In
+   `npx runlist install claude` prints these same commands and where to get it. In
    Claude Desktop, once the marketplace is registered, the **Code** tab → **+** →
    **Add plugins** browser lists runlist too (the menu item may read
    **Plugins** → **Browse plugins**; not available in cloud or WSL sessions).
@@ -142,7 +146,7 @@ The separate Runlist desktop app is optional and comes after this path:
 ## Install
 
 ```bash
-npm install -g runlist      # global CLI; choose agent integration separately
+npm install -g runlist      # `runlist` in your terminal, and for Codex and OpenCode
 npm install -D runlist      # project scripts via node_modules/.bin
 npx runlist setup           # guided project setup without a permanent CLI install
 ```
@@ -349,8 +353,9 @@ projects with no Runlist config yet. The ordinary **runlist** skill handles the
 ongoing plan/doc/prompt workflow. The setup skill is available only after its
 plugin is installed and loaded; typing its name in an assistant without that
 plugin does not install it. Use the terminal bootstrap below first.
-Host hooks need a persistent `runlist` executable on that host's `PATH`; an
-ephemeral `npx` run alone does not provide it.
+The Claude Code plugin carries its own copy of `runlist` and needs only Node.js 22
+or newer. Codex and OpenCode need a persistent `runlist` executable on their
+`PATH`; an ephemeral `npx` run alone does not provide it.
 
 ### Which assistant can run setup?
 

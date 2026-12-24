@@ -5,6 +5,7 @@ import path from 'node:path';
 import { delimiter } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { isPluginBin } from '../src/util.mjs';
 
 const PACKAGE = 'runlist';
 const LEGACY_PACKAGE = 'dotmd-cli';
@@ -30,6 +31,7 @@ export function buildSyncPlan(entries, targetVersion) {
 export function discoverExecutables(names, pathValue = process.env.PATH ?? '', exists = existsSync) {
   const paths = [];
   for (const dir of new Set(String(pathValue).split(delimiter).filter(Boolean))) {
+    if (isPluginBin(dir, exists)) continue;
     for (const name of names) {
       const candidate = path.join(dir, name);
       if (exists(candidate)) paths.push(candidate);
