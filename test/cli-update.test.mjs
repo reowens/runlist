@@ -83,7 +83,15 @@ for (const scenario of ['success', 'integrity mismatch', 'link changed']) {
     };
     const update = () => updatePathCli(classifyCli(env), env, run);
     if (scenario === 'success') {
+      const rl = path.join(path.dirname(launcher), 'rl'), dotmd = path.join(path.dirname(launcher), 'dotmd');
+      const theirs = packageAt(path.join(fixture(t).tmp, 'theirs'), '0.1.0');
+      symlinkSync(oldEntry, rl); symlinkSync(theirs, dotmd);
       const selected = update();
+      assert.equal(execFileSync(rl, ['--version'], { encoding: 'utf8' }).trim(), '2.0.0', 'the short name moves with it');
+      assert.equal(readlinkSync(dotmd), theirs, 'a link to something else is left alone');
+      unlinkSync(rl); symlinkSync(oldEntry, rl);
+      update();
+      assert.equal(readlinkSync(rl), readlinkSync(launcher), 'one left behind by an earlier update catches up');
       assert.equal(selected.kind, 'pinned');
       assert.equal(selected.version, '2.0.0');
       const repeated = update();
@@ -126,5 +134,5 @@ test('secondary PATH launchers warn once per distinct mismatched executable', { 
   const writes = t.mock.method(process.stderr, 'write', () => true);
   warnOtherVersions(classifyCli(env), env, spawnSync);
   assert.equal(writes.mock.calls.length, 1);
-  assert.match(writes.mock.calls[0].arguments[0], /rl reports 0\.9\.0; selected CLI is 1\.0\.0/);
+  assert.match(writes.mock.calls[0].arguments[0], /Another copy, .*rl, is on 0\.9\.0/);
 });

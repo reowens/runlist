@@ -5,6 +5,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 ## Unreleased
 
 - `runlist update` shows what it is doing. In a terminal, everything it will update is listed from the start, and the line being worked on names the step and counts the seconds.
+- `runlist update` moves the short name `rl` along with a pinned `runlist`. It stayed on the old version.
 - When npm is set to wait before installing new versions (`min-release-age`), `runlist update` says so and how to skip the wait once, instead of showing npm's "no matching version" error.
 
 ## 0.123.0 — 2026-12-23
