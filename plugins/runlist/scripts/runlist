@@ -8,6 +8,9 @@ if [ ! -f "$cli" ]; then
   printf '%s\n' 'This runlist plugin does not carry the command. Run `npm install -g runlist`.' >&2
   exit 127
 fi
+# Git Bash turns /c/... into C:/... for a Windows program by itself, but not when
+# the path holds an apostrophe, as a user's folder can.
+if command -v cygpath >/dev/null 2>&1; then cli=$(cygpath -m "$cli"); fi
 version=$(node --version 2>/dev/null)
 major=${version#v}
 major=${major%%.*}
