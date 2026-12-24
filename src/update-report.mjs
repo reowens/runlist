@@ -2,8 +2,10 @@
 // before and after. The commands behind a line, and what they printed, appear
 // only under a line that failed, or as they run with --verbose.
 import { bold, dim, green, red, yellow } from './color.mjs';
+import { startLiveView } from './update-live.mjs';
 
 const DETAIL_LINES = 6;
+const ANSI = /\x1b\[[0-9;?]*[A-Za-z]/g;
 
 function versionText(row) {
   const { before, after } = row;
@@ -28,13 +30,31 @@ export function formatUpdateRows(rows) {
 // The end of what a failed command printed: its reason is nearly always there.
 export function outputTail(result) {
   const text = [result.stdout, result.stderr].map(part => String(part ?? '').trim()).filter(Boolean).join('\n');
-  return text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').split(/\r?\n|\r/).map(line => line.trimEnd()).filter(Boolean).slice(-DETAIL_LINES).map(line => `  ${line}`).join('\n');
+  return text.replace(ANSI, '').split(/\r?\n|\r/).map(line => line.trimEnd()).filter(Boolean).slice(-DETAIL_LINES).map(line => `  ${line}`).join('\n');
 }
 
-export function createUpdateReport({ verbose = false, out = process.stdout } = {}) {
+// The view while it runs: every line is there from the start. Plain text on
+// purpose, because each line is cut to the terminal's width.
+export function liveLines(rows, active, doing) {
+  const width = Math.max(0, ...rows.map(row => row.label.length));
+  return ['Runlist update', '', ...rows.map(row => {
+    const label = row.label.padEnd(width);
+    if (row === active) return { key: row.key, before: '  ', after: ` ${label}   ${doing}` };
+    if (row.failures.length) return `  ✗ ${label}   ${versionText(row).replace(ANSI, '')}`;
+    if (row.left) return `  – ${label}   ${row.text}`;
+    if (row.done) return `  ✓ ${label}   ${row.after ? versionText(row).replace(ANSI, '') : 'done'}`;
+    return `  · ${label}   waiting`;
+  }), ...(active ? [] : [{ key: doing, before: '  ', after: ` ${doing}` }])];
+}
+
+export function createUpdateReport({ verbose = false, out = process.stdout, view = startLiveView } = {}) {
   const rows = new Map();
-  const live = !verbose && out.isTTY;
-  const clear = () => { if (live) out.write('\r\x1b[2K'); };
+  let live = !verbose && out.isTTY ? view({ fd: out.fd, columns: out.columns }) : null;
+  const clear = () => {
+    const drawn = live?.stop();
+    if (drawn) out.write(`\x1b[${drawn}A\x1b[J`);
+    live = null;
+  };
   return {
     verbose,
     row(key, label) {
@@ -42,8 +62,8 @@ export function createUpdateReport({ verbose = false, out = process.stdout } = {
       return rows.get(key);
     },
     has: key => rows.has(key),
-    // Shown while a step runs: these can take a while, and one is a download.
-    working(label) { if (live) { clear(); out.write(dim(`  … ${label}`)); } },
+    // What is happening now, on a row's line or, before there are any, on its own.
+    working(row, doing) { live?.show(liveLines([...rows.values()], row, doing)); },
     failed: () => [...rows.values()].filter(row => row.failures.length).length,
     succeeded: () => [...rows.values()].some(row => !row.failures.length && !row.left),
     changed: () => [...rows.values()].some(row => row.before !== row.after && row.after),

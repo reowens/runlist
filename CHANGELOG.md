@@ -2,6 +2,11 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- `runlist update` shows what it is doing. In a terminal, everything it will update is listed from the start, and the line being worked on names the step and counts the seconds.
+- When npm is set to wait before installing new versions (`min-release-age`), `runlist update` says so and how to skip the wait once, instead of showing npm's "no matching version" error.
+
 ## 0.123.0 — 2026-12-23
 
 - The Claude Code plugin is ready for Anthropic's plugin directory, which claude.ai, Claude Code and the desktop app share.

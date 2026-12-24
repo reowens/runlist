@@ -96,6 +96,24 @@ for (const scenario of ['success', 'integrity mismatch', 'link changed']) {
   });
 }
 
+test('npm\'s waiting period for new versions is explained, and does not fail a current install', { skip: process.platform === 'win32' }, t => {
+  const { tmp, launcher, env } = fixture(t);
+  const target = { kind: 'global', prefix: tmp, root: tmp, launcher, version: '1.0.0' };
+  const refused = 'npm error code ETARGET\nnpm error notarget No matching version found for runlist@2.0.0 with a date before 1/1/2026.';
+  const run = (cmd, args) => args[0] === 'prefix' ? { status: 0, stdout: tmp }
+    : args[0] === 'view' ? { status: 0, stdout: '[{"version":"2.0.0"}]' }
+    : args[0] === 'config' ? { status: 0, stdout: '1' } : { status: 1, stderr: refused };
+  const doing = [];
+  assert.throws(() => updatePathCli(target, env, run, text => doing.push(text)), error => {
+    assert.match(error.message, /^2\.0\.0 is out, but your npm waits 1 day before installing a new version/);
+    assert.match(error.message, /npm_config_min_release_age=0 runlist update/);
+    assert.doesNotMatch(error.message, /ETARGET/);
+    return true;
+  });
+  assert.deepEqual(doing, ['asking npm for the newest version', 'installing 2.0.0']);
+  try { updatePathCli({ ...target, version: '2.0.0' }, env, run); } catch (error) { assert.doesNotMatch(error.message, /waits 1 day/, 'the newest version is already here'); }
+});
+
 test('secondary PATH launchers warn once per distinct mismatched executable', { skip: process.platform === 'win32' }, t => {
   const { tmp, launcher, env } = fixture(t);
   const root = path.join(tmp, 'source');

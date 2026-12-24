@@ -59,7 +59,17 @@ function output(run, command, args, env, options = {}) {
   return String(result.stdout ?? '').trim();
 }
 
-export function updatePathCli(target, env, run) {
+// npm can be told to wait before it installs a new version. Its own error says
+// only that no such version exists.
+function waitingPeriod(error, version, invoke) {
+  if (!/ETARGET|notarget/.test(error.message) || !/with a date before/.test(error.message)) return error;
+  let days = null;
+  try { days = Number(invoke(['config', 'get', 'min-release-age'])); } catch { /* the sentence works without it */ }
+  const wait = days > 0 ? `${days} day${days === 1 ? '' : 's'}` : 'a while';
+  return new Error(`${version} is out, but your npm waits ${wait} before installing a new version (min-release-age).\nRun this again later, or skip the wait once${windows ? ' by setting npm_config_min_release_age=0' : ': npm_config_min_release_age=0 runlist update'}`);
+}
+
+export function updatePathCli(target, env, run, doing = () => {}) {
   const npm = windows ? 'npm.cmd' : 'npm';
   const invoke = args => output(run, npm, args, env);
   if (target.kind === 'global') {
@@ -70,12 +80,17 @@ export function updatePathCli(target, env, run) {
     const npmPrefix = invoke(['prefix', '-g']);
     if (!npmPrefix || realpathSync(npmPrefix) !== prefix) throw new Error(`npm prefix ${npmPrefix} differs from PATH installation prefix ${prefix}`);
   }
+  doing('asking npm for the newest version');
   // npm 12 answers with a list of one; earlier versions with the object itself.
   const info = [JSON.parse(invoke(['view', 'runlist@latest', 'version', 'dist.integrity', '--json']))].flat()[0];
   const version = info?.version;
   if (!/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(version ?? '')) throw new Error('npm did not say which Runlist version is newest');
   if (target.kind === 'global') {
-    invoke(['i', '-g', `runlist@${version}`]);
+    doing(`installing ${version}`);
+    try { invoke(['i', '-g', `runlist@${version}`]); } catch (error) {
+      const waiting = waitingPeriod(error, version, invoke);
+      if (waiting === error || target.version !== version) throw waiting;
+    }
   } else {
     const integrity = info['dist.integrity'] ?? info.dist?.integrity;
     if (!/^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity)) throw new Error('Missing published SHA-512 integrity');
@@ -84,7 +99,11 @@ export function updatePathCli(target, env, run) {
       validateLocalCLI({ directory: target.directory, manifestSha256: createHash('sha256').update(bytes).digest('hex') });
     } else {
       const candidate = preparePublishedCLI({ artifacts: target.artifacts, version, integrity, pack(directory) {
-        const packed = JSON.parse(invoke(['pack', `runlist@${version}`, '--ignore-scripts', '--json', '--pack-destination', directory]));
+        doing(`downloading ${version}`);
+        let answer;
+        try { answer = invoke(['pack', `runlist@${version}`, '--ignore-scripts', '--json', '--pack-destination', directory]); } catch (error) { throw waitingPeriod(error, version, invoke); }
+        doing(`checking ${version}`);
+        const packed = JSON.parse(answer);
         const entries = Object.values(packed);
         if (entries.length !== 1 || !/^[\w.-]+\.tgz$/.test(entries[0]?.filename ?? '')) throw new Error('Unexpected npm pack output');
         return entries[0].filename;
