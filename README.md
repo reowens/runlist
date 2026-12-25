@@ -55,9 +55,9 @@ There is no setup step.
 
    Then start a new session, or run `/reload-plugins` in one that is already open.
    The plugin brings its own copy of `runlist`; it needs [Node.js](https://nodejs.org)
-   22 or newer, and says so when a session starts without it. `npm install -g runlist`
-   is only for running `runlist` in your own terminal. A copy installed that way is
-   the one Claude uses too.
+   22 or newer, and says so when a session starts without it. To run
+   `runlist` in your own terminal as well, use `npm install -g runlist@latest`. A copy
+   installed that way is the one Claude uses too.
 
    One install covers every project on this computer, in terminal sessions, Claude
    Desktop's **Code** tab (local sessions) and VS Code. Installing with
@@ -65,7 +65,7 @@ There is no setup step.
 
    The `claude` command comes with the Claude Code CLI
    ([install it](https://code.claude.com/docs/en/setup)). If it is missing,
-   `npx runlist install claude` prints these same commands and where to get it.
+   `npx runlist@latest install claude` prints these same commands and where to get it.
    The plugin browser is not available in cloud or WSL sessions; for those, see
    [Where Runlist works](#where-runlist-works).
 2. **Stop with a handoff.** In a Claude Code session in your project's Git
@@ -206,9 +206,9 @@ The separate Runlist desktop app is optional and comes after this path:
 ## Install
 
 ```bash
-npm install -g runlist      # `runlist` in your terminal, and for Codex and OpenCode
-npm install -D runlist      # project scripts via node_modules/.bin
-npx runlist setup           # guided project setup without a permanent CLI install
+npm install -g runlist@latest      # `runlist` in your terminal, and for Codex and OpenCode
+npm install -D runlist@latest      # project scripts via node_modules/.bin
+npx runlist@latest setup           # guided project setup without a permanent CLI install
 ```
 
 `runlist` is the canonical executable, `rl` is its short convenience alias, and
@@ -333,7 +333,7 @@ Node installation is selected; source edits take effect immediately. npm globals
 and links belong to each Node installation. If entering a repo switches Node
 through NVM, link the checkout using that Node's npm too. Check
 `command -v rl` and `npm ls -g --depth=0 runlist` inside the target repo.
-A normal `npm install -g runlist` instead
+A normal `npm install -g runlist@latest` instead
 installs a separate copy of the published package. Merely editing or pulling the
 checkout does not update that copy. The version number alone cannot distinguish
 an unreleased checkout from an installed release.
@@ -350,7 +350,7 @@ one because both packages provide the same executable names:
 
 ```bash
 npm uninstall -g dotmd-cli
-npm install -g runlist
+npm install -g runlist@latest
 ```
 
 ### Agent host setup
@@ -688,7 +688,7 @@ cd /path/to/your/project
 runlist setup                   # terminal: collect choices, preview, confirm
 runlist setup --handoffs --yes  # only save your place between sessions: no plans
 # Or bootstrap without a permanent CLI install:
-npx runlist setup
+npx runlist@latest setup
 ```
 
 An interactive terminal without `--yes`, `--json`, or `--dry-run` collects missing choices and asks you to

@@ -27,7 +27,7 @@ terminal, or for Codex or OpenCode, check `node --version` and `npm --version`,
 then install a persistent CLI:
 
 ```bash
-npm install -g runlist
+npm install -g runlist@latest
 cd /path/to/your/project
 runlist --version
 ```
@@ -36,8 +36,8 @@ runlist --version
 Global npm installations belong to the selected Node installation. Switching
 Node versions can change which Runlist copy your shell finds.
 
-Alternatively, install into the project with `npm install -D runlist` and use
-`npx --no-install runlist setup` from that project. `npx runlist setup` can
+Alternatively, install into the project with `npm install -D runlist@latest` and use
+`npx --no-install runlist setup` from that project. `npx runlist@latest setup` can
 bootstrap without a permanent installation. Codex and OpenCode hooks need a
 persistent `runlist` executable on the PATH of the host process; an ephemeral npx
 run does not provide that. npm installs neither agent integrations nor the desktop app.
