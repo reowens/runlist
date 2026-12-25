@@ -211,7 +211,7 @@ function runPromptsList(argv, config, opts = {}) {
   if (!json && isHandoffsMode(config)) {
     // The query's own rows do not say where a prompt was saved.
     const elsewhere = promptListIndex(config).docs.filter(doc => doc.status === 'pending' && !isArchivedPath(doc.path, config) && !savedHere(doc.origin, config));
-    if (elsewhere.length) process.stdout.write(`\nSaved in other checkouts of this project: ${elsewhere.map(doc => `${path.basename(doc.path, '.md')} (${originLabel(doc.origin)})`).join(', ')}\n`);
+    if (elsewhere.length) process.stdout.write(`\nSaved in other checkouts of this project: ${elsewhere.map(doc => `${path.basename(doc.path, '.md')} (${originLabel(doc.origin, config)})`).join(', ')}\n`);
     writeLeftInWorktree(config);
   }
 }
@@ -262,7 +262,7 @@ function renderPromptQueueList(index, config) {
   const rows = visible.map(({ doc: p, children }) => {
     const { age, target, change } = freshness.get(p);
     const badge = children.length ? ` ${dim(childCount(children))}` : '';
-    const from = p.origin && !savedHere(p.origin, config) ? ` · ${originLabel(p.origin)}` : '';
+    const from = p.origin && !savedHere(p.origin, config) ? ` · ${originLabel(p.origin, config)}` : '';
     const note = children.length ? dim(`    children: ${childFreshness(children)}`) : null;
     return { slug: path.basename(p.path, '.md'), label: `[${(p.status ?? 'unknown').toUpperCase()}]${badge} · ${ageText(age)}${from}`, target, change, note };
   });
@@ -374,7 +374,7 @@ function renderPromptsVerbose(index, config, { hasStatusFlag, includeArchived })
   prompts = prompts.map(doc => {
     const header = readPromptHeader(path.resolve(config.repoRoot, doc.path));
     const fm = parseSimpleFrontmatter(extractFrontmatter(header).frontmatter);
-    return { ...doc, plan: asString(fm.plan) };
+    return { ...doc, plan: asString(fm.plan), origin: promptOrigin(header) };
   });
   if (prompts.length === 0) {
     process.stdout.write('No prompts.\n');
@@ -396,7 +396,8 @@ function renderPromptsVerbose(index, config, { hasStatusFlag, includeArchived })
     const arrow = target ? `  ${dim('→')} ${target}` : `  ${dim('→ (no target plan)')}`;
     const indent = child ? '    - ' : '  ';
     const { age, target: linked, change, text } = freshness.get(p);
-    const head = `${indent}${green(slug)}  [${status}] · `;
+    const from = savedHere(p.origin, config) ? '' : `${originLabel(p.origin, config)} · `;
+    const head = `${indent}${green(slug)}  [${status}] · ${from}`;
     const columns = process.stdout.columns;
     if (linked && columns > 0 && visibleWidth(head + text) > columns) {
       const prefix = `${child ? '    ' : ''}  ${dim('→')} `;
@@ -463,7 +464,7 @@ function ownPromptsFirst(queue, config, message) {
   if (own.length) return own;
   const handoffs = elsewhere.filter(item => isWaitingHandoff(path.basename(item.abs), item.source));
   const choice = handoffs.length ? handoffs : elsewhere;
-  if (choice.length > 1) die(message(choice.map(item => ({ line: `  ${item.doc.path}  (${originLabel(item.origin)})` }))));
+  if (choice.length > 1) die(message(choice.map(item => ({ line: `  ${item.doc.path}  (${originLabel(item.origin, config)})` }))));
   return choice;
 }
 
@@ -886,12 +887,14 @@ function runPromptsShow(argv, config) {
     const prompt = readPromptForShow(filePath, config, { strict: !all && !multi });
     if (!prompt) continue;
     const { repoPath, body, status } = prompt;
+    const origin = promptOrigin(readPromptHeader(filePath));
+    const about = savedHere(origin, config) ? status : `${status}; ${originLabel(origin, config)}`;
     if (multi) {
       if (shown > 0) process.stdout.write('\n');
-      process.stdout.write(dim(`──── ${repoPath} [${status}] ────\n`));
+      process.stdout.write(dim(`──── ${repoPath} [${about}] ────\n`));
     } else {
       const hint = status === 'archived' || isArchivedPath(repoPath, config) ? 'archived prompt' : `\`runlist use ${repoPath}\` to consume`;
-      process.stderr.write(dim(`${repoPath} [${status}] — read-only peek; ${hint}\n`));
+      process.stderr.write(dim(`${repoPath} [${about}] — read-only peek; ${hint}\n`));
     }
     if (path.basename(repoPath).startsWith('resume-')) familyIndex ??= buildIndex(config, { fast: true, invokeHooks: false });
     const displayedBody = body + childHandoffs(repoPath, config, familyIndex).notice;

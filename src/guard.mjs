@@ -502,8 +502,11 @@ export function evaluateGuard(payload, config, deps = {}) {
 }
 
 export function readHookStdin({ timeout = 2000 } = {}) {
-  return new Promise((resolve) => {
+  return new Promise((settle) => {
     let data = '';
+    // A stream still open keeps the process alive until its writer closes it,
+    // after the answer is already out.
+    const resolve = (value) => { settle(value); try { process.stdin.destroy(); } catch { /* already closed */ } };
     try {
       process.stdin.setEncoding('utf8');
       process.stdin.on('data', (c) => { data += c; });

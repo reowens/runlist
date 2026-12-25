@@ -276,6 +276,45 @@ for (const [form, argument] of [['name', () => 'resume-login'], ['short name', (
   assert.deepEqual(prompts(main), ['resume-login.md'], 'the other worktree\'s still waits');
 });
 
+test('cleaning ignored files in a worktree does not lose track of its handoff', () => {
+  const { main, two } = project();
+  ok(save(two, 'exporter'));
+  git(two, 'clean', '-fdxq');
+  ok(save(two, 'later'));
+  assert.deepEqual(prompts(main), ['resume-later.md'], 'still its own, so replaced');
+  assert.ok(ok(runlist(main, ['use'])).stdout.startsWith(`This work is on branch two, in ${two}.`));
+  assert.ok(!existsSync(path.join(two, '.runlist')), 'nothing of runlist\'s is kept in the worktree');
+});
+
+test('lists, peeks and JSON say where a handoff was saved, and when its worktree is gone', () => {
+  const { main, one, two } = project();
+  ok(save(one, 'login'));
+  const saved = JSON.parse(ok(save(two, 'exporter', 'Work.', '--json')).stdout);
+  assert.equal(saved.repoRoot, main);
+  assert.ok(existsSync(path.join(saved.repoRoot, saved.prompt)));
+  git(main, 'worktree', 'remove', two);
+  assert.match(ok(runlist(one, ['prompts'])).stdout, /resume-exporter .* · branch two, worktree deleted/);
+  assert.match(ok(runlist(one, ['prompts', '--verbose'])).stdout, /resume-exporter {2}\[PENDING\] · branch two, worktree deleted/);
+  assert.match(ok(runlist(one, ['prompts', 'show', 'resume-exporter'])).stderr, /\[pending; branch two, worktree deleted\]/);
+  assert.match(ok(runlist(main, ['doctor'])).stdout, /resume-exporter\.md {2}\(branch two, worktree deleted; saved/);
+  const hud = JSON.parse(ok(runlist(one, ['hud', '--json'])).stdout);
+  assert.equal(hud.repoRoot, main);
+  assert.deepEqual(hud.promptOrigins.map(({ path: file, branch, folder, own }) => ({ file, branch, folder, own })), [
+    { file: 'docs/prompts/resume-exporter.md', branch: 'two', folder: null, own: false },
+    { file: 'docs/prompts/resume-login.md', branch: 'fix/one', folder: one, own: true },
+  ]);
+  assert.equal(hud.checkout.worktree, hud.promptOrigins[1].worktree);
+  assert.equal(JSON.parse(ok(runlist(one, ['prompts', '--json'])).stdout).docs.find(doc => doc.path.includes('exporter')).branch, 'two');
+});
+
+test('a hook whose input stays open still ends', async () => {
+  const { main } = project();
+  const child = spawn(process.execPath, [bin, 'hud'], { cwd: main, env: environment({ CLAUDE_PLUGIN_ROOT: path.join(lab, 'plugin') }), stdio: ['pipe', 'ignore', 'ignore'] });
+  const ended = new Promise(resolve => child.on('close', () => resolve(true)));
+  const limit = new Promise(resolve => { setTimeout(() => resolve(false), 20_000).unref(); });
+  try { assert.equal(await Promise.race([ended, limit]), true); } finally { child.stdin.destroy(); child.kill(); }
+});
+
 test('config set from a worktree changes the config that applies, and names it', () => {
   const shared = project();
   const changed = ok(runlist(shared.two, ['config', 'set', 'handoffs', 'list']));

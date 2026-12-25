@@ -15,7 +15,7 @@ import { handoffNotDoneLine, pendingHandoffsForSession } from './handoff-record.
 import { actionablePromptStatuses, comparePromptDocs } from './status-metadata.mjs';
 import { isWaitingHandoff, keepsOneHandoff } from './handoffs-scope.mjs';
 import { handoffsAnchor, isHandoffsMode } from './handoffs-mode.mjs';
-import { originLabel, promptOrigin, promptsLeftInWorktree, savedHere } from './worktree-handoffs.mjs';
+import { originDetails, originLabel, promptOrigin, promptsLeftInWorktree, savedHere } from './worktree-handoffs.mjs';
 
 export { actionablePromptStatuses } from './status-metadata.mjs';
 
@@ -528,8 +528,8 @@ export function savedPromptsLine(config, prompts, { pickup = false } = {}) {
   const own = items.filter(item => savedHere(item.origin, config)).map(item => item.repoPath);
   const n = elsewhere.length;
   if (own.length) return `${pendingPromptsLine(own, options)} ${n} more ${n === 1 ? 'is' : 'are'} saved in other checkouts of this project; \`runlist prompts\` lists ${n === 1 ? 'it' : 'them'}.`;
-  if (n === 1) return `${pendingPromptsLine([elsewhere[0].repoPath], options)} It was saved in another checkout of this project (${originLabel(elsewhere[0].origin)}).`;
-  const names = elsewhere.slice(0, 5).map(item => `${path.basename(item.repoPath, '.md')} (${originLabel(item.origin)})`).join(', ');
+  if (n === 1) return `${pendingPromptsLine([elsewhere[0].repoPath], options)} It was saved in another checkout of this project (${originLabel(elsewhere[0].origin, config)}).`;
+  const names = elsewhere.slice(0, 5).map(item => `${path.basename(item.repoPath, '.md')} (${originLabel(item.origin, config)})`).join(', ');
   return `${n} handoffs saved in other checkouts of this project: ${names}${n > 5 ? `, +${n - 5} more` : ''}. ${pickup ? 'If the user is asking to resume saved work, ask' : 'When the user asks to resume, ask'} which one, then \`runlist use <name>\`.`;
 }
 
@@ -611,7 +611,18 @@ export function runHud(argv, config) {
 
   if (json) {
     const hud = buildHud(config);
-    process.stdout.write(JSON.stringify({ ...hud, drift: drift ?? null }, null, 2) + '\n');
+    // Handoffs of every worktree wait together; these say whose each one is.
+    const handoffs = !isHandoffsMode(config) ? {} : {
+      repoRoot: config.repoRoot,
+      checkout: config.checkout ? { worktree: config.checkout.id, branch: config.checkout.branch, folder: config.checkout.worktree } : null,
+      promptOrigins: hud.prompts.map(prompt => {
+        let source = '';
+        try { source = readFileSync(path.resolve(config.repoRoot, prompt), 'utf8'); } catch { /* gone since it was listed */ }
+        return { path: prompt, ...originDetails(source, config) };
+      }),
+      leftInWorktree: promptsLeftInWorktree(config, promptDirectory(config)).map(item => item.file),
+    };
+    process.stdout.write(JSON.stringify({ ...hud, ...handoffs, drift: drift ?? null }, null, 2) + '\n');
     return;
   }
 

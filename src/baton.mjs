@@ -295,7 +295,7 @@ export async function runBaton(argv, config, opts = {}) {
     // Another worktree's handoff is never this one's to replace, whatever its name.
     for (const candidate of carriedHere ? [] : pending) {
       const origin = promptOrigin(readFileSync(path.resolve(config.repoRoot, candidate), 'utf8'));
-      if (!planPath && !savedHere(origin, config)) die(`Nothing saved: a handoff named ${path.basename(candidate, '.md')} is waiting from another checkout of this project (${originLabel(origin)}). Choose another name.`);
+      if (!planPath && !savedHere(origin, config)) die(`Nothing saved: a handoff named ${path.basename(candidate, '.md')} is waiting from another checkout of this project (${originLabel(origin, config)}). Choose another name.`);
     }
     if (!replace) {
       if (pending.length) refusePendingHandoff(pending);
@@ -599,6 +599,8 @@ export async function runBaton(argv, config, opts = {}) {
   }
   const operationResult = {
     operation: 'baton',
+    // What the paths below are relative to: from a worktree, the main checkout.
+    repoRoot: config.repoRoot,
     parentPrompt,
     dryRun: Boolean(dryRun),
     disposition: replacement?.alreadyCurrent && !statusChanged && !wouldReleaseClaim ? 'already-current' : dryRun ? 'would-change' : 'applied',

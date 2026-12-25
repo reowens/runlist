@@ -18,10 +18,11 @@ import { asString, die } from './util.mjs';
 //
 // `config.checkout` is set on a config shared this way, and only then:
 // `{ main, worktree, gitDir, id, branch }`. `id` is null until the worktree's
-// first save. It lives in the worktree's own state folder, so it goes with the
-// worktree: a new worktree at the same path is another one.
+// first save. It lives in the folder Git keeps for the worktree
+// (`.git/worktrees/<name>`), which `git clean` leaves alone and which goes with
+// the worktree: a new worktree at the same path is another one.
 
-const ID_FILE = 'worktree-id';
+const ID_FILE = 'runlist-id';
 
 const samePath = (a, b) => {
   try { return realpathSync.native(a) === realpathSync.native(b); } catch { return path.resolve(a) === path.resolve(b); }
@@ -71,12 +72,12 @@ export function firstSaveWorktree(cwd) {
 }
 
 export function withCheckout(config, linked) {
-  if (linked) config.checkout = { main: linked.main, worktree: linked.worktree, gitDir: linked.gitDir, id: readId(linked.worktree), branch: currentBranch(linked.gitDir) };
+  if (linked) config.checkout = { main: linked.main, worktree: linked.worktree, gitDir: linked.gitDir, id: readId(linked.gitDir), branch: currentBranch(linked.gitDir) };
   return config;
 }
 
-function readId(worktree) {
-  const id = read(path.join(worktree, STATE_DIR, ID_FILE))?.trim();
+function readId(gitDir) {
+  const id = read(path.join(gitDir, ID_FILE))?.trim();
   return /^w[0-9a-f]{12}$/.test(id ?? '') ? id : null;
 }
 
@@ -87,17 +88,16 @@ function currentBranch(gitDir) {
 /** This worktree's id, made on its first save. */
 function ensureId(checkout) {
   if (checkout.id) return checkout.id;
-  const file = path.join(checkout.worktree, STATE_DIR, ID_FILE);
-  mkdirStateSync(path.dirname(file), { recursive: true });
+  const file = path.join(checkout.gitDir, ID_FILE);
   // The letter keeps an id of digits from being read as a number.
   const id = `w${randomBytes(6).toString('hex')}`;
   try { writeFileSync(file, `${id}\n`, { flag: 'wx' }); }
   catch (err) {
     if (err.code !== 'EEXIST') throw err;
     // Another save in this worktree made one, or what is there is not an id.
-    if (!readId(checkout.worktree)) writeFileSync(file, `${id}\n`);
+    if (!readId(checkout.gitDir)) writeFileSync(file, `${id}\n`);
   }
-  checkout.id = readId(checkout.worktree) ?? id;
+  checkout.id = readId(checkout.gitDir) ?? id;
   return checkout.id;
 }
 
@@ -119,9 +119,16 @@ export function savedHere(origin, config) {
   return config.checkout ? Boolean(origin.id) && origin.id === config.checkout.id : !origin.id;
 }
 
-export function originLabel(origin) {
+export function originLabel(origin, config) {
   if (!origin.id) return 'main folder';
-  return origin.branch ? `branch ${origin.branch}` : 'a worktree without a branch';
+  const gone = worktreeFolder(config.checkout?.main ?? config.repoRoot, origin.id) ? '' : ', worktree deleted';
+  return `${origin.branch ? `branch ${origin.branch}` : 'a worktree without a branch'}${gone}`;
+}
+
+/** For JSON output: where a prompt was saved, and whether that is this checkout. */
+export function originDetails(source, config) {
+  const origin = promptOrigin(source);
+  return { worktree: origin.id, branch: origin.branch, folder: origin.id ? worktreeFolder(config.checkout?.main ?? config.repoRoot, origin.id) : config.checkout?.main ?? config.repoRoot, own: savedHere(origin, config) };
 }
 
 /**
@@ -152,7 +159,7 @@ function worktreeFolder(main, id) {
   for (const name of names) {
     const link = read(path.join(list, name, 'gitdir'))?.trim();
     const folder = link && path.dirname(path.resolve(list, name, link));
-    if (folder && readId(folder) === id) return folder;
+    if (folder && readId(path.join(list, name)) === id && existsSync(folder)) return folder;
   }
   return null;
 }

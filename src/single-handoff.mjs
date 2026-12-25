@@ -64,7 +64,7 @@ export function pendingSingleHandoffs(config) {
     const plan = asString(fm.plan) || null;
     const origin = promptOrigin(source);
     const own = savedHere(origin, config);
-    const about = [own ? null : originLabel(origin), asString(fm.created) ? `saved ${relTime(asString(fm.created))}` : null, plan ? planNote(plan, config) : null].filter(Boolean).join('; ');
+    const about = [own ? null : originLabel(origin, config), asString(fm.created) ? `saved ${relTime(asString(fm.created))}` : null, plan ? planNote(plan, config) : null].filter(Boolean).join('; ');
     found.push({ file, repoPath, name: path.basename(file, '.md'), line: `  ${repoPath}${about ? `  (${about})` : ''}`, source, body, origin, own });
   }
   return found.sort((a, b) => a.repoPath.localeCompare(b.repoPath));
@@ -153,7 +153,7 @@ export function saveSingleHandoff({ name, body, parentPrompt = null, sameContent
     const samePath = old && path.resolve(old.file) === path.resolve(target.filePath);
     if (!samePath && existsSync(target.filePath)) {
       const other = waiting.find(item => path.resolve(item.file) === path.resolve(target.filePath));
-      if (other) die(`Nothing saved: a handoff named ${other.name} is waiting from another checkout of this project (${originLabel(other.origin)}). Choose another name.`);
+      if (other) die(`Nothing saved: a handoff named ${other.name} is waiting from another checkout of this project (${originLabel(other.origin, config)}). Choose another name.`);
       die(`Nothing saved: ${target.repoPath} exists and is not a waiting handoff. Choose another name.`);
     }
     if (samePath && sameContent(old)) return { path: old.repoPath, replaced: null, alreadyCurrent: true };
