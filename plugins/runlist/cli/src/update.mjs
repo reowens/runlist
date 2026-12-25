@@ -412,6 +412,7 @@ export async function runUpdate(argv, _config, opts = {}) {
   // A preview explains its choices; a run shows them only with --verbose.
   const report = createUpdateReport({ verbose: Boolean(opts.verbose || argv.includes('--verbose')) });
   const say = dryRun ? text => process.stdout.write(text) : report.log;
+  if (!dryRun) report.working(null, 'Looking at what is installed');
   const selected = name => !host || host === name;
   if (!cliOnly) {
     const source = agentHostReport(_config, reportOptions).candidate;
@@ -510,10 +511,11 @@ export async function runUpdate(argv, _config, opts = {}) {
     if (s.kind === 'cli') {
       const row = rowFor(s);
       log(s.reason + '\n');
-      report.working(row.label);
       row.before = s.target.version;
+      const doing = text => report.working(row, text);
+      doing('starting');
       try {
-        const current = s.target.kind === 'checkout' ? s.target : updatePathCli(s.target, env, run);
+        const current = s.target.kind === 'checkout' ? s.target : updatePathCli(s.target, env, run, doing);
         if (s.target.kind === 'checkout') {
           Object.assign(row, { left: true, text: `${s.target.version}, a checkout: pull ${s.target.root} to update it` });
         } else {
@@ -529,6 +531,7 @@ export async function runUpdate(argv, _config, opts = {}) {
         row.after = s.target.version;
         fail(row, { reason: error.message });
       }
+      row.done = true;
       continue;
     }
     if (s.kind === 'refusal') {
@@ -556,7 +559,7 @@ export async function runUpdate(argv, _config, opts = {}) {
     const row = rowFor(s);
     if (s.reason) log(dim(`${s.reason}\n`));
     log(dim(`$ ${command}\n`));
-    report.working(s.kind === 'desktop' ? `${row.label} (a download can take a minute)` : row.label);
+    report.working(row, { marketplace: 'refreshing the plugin list', plugin: 'updating the plugin', legacy: 'removing the old plugin', codex: 'updating the plugin and hooks', opencode: 'updating the plugin file', desktop: 'downloading the newest app, if there is one' }[s.kind] ?? 'updating');
     // npm can replace this package during the CLI step. A new Node process
     // reads the new installers/assets; this process still holds the old modules.
     // Use the verified entry after a switch, or the running installation on failure.
@@ -583,8 +586,10 @@ export async function runUpdate(argv, _config, opts = {}) {
         if (warned) row.notes.push(warned);
       }
     }
+    row.done = !steps.slice(steps.indexOf(s) + 1).some(later => !['skip', 'cli'].includes(later.kind) && rowFor(later) === row);
   }
   const currentVersion = opts.expectedVersion ?? hostVersion;
+  report.working(null, 'Checking that everything updated');
   if (!cliOnly) {
     const sourceModule = name => pathToFileURL(path.resolve(path.dirname(hostEntry), '../src', name)).href;
     const inspectOpenCode = opencode && (await import(sourceModule('host-integration.mjs'))).opencodeStatus;

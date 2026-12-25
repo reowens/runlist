@@ -3,7 +3,7 @@ import path from 'node:path';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { asString, toRepoPath, die, warn, isArchivedPath, resolveRefPath, nowIso, shellQuote } from './util.mjs';
 import { buildIndex, resolveDocArg } from './index.mjs';
-import { preparePromptDocument, promptDirectory, runNew, readBodyInput, readPipedBodyInput, slugify, unconfiguredPromptHint } from './new.mjs';
+import { preparePromptDocument, promptDirectory, runNew, readBodyInput, refuseFileNameBody, readPipedBodyInput, slugify, unconfiguredPromptHint } from './new.mjs';
 import { assertPlanArchivable, ensurePlanCompletionBeforeRelease, planHasPendingCompletion, renderLifecycleMutation, runSet } from './lifecycle.mjs';
 import { green, dim, yellow } from './color.mjs';
 import { handoffNotDoneLine, recordPendingHandoff, runBatonDone } from './handoff-record.mjs';
@@ -206,7 +206,10 @@ export async function runBaton(argv, config, opts = {}) {
   // top real-world baton error), and nothing must mutate before it's secured.
   let body = null;
   if (bodyFlag !== null) body = bodyFlag;
-  else if (bodyArg !== null) body = readBodyInput(bodyArg);
+  else if (bodyArg !== null) {
+    refuseFileNameBody(bodyArg, `runlist baton ${planArg}`);
+    body = readBodyInput(bodyArg);
+  }
   else {
     // Auto-consume piped/redirected stdin, same probe as `runlist new`.
     body = readPipedBodyInput();

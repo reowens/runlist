@@ -2,7 +2,7 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
-## Unreleased
+## 0.124.0 — 2026-12-24
 
 - On Windows without Git Bash, the Claude Code plugin's file check can no longer stop Claude from reading, editing or running commands when it cannot start. The plugin still needs Git for Windows to work there, and its README now says so.
 - `runlist baton <name> draft.md`, without the `@`, saved the words "draft.md" as the handoff and archived the real one. It is refused now, with the command to run instead; so is `runlist new`.

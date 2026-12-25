@@ -117,6 +117,8 @@ function applyPathScopeToIndex(index, config, inputs) {
   }
 }
 
+const NO_CONFIG = 'No runlist config found — using defaults. Run `runlist setup` to create one and carry over saved prompts and plans.';
+
 // Help where planning is off (a handoffs-only project, src/handoffs-mode.mjs):
 // the handoff verbs and the command that turns planning on, nothing else.
 const HANDOFFS_HELP = `runlist v${pkg.version} — session handoffs (planning is off in this project)
@@ -136,6 +138,24 @@ More help:
 
 Global flags: --config <path>  --dry-run/-n  --verbose  --version`;
 
+// `runlist` alone where nothing has been set up or saved: somebody's first look.
+const START = `runlist v${pkg.version} — save where you are, pick it up in your next session
+
+Nothing is saved in this project yet, and there is nothing to set up first.
+
+In Claude Code (\`runlist install claude\` adds the plugin):
+  "Save where we are."             Claude writes a short note and saves it
+  "Pick up where we left off."     In a new session, Claude continues from it
+
+In a terminal:
+  runlist save <name> @<file>      Save the note in <file>
+  runlist resume                   Read the saved note
+  runlist prompts                  List saved notes
+
+Runlist can also manage plans and docs: \`runlist setup\` previews that first.
+Every command: \`runlist --help\`
+`;
+
 const HANDOFFS_STATUS_HELP = `runlist help statuses — prompt statuses (planning is off in this project)
 
   pending    Saved for a later session. \`runlist use <name>\` resumes it.
@@ -144,9 +164,11 @@ const HANDOFFS_STATUS_HELP = `runlist help statuses — prompt statuses (plannin
 Plan and doc statuses come with planning; \`runlist setup\` turns it on.`;
 
 const HELP = {
-  _main: `runlist v${pkg.version} — frontmatter markdown document manager
+  _main: `runlist v${pkg.version} — session handoffs, plans and docs in Markdown
 
 Common commands:
+  save <name> @<file>   Save where you are for the next session (same as baton)
+  resume                Pick up the saved handoff (same as use)
   setup                 Guided project setup; preview changes before applying
   plans                 Live plans (excludes archived)
   show <file>           Plan/doc outline and open boxes; --section reads one section;
@@ -161,8 +183,7 @@ Common commands:
   use [<file-or-slug>]  Open a doc by type: prompt → consume, plan → start, doc → read
                         (no file: consume oldest pending prompt; outside an
                         agent session a prompt is printed, not consumed)
-  baton [<plan>|<slug>] @<draft-file>
-                        Save a resume prompt (+ release the plan, if one is in-session)
+  baton [<plan>] @<file>  Save a resume prompt and release the plan in session
   archive <file>        Close out a plan (status → archived, move, update refs)
 
 More help:
@@ -2270,7 +2291,7 @@ function splitGlobalArgs(args) {
     rest.push(arg);
   }
 
-  return { command, rest, explicitConfig, rootArg, typeArg, typeArgs, dryRun, verbose };
+  return { command, typed: commandIndex === -1 ? null : args[commandIndex], rest, explicitConfig, rootArg, typeArg, typeArgs, dryRun, verbose };
 }
 
 // Every value given for `option`, as `--type x` or `--type=x`.
@@ -2606,6 +2627,8 @@ async function main() {
   // Unknown names may still be user-defined query presets. Every built-in
   // dispatcher branch, including mutators above the shared index path, must be
   // present in the centralized command policy registry.
+  // A project's own preset called `save` or `resume` is that preset.
+  if (parsed.typed && parsed.typed !== command && config.presets[parsed.typed]) command = parsed.typed;
   if (!config.presets[command]) requireCommandPolicy(command, dispatchPolicy);
 
   // Handoffs-only projects (src/handoffs-mode.mjs) have no plans or docs. A
@@ -2706,8 +2729,8 @@ async function main() {
   // A prompt saved here creates a handoffs-only config itself (src/handoffs-mode.mjs).
   const savesPrompt = command === 'baton' || (command === 'new' && restArgs.find(a => !a.startsWith('-')) === 'prompt')
     || (command === 'prompts' && restArgs[0] === 'new');
-  if (!config.configFound && command !== 'init' && !HOOK_COMMANDS.has(command) && !savesPrompt) {
-    warn('No runlist config found — using defaults. Run `runlist setup` to create one and carry over saved prompts and plans.');
+  if (!config.configFound && command !== 'init' && command !== 'overview' && !(command === 'use' && !restArgs.length) && !HOOK_COMMANDS.has(command) && !savesPrompt) {
+    warn(NO_CONFIG);
   }
 
   if (config.configWarnings && config.configWarnings.length > 0) {
@@ -2904,7 +2927,7 @@ async function main() {
   if (command === 'errors') { const { runErrors } = await import('../src/errors-read.mjs'); runErrors(restArgs); return; }
   if (command === 'misuse') { const { runMisuse } = await import('../src/misuse-read.mjs'); runMisuse(restArgs, config); return; }
   if (command === 'journal') { const { runJournal } = await import('../src/journal-read.mjs'); runJournal(restArgs, config); return; }
-  if (command === 'pickup' || command === 'unpickup' || command === 'release' || command === 'finish') {
+  if (command === 'unpickup' || command === 'release' || command === 'finish') {
     if (config.mode === 'handoffs') die(`\`runlist ${command}\` was removed. Handoffs: \`runlist baton <slug> @<file>\` saves one, \`runlist use <name>\` resumes one, \`runlist prompts\` lists them.`);
     die(`\`runlist ${command}\` was removed — use the ownership-aware lifecycle verbs:\n  runlist use <file>          # atomically claim + mark in-session + print the plan\n  runlist set <status> <file> # transition and release ownership when leaving in-session\n  runlist archive <file>      # close out atomically`);
   }
@@ -2917,8 +2940,6 @@ async function main() {
     return;
   }
   if (command === 'parent') { const { runParent } = await import('../src/children.mjs'); await runParent(restArgs, config, { dryRun }); return; }
-  if (command === 'handoff' && config.mode === 'handoffs') die('`runlist handoff` was removed. Handoffs: `runlist baton <slug> @<file>` saves one, `runlist use <name>` resumes one, `runlist prompts` lists them.');
-  if (command === 'handoff') { die('`runlist handoff` was removed in 0.31.0. Use `runlist prompts new <name>` to create a saved prompt instead. The .dotmd/handoffs/ sidecar mechanism no longer exists; see CHANGELOG.'); }
   if (command === 'status') { const { runStatus } = await import('../src/lifecycle.mjs'); await runStatus(restArgs, config, { dryRun }); return; }
   if (command === 'set') { const { runSet } = await import('../src/lifecycle.mjs'); await runSet(restArgs, config, { dryRun }); return; }
   if (command === 'tick') { const { runTick } = await import('../src/tick.mjs'); runTick(restArgs, config, { dryRun }); return; }
@@ -2986,6 +3007,10 @@ async function main() {
   }
 
   if (command === 'overview') {
+    if (!config.configFound && !args.includes('--json')) {
+      if (!index.docs.some(doc => doc.type || doc.status)) { process.stdout.write(START); return; }
+      warn(NO_CONFIG);
+    }
     if (args.includes('--json')) {
       process.stdout.write(`${JSON.stringify(index, null, 2)}\n`);
     } else if (args.includes('--verbose')) {

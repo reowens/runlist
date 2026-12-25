@@ -229,11 +229,9 @@ const definitions = [
   command('index', mutates('repo-generated index destination; --print is read-only'), 'mutate', [form('', { options: [flag('--print')] })]),
 
   command('self-check', none, 'internal', [form('', { options: [flag('--json')] })], { visibility: 'internal' }),
-  command('pickup', none, 'removed', [form('[args...]', { args: positionals(0, Infinity) })], { visibility: 'removed' }),
   command('unpickup', none, 'removed', [form('[args...]', { args: positionals(0, Infinity) })], { visibility: 'removed' }),
   command('release', none, 'removed', [form('[args...]', { args: positionals(0, Infinity) })], { visibility: 'removed' }),
   command('finish', none, 'removed', [form('[args...]', { args: positionals(0, Infinity) })], { visibility: 'removed' }),
-  command('handoff', none, 'removed', [form('[args...]', { args: positionals(0, Infinity) })], { visibility: 'removed' }),
 
   command('stale', none, 'preset', [form('[terms...]', { args: positionals(0, Infinity), options: QUERY_OPTIONS })], VIEW),
   command('actionable', none, 'preset', [form('[terms...]', { args: positionals(0, Infinity), options: QUERY_OPTIONS })], VIEW),
@@ -294,8 +292,12 @@ export const MUTATION_CAPABLE_COMMANDS = Object.freeze(new Set(
   definitions.filter(entry => entry.policy.mutation !== 'none').map(entry => entry.name),
 ));
 
+// The words a newcomer tries first. Kept apart from the aliases so completion
+// and help go on naming one command each.
+const HANDOFF_WORDS = Object.freeze({ save: 'baton', handoff: 'baton', resume: 'use', pickup: 'use' });
+
 export function canonicalCommand(name) {
-  return ALIASES[name] ?? name;
+  return ALIASES[name] ?? (Object.hasOwn(HANDOFF_WORDS, name) ? HANDOFF_WORDS[name] : name);
 }
 
 export function commandDefinition(name) {
