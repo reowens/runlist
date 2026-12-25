@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspectGitCommandPaths } from './git.mjs';
@@ -42,54 +42,119 @@ function toSlash(p) {
   return typeof p === 'string' ? p.replace(/\\/g, '/') : p;
 }
 
-// A path that ends in .md and sits under a `prompts/` directory is a
-// saved prompt regardless of which doc root it belongs to —
-// robust across repos without needing the resolved config. Archived prompts
+const within = (base, target) => {
+  const relative = path.relative(base, target);
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+};
+
+// The real path of a file that may not exist yet, through its nearest folder
+// that does (/var and /private/var name the same place).
+function canonical(file) {
+  try { return realpathSync(file); } catch { /* try its folder */ }
+  const parent = path.dirname(file);
+  return parent === file ? file : path.join(canonical(parent), path.basename(file));
+}
+
+// Where a path in a tool call points. A relative one is read from the folder the
+// command runs in; from the hook's own folder it is taken as this project's.
+function resolveTarget(p, config, deps = {}) {
+  const base = deps.gitCwd ?? process.cwd();
+  const moved = deps.baseCwd !== undefined && deps.baseCwd !== base;
+  const root = path.resolve(config.repoRoot ?? base);
+  return path.resolve(moved || within(root, base) ? base : root, toSlash(p));
+}
+
+// Git names files from the top of its repository, whatever folder it runs in.
+function gitTarget(candidate, gitCwd, baseCwd, config) {
+  const root = path.resolve(config.repoRoot ?? baseCwd);
+  let top = root;
+  if (gitCwd !== baseCwd || within(root, gitCwd)) {
+    for (let folder = gitCwd; ; folder = path.dirname(folder)) {
+      if (existsSync(path.join(folder, '.git'))) { top = folder; break; }
+      if (path.dirname(folder) === folder) break;
+    }
+  }
+  return path.resolve(top, toSlash(candidate));
+}
+
+// A file's path within the project, so that a folder above it never counts.
+function projectPath(file, config) {
+  const root = canonical(path.resolve(config?.repoRoot ?? process.cwd()));
+  const real = canonical(file);
+  return toSlash(within(root, real) ? path.relative(root, real) : file);
+}
+
+// The guard has a say only over this project's own documents: `docs/` and
+// `prompts/` are common names, in this project's code and in other projects.
+function insideAny(folders, file) {
+  const real = canonical(file);
+  return folders.some(folder => within(folder, file) || within(canonical(folder), real));
+}
+
+function documentRoots(config) {
+  const roots = config?.docsRoots || (config?.docsRoot ? [config.docsRoot] : ['docs']);
+  return roots.map(root => path.resolve(config?.repoRoot ?? process.cwd(), root));
+}
+
+// A document's header fields; null when the file has no header, undefined when
+// it cannot be read (a new file, or a name the shell has yet to expand).
+function headerOf(file, deps = {}) {
+  let source;
+  try { source = (deps.readFile ?? (p => readFileSync(p, 'utf8')))(file); } catch { return undefined; }
+  if (typeof source !== 'string') return undefined;
+  const { frontmatter } = extractFrontmatter(source);
+  return frontmatter ? parseSimpleFrontmatter(frontmatter) : null;
+}
+
+// A saved prompt: a .md file in this project's prompt folder, or in a `prompts/`
+// folder among its documents, that is not something else. Archived prompts
 // (`…/prompts/archived/…`, the default nested archive for the prompt type) are
 // committable history, so they are explicitly excluded — the
 // guard must not block committing or reading them.
-function isPromptPath(p, config) {
+function isPromptPath(p, config, deps) {
   const s = toSlash(p);
   if (typeof s !== 'string' || !s.endsWith('.md')) return false;
   const archiveDir = toSlash(config?.archiveDir || 'archived').replace(/^\/+|\/+$/g, '');
-  if (archiveDir && s.split('/').includes(archiveDir)) return false;
+  const handoffs = isHandoffsMode(config);
+  const file = handoffs ? path.resolve(config.repoRoot, s) : resolveTarget(s, config, deps);
+  const inProject = projectPath(file, config);
+  if (archiveDir && inProject.split('/').includes(archiveDir)) return false;
   // Where planning is off, a saved prompt is a `type: prompt` file in the
   // prompt folder and nothing else (src/handoffs-scope.mjs): the user's own
   // Markdown there is not one.
-  if (isHandoffsMode(config)) return managesFile(path.resolve(config.repoRoot, s), config);
-  if (/(^|\/)prompts\//.test(s)) return true;
-  // Respect a configured prompt location too. When prompts share a whole doc
-  // root, inspect the file's type rather than treating every Markdown doc as a
-  // prompt. Directory routing uses the same resolver as prompt creation.
-  if (!config?.repoRoot || !config.docsRoot) return false;
-  try {
-    // Markdown template-store overrides change content only; routing is owned
-    // by the JS template config. Avoid reading that store on each hook token.
-    const directory = path.resolve(promptDirectory(config, promptRouting(config)));
-    const file = path.resolve(config.repoRoot, s);
-    const relative = path.relative(directory, file);
-    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return false;
-    const roots = config.docsRoots ?? [config.docsRoot];
-    if (!roots.some(root => path.resolve(root) === directory)) return true;
-    const { frontmatter } = extractFrontmatter(readFileSync(file, 'utf8'));
-    return Boolean(frontmatter && parseSimpleFrontmatter(frontmatter).type === 'prompt');
-  } catch { return false; }
+  if (handoffs) return managesFile(file, config);
+  const roots = documentRoots(config);
+  // Respect a configured prompt location too. Directory routing uses the same
+  // resolver as prompt creation. Markdown template-store overrides change
+  // content only; routing is owned by the JS template config. Avoid reading
+  // that store on each hook token.
+  let folder = null;
+  try { if (config.repoRoot && config.docsRoot) folder = path.resolve(promptDirectory(config, promptRouting(config))); } catch { /* no usable prompt folder */ }
+  const inFolder = Boolean(folder) && insideAny([folder], file);
+  // An older runlist kept prompts in a root `prompts/`.
+  const named = /(^|\/)prompts\//.test(inProject) && insideAny([...roots, path.resolve(config.repoRoot ?? process.cwd(), 'prompts')], file);
+  if (!inFolder && !named) return false;
+  const header = headerOf(file, deps);
+  // Prompts that share a whole document root are told apart by their type alone.
+  if (!named && roots.some(root => canonical(root) === canonical(folder))) return header?.type === 'prompt';
+  if (header === undefined) return true;
+  return header !== null && (header.type === undefined || header.type === 'prompt');
 }
 
-// Loose "is this a runlist-managed doc" test: a .md file under one of the
-// configured doc roots (default `docs/`). Used for the status-edit guard.
-function isManagedDoc(p, config) {
+// A document runlist manages: a .md file under one of this project's doc roots
+// whose header has a type or a status. Used for the status-edit guard. A file
+// that cannot be read counts, so an edit runlist cannot follow is not let through.
+function isManagedDoc(p, config, deps) {
   const s = toSlash(p);
   if (typeof s !== 'string' || !s.endsWith('.md')) return false;
   // Where planning is off, runlist manages the prompts in the prompt folder
   // alone, so only their status edits go through `runlist set`.
   if (isHandoffsMode(config)) return managesFile(path.resolve(config.repoRoot, s), config);
-  const roots = config?.docsRoots || (config?.docsRoot ? [config.docsRoot] : ['docs']);
-  return roots.some(r => {
-    const rNorm = toSlash(r).replace(/\/+$/, '');
-    const base = rNorm.split('/').pop();
-    return s.includes(`/${base}/`) || s.startsWith(`${base}/`) || s.includes(rNorm);
-  });
+  const file = resolveTarget(s, config, deps);
+  if (!insideAny(documentRoots(config), file)) return false;
+  if (projectPath(file, config).split('/').slice(0, -1).some(folder => config.excludeDirs?.has?.(folder))) return false;
+  const header = headerOf(file, deps);
+  return header === undefined || (header !== null && (header.type !== undefined || header.status !== undefined));
 }
 
 // Minimal shell lexer: preserve quoted/escaped spaces and drop quote syntax so
@@ -285,7 +350,7 @@ function sedStatusChange(args, managed, cwd, deps) {
   const parts = script.split(delimiter);
   if (parts.length !== 4 || parts[0] !== 's' || !['', 'g'].includes(parts[3])) return null;
   const [, search, replacement, flags] = parts;
-  if (!/^[A-Za-z0-9_.:#/-]+$/.test(search) || !/^[A-Za-z0-9_.:#/-]*$/.test(replacement)) return null;
+  if (!/^[A-Za-z0-9_.:#/ -]+$/.test(search) || !/^[A-Za-z0-9_.:#/ -]*$/.test(replacement)) return null;
   const pattern = new RegExp(search.replaceAll('.', '[^\\n]'), `${flags}u`);
   const readFile = deps.readFile ?? (file => {
     const stat = statSync(file);
@@ -298,14 +363,14 @@ function sedStatusChange(args, managed, cwd, deps) {
     try { before = readFile(path.resolve(cwd, file)); } catch { unknown = true; continue; }
     if (typeof before !== 'string' || Buffer.byteLength(before) > 256 * 1024) { unknown = true; continue; }
     const after = before.split('\n').map(line => line.replace(pattern, () => replacement)).join('\n');
-    if (statusLines(before).join('\n') !== statusLines(after).join('\n')) return true;
+    if (headerStatus(before) !== headerStatus(after)) return true;
   }
   return unknown ? null : false;
 }
 
 function promptReadDecision(filePath, config, deps = {}) {
   if (config?.guard?.promptReads !== 'deny') return 'warn';
-  if (!isManagedDoc(filePath, config)) return 'warn';
+  if (!isManagedDoc(filePath, config, deps)) return 'warn';
   const readFile = deps.readFile ?? ((p) => readFileSync(p, 'utf8'));
   try {
     const absolute = path.resolve(deps.gitCwd ?? process.cwd(), filePath);
@@ -342,7 +407,8 @@ function evalBash(command, config, inspectGitPaths, baseCwd, deps = {}) {
     if (!segTokens.length) continue;
     const commandIndex = executableIndex(segTokens);
     const cmd0 = path.basename(segTokens[commandIndex] ?? '');
-    const promptTokens = segTokens.filter(token => isPromptPath(token, config) && insideRepo(token, cwd, baseCwd, config));
+    const here = { ...deps, gitCwd: cwd, baseCwd };
+    const promptTokens = segTokens.filter(token => isPromptPath(token, config, here) && insideRepo(token, cwd, baseCwd, config));
     if (cmd0 === 'cd' && segTokens[commandIndex + 1]) {
       cwd = path.resolve(cwd, segTokens[commandIndex + 1]);
       continue;
@@ -354,7 +420,7 @@ function evalBash(command, config, inspectGitPaths, baseCwd, deps = {}) {
     const git = parseGitInvocation(segTokens, cwd);
     if (git) {
       const includedPaths = inspectGitPaths(git.subcommand, git.args, git.cwd);
-      const targets = [...new Set(includedPaths.filter(candidate => isPromptPath(candidate, config)))];
+      const targets = [...new Set(includedPaths.filter(candidate => isPromptPath(gitTarget(candidate, git.cwd, baseCwd, config), config, deps)))];
       const tracking = config.promptTracking ?? 'local';
       if (targets.length > 0 && tracking !== 'tracked') {
         return {
@@ -391,7 +457,7 @@ function evalBash(command, config, inspectGitPaths, baseCwd, deps = {}) {
     // status edit. Quoted prose printed by echo/printf is not executable code.
     if (/^(?:sed|perl|g?awk)$/.test(cmd0)
       && STREAM_EDITOR_INPLACE.some(re => re.test(seg))) {
-      const managed = segTokens.filter(token => isManagedDoc(token, config));
+      const managed = segTokens.filter(token => isManagedDoc(token, config, here));
       if (managed.length > 0) {
         const changed = cmd0 === 'sed' ? sedStatusChange(segTokens.slice(commandIndex + 1), managed, cwd, deps) : null;
         if (changed === true || (changed === null && /status/.test(seg))) {
@@ -405,7 +471,7 @@ function evalBash(command, config, inspectGitPaths, baseCwd, deps = {}) {
 }
 
 function evalRead(filePath, config, deps = {}) {
-  if (!isPromptPath(filePath, config)) return null;
+  if (!isPromptPath(filePath, config, deps)) return null;
   return {
     decision: promptReadDecision(filePath, config, deps),
     rule: 'read-prompt',
@@ -420,17 +486,26 @@ function evalRead(filePath, config, deps = {}) {
 // Codex and OpenCode expose patch edits as one string. Only +/- hunk lines
 // count: context mentioning status is an anchor, not an edit. New files are
 // creation, and status on a deleted file is not a hand-edited transition.
-function evalPatch(command, config) {
+function evalPatch(command, config, deps = {}) {
   if (typeof command !== 'string') return null;
   let target = null;
   let removed = [];
   let added = [];
-  const changed = () => target && statusLines(removed.join('\n')).join('\n') !== statusLines(added.join('\n')).join('\n');
+  const changed = () => {
+    if (!target) return false;
+    const before = statusLines(removed.join('\n'));
+    if (before.join('\n') === statusLines(added.join('\n')).join('\n')) return false;
+    const source = readTarget(target, config, deps);
+    if (source === null) return true;
+    // A `status:` line further down the file is the author's text.
+    const header = headerStatus(source);
+    return before.length ? before.some(line => header.split('\n').includes(line)) : !header;
+  };
   for (const line of command.split('\n')) {
     const update = line.match(/^\*\*\* Update File: (.+)$/);
     if (update || /^\*\*\* (?:Add|Delete) File: /.test(line) || line === '*** End Patch') {
       if (changed()) return editStatusResult(target, config, target);
-      target = update && isManagedDoc(update[1], config) ? update[1] : null;
+      target = update && isManagedDoc(update[1], config, deps) ? update[1] : null;
       removed = [];
       added = [];
       continue;
@@ -448,6 +523,17 @@ function statusLines(s) {
   return (s.match(/^[ \t]*status[ \t]*:[^\n]*/gm) ?? []).map(l => l.trim());
 }
 
+function headerStatus(source) {
+  return statusLines(extractFrontmatter(source).frontmatter).join('\n');
+}
+
+function readTarget(p, config, deps) {
+  try {
+    const source = (deps.readFile ?? (file => readFileSync(file, 'utf8')))(resolveTarget(p, config, deps));
+    return typeof source === 'string' ? source : null;
+  } catch { return null; }
+}
+
 // Only fire when the edit actually CHANGES a `status:` line. An edit whose
 // old/new strings both carry the same `status:` line is using it as anchor
 // context (e.g. adding a `summary:` field above it) — warning on those taught
@@ -455,7 +541,8 @@ function statusLines(s) {
 // this false positive).
 function evalEdit(input, config, deps = {}) {
   const filePath = input?.file_path;
-  if (!isManagedDoc(filePath, config)) return null;
+  if (!isManagedDoc(filePath, config, deps)) return null;
+  const existing = readTarget(filePath, config, deps);
 
   const pairs = [];
   const newStr = input?.new_string ?? input?.new_str;
@@ -466,14 +553,24 @@ function evalEdit(input, config, deps = {}) {
   if (typeof input?.content === 'string') {
     // Write replaces the whole file — diff against what's on disk. An
     // unreadable/missing target is doc creation, not a status edit.
-    const readFile = deps.readFile ?? ((p) => readFileSync(p, 'utf8'));
-    let existing;
-    try { existing = readFile(filePath); } catch { existing = null; }
-    if (typeof existing === 'string') pairs.push([existing, input.content]);
+    return existing !== null && headerStatus(existing) !== headerStatus(input.content)
+      ? editStatusResult(filePath, config, filePath) : null;
   }
 
   const changed = pairs.some(([oldS, newS]) => statusLines(oldS).join('\n') !== statusLines(newS).join('\n'));
   if (!changed) return null;
+  // Make the edit in memory: a `status:` line further down the file is the
+  // author's text. When it cannot be followed, the changed line decides.
+  if (existing !== null) {
+    let after = existing.replaceAll('\r\n', '\n');
+    const followed = pairs.every(([oldS, newS]) => {
+      const from = oldS.replaceAll('\r\n', '\n');
+      if (!from || !after.includes(from)) return false;
+      after = input.replace_all ? after.replaceAll(from, () => newS) : after.replace(from, () => newS);
+      return true;
+    });
+    if (followed && headerStatus(existing) === headerStatus(after)) return null;
+  }
   return editStatusResult(filePath, config, filePath);
 }
 
@@ -489,7 +586,7 @@ export function evaluateGuard(payload, config, deps = {}) {
 
   if (tool === 'Bash') return evalBash(input.command || input.cmd || '', config, inspectGitPaths, input.workdir ?? deps.gitCwd ?? process.cwd(), deps);
   if (tool === 'Read') return evalRead(input.file_path || '', config, deps);
-  if (tool === 'apply_patch') return evalPatch(input.command || input.patchText || '', config);
+  if (tool === 'apply_patch') return evalPatch(input.command || input.patchText || '', config, deps);
   if (/^mcp__.*__(?:read_file|read_text_file|read_media_file|read_multiple_files)$/.test(tool ?? '')) {
     const paths = Array.isArray(input.paths) ? input.paths : [input.path ?? input.file_path];
     for (const p of paths) {

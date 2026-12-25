@@ -236,10 +236,10 @@ test('strict prompt reads deny only an existing managed pending prompt', () => {
     gitCwd: '/repo', readFile: () => content,
   });
   assert.equal(read('docs/prompts/x.md', pending)?.decision, 'deny');
-  assert.equal(read('/other/docs/prompts/x.md', pending)?.decision, 'warn');
+  assert.equal(read('/other/docs/prompts/x.md', pending), null, 'another project');
   assert.equal(read('docs/prompts/x.md', archived)?.decision, 'warn');
   assert.equal(read('docs/prompts/archived/x.md', pending), null);
-  assert.equal(read('docs/prompts/x.md', '')?.decision, 'warn');
+  assert.equal(read('docs/prompts/x.md', ''), null, 'no header, so not a saved prompt');
   assert.equal(evaluateGuard({ tool_name: 'Bash', tool_input: { command: 'cat docs/prompts/x.md' } }, strict, {
     inspectGitPaths: () => [], readFile: () => pending, gitCwd: '/repo',
   })?.decision, 'deny');
@@ -394,7 +394,7 @@ for (const prefix of ['sed -i', "sed -i ''", 'command sed -i.bak -e', 'sed --in-
       config, { ...notIncluded, gitCwd: '/repo', readFile: file => { filesRead.push(file); return statusDoc; } },
     );
     assert.equal(r, null);
-    assert.deepEqual(filesRead, [path.resolve('/repo/docs/plans/x.md')]);
+    assert.deepEqual([...new Set(filesRead)], [path.resolve('/repo/docs/plans/x.md')]);
   });
 }
 
@@ -735,4 +735,90 @@ test('backslash-path ARCHIVED prompt is still allowed (history, not session-loca
     config, notIncluded,
   );
   assert.equal(r, null, `archived backslash prompt must not be guarded; got ${JSON.stringify(r)}`);
+});
+
+// `docs/` and `prompts/` are common names: only this project's documents count.
+function twoProjects() {
+  const top = mkdtempSync(path.join(tmpdir(), 'runlist-guard-scope-'));
+  const put = (name, text) => {
+    const file = path.join(top, name);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, text);
+    return file;
+  };
+  for (const name of ['app', 'other']) spawnSync('git', ['init', '-q', path.join(top, name)]);
+  const repoRoot = path.join(top, 'app');
+  return {
+    top, put, repoRoot,
+    config: { configFound: true, repoRoot, docsRoot: path.join(repoRoot, 'docs'), docsRoots: [path.join(repoRoot, 'docs')], excludeDirs: new Set(['vendor']) },
+  };
+}
+const HEADER = '---\ntype: plan\nstatus: active\n---\n\n# X\n\nstatus: open\n';
+
+test('a status edit is stopped only in a document this project manages, and only in its header', () => {
+  const { top, put, repoRoot, config: scoped } = twoProjects();
+  try {
+    const plan = put('app/docs/plans/x.md', HEADER);
+    const crlf = put('app/docs/plans/crlf.md', HEADER.replaceAll('\n', '\r\n'));
+    const plain = put('app/docs/plain.md', '# Notes\n\nstatus: open\n');
+    const code = put('app/src/docs/x.md', HEADER);
+    const vendor = put('app/docs/vendor/x.md', HEADER);
+    const other = put('other/docs/plans/x.md', HEADER);
+    const run = (tool_name, tool_input, deps = {}) => evaluateGuard({ tool_name, tool_input }, scoped, { ...notIncluded, gitCwd: repoRoot, ...deps });
+    const edit = (file_path, from, to) => run('Edit', { file_path, old_string: from, new_string: to })?.rule;
+    const patch = (file, from, to) => run('apply_patch', { command: `*** Begin Patch\n*** Update File: ${file}\n-${from}\n+${to}\n*** End Patch` })?.rule;
+    const sed = (file, from, to, deps) => run('Bash', { command: `sed -i 's/${from}/${to}/' "${file.replaceAll('\\', '/')}"` }, deps)?.rule;
+
+    for (const file of [plan, crlf]) {
+      assert.equal(edit(file, 'status: active', 'status: paused'), 'edit-status');
+      assert.equal(patch(file, 'status: active', 'status: paused'), 'edit-status');
+      assert.equal(sed(file, 'status: active', 'status: paused'), 'edit-status');
+      assert.equal(edit(file, 'status: open', 'status: closed'), undefined, 'text in the body');
+      assert.equal(patch(file, 'status: open', 'status: closed'), undefined, 'text in the body');
+      assert.equal(sed(file, 'status: open', 'status: closed'), undefined, 'text in the body');
+    }
+    assert.equal(run('Write', { file_path: plan, content: HEADER.replace('active', 'paused') })?.rule, 'edit-status');
+    assert.equal(run('Write', { file_path: plan, content: HEADER.replace('open', 'closed') }), null);
+    for (const file of [plain, code, vendor, other]) {
+      for (const from of ['status: active', 'status: open']) {
+        assert.equal(edit(file, from, 'status: new'), undefined, file);
+        assert.equal(patch(file, from, 'status: new'), undefined, file);
+        assert.equal(sed(file, from, 'status: new'), undefined, file);
+      }
+    }
+    // A relative path follows the folder the command runs in.
+    assert.equal(sed('docs/plans/x.md', 'status: active', 'status: new', { gitCwd: repoRoot }), 'edit-status');
+    assert.equal(run('Bash', { command: "cd ../other && sed -i 's/status: active/status: new/' docs/plans/x.md" }), null);
+  } finally { rmSync(top, { recursive: true, force: true }); }
+});
+
+test('a prompts folder that is not runlist\'s is left alone', () => {
+  const { top, put, repoRoot, config: scoped } = twoProjects();
+  try {
+    const saved = '---\ntype: prompt\nstatus: pending\n---\n\nGo on.\n';
+    put('app/docs/prompts/resume-a.md', saved);
+    put('app/docs/prompts/notes.md', '# My notes\n');
+    put('app/src/prompts/system.md', 'You are helpful.\n');
+    put('app/src/prompts/typed.md', saved);
+    put('app/prompts/old.md', saved);
+    put('app/prompts/mine.md', '# Mine\n');
+    put('other/docs/prompts/resume-b.md', saved);
+    const read = file => evaluateGuard({ tool_name: 'Read', tool_input: { file_path: path.join(top, file) } }, scoped, { gitCwd: repoRoot })?.rule;
+    const add = command => evaluateGuard({ tool_name: 'Bash', tool_input: { command } }, scoped, { gitCwd: repoRoot });
+
+    assert.equal(read('app/docs/prompts/resume-a.md'), 'read-prompt');
+    assert.equal(read('app/prompts/old.md'), 'read-prompt');
+    for (const file of ['app/docs/prompts/notes.md', 'app/src/prompts/system.md', 'app/src/prompts/typed.md', 'app/prompts/mine.md', 'other/docs/prompts/resume-b.md']) {
+      assert.equal(read(file), undefined, file);
+    }
+    assert.equal(add('git add src'), null);
+    // Git names files from its top, whatever folder it runs in.
+    const fromSource = name => evaluateGuard({ tool_name: 'Bash', tool_input: { command: 'git commit -a' } }, scoped, { gitCwd: path.join(repoRoot, 'src'), inspectGitPaths: () => [name] })?.rule;
+    assert.equal(fromSource('docs/prompts/resume-a.md'), 'commit-prompt');
+    assert.equal(fromSource('src/prompts/system.md'), undefined);
+    const all = add('git add -A');
+    assert.equal(all?.rule, 'commit-prompt');
+    assert.doesNotMatch(all.detail, /system|typed|notes|mine/);
+    assert.equal(add('git -C ../other add -A'), null);
+  } finally { rmSync(top, { recursive: true, force: true }); }
 });
