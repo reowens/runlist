@@ -145,8 +145,9 @@ function capture(member, args, env) {
   });
 }
 
-function childEnv(ws) {
-  return { ...process.env, RUNLIST_WORKSPACE: ws.dir };
+// The member's name lets a command it prints be run again from the workspace.
+function childEnv(ws, member = null) {
+  return { ...process.env, RUNLIST_WORKSPACE: ws.dir, RUNLIST_WORKSPACE_MEMBER: member?.name ?? '' };
 }
 
 async function aggregate(ws, command, args, { json, includeStore, selected }) {
@@ -266,7 +267,7 @@ export async function runWorkspace(file, command, rawArgs, { cwd = process.cwd()
     if (member.store) ensureStore(ws);
     else if (member.problem) return refuse(ws, command, `${repo} is ${member.problem}.`);
     const args = rest.map(arg => ownerOfPath(ws, cwd, arg)?.member === member ? ownerOfPath(ws, cwd, arg).arg : arg);
-    return runIn(member, [command, ...args], { env: childEnv(ws) });
+    return runIn(member, [command, ...args], { env: childEnv(ws, member) });
   }
 
   let owner = null;
@@ -281,11 +282,11 @@ export async function runWorkspace(file, command, rawArgs, { cwd = process.cwd()
   }
   if (owner) {
     if (owner.problem) return refuse(ws, command, `${owner.name} is ${owner.problem}.`);
-    return runIn(owner, [command, ...args], { env: childEnv(ws) });
+    return runIn(owner, [command, ...args], { env: childEnv(ws, owner) });
   }
 
   if (name === 'baton' || (name === 'new' && args[0] === 'prompt')) {
-    return runIn(ensureStore(ws), [command, ...args], { env: childEnv(ws) });
+    return runIn(ensureStore(ws), [command, ...args], { env: childEnv(ws, ws.store) });
   }
 
   const policy = commandPolicy(name);

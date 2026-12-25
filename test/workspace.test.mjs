@@ -106,6 +106,27 @@ describe('workspace folder', () => {
     ok(used.stdout.includes('pick up here'));
   });
 
+  it('prints a save command that runs from the workspace folder and lands in the same place', () => {
+    // The same plan path in 2 members: only the printed --repo tells them apart.
+    for (const name of ['app', 'ops']) writeFileSync(path.join(top, name, 'docs', 'plans', 'shared.md'), plan(name, 'shared'));
+    const cases = [
+      [['app/docs/plans/shared.md'], 'app/docs/prompts/resume-shared.md'],
+      [['app-first', '--repo', 'ops'], 'ops/docs/prompts/resume-app-first.md'],
+      [['folder-note'], '.runlist/prompts/resume-folder-note.md'],
+    ];
+    for (const [args, saved] of cases) {
+      const started = run(['baton', '--start', ...args, '--json']);
+      strictEqual(started.status, 0, started.stderr);
+      const { draft, save } = JSON.parse(started.stdout);
+      writeFileSync(draft, readFileSync(draft, 'utf8').replace(/^#(?: .*)?$/m, '# Work').replace(/^Plan: *(?:<!--.*)?$/m, 'Plan: None').replace(/^Next:.*$/m, 'Next: Go on.').replace(/^(## .+)$/gm, '$1\n\nNone.'));
+      const bare = save.replace(/^runlist /, '').split(' ').map(arg => arg.replace(/^'|'$/g, ''));
+      const result = run(bare);
+      strictEqual(result.status, 0, `${save}\n${result.stderr}`);
+      ok(existsSync(path.join(top, saved)), saved);
+      ok(!existsSync(draft), 'the draft is gone');
+    }
+  });
+
   it('resolves a reference to another member, and a missing member is not a broken link', () => {
     const check = run(['check'], path.join(top, 'app'));
     ok(!/ops:|gone:/.test(check.stdout + check.stderr), check.stdout);

@@ -242,7 +242,8 @@ function startHandoff(planArg, config, { json }) {
   const override = readTemplateStore(config).data.templates['handoff:resume']?.source;
   const template = renderResumeTemplate(override ?? builtinHandoffTemplate('handoff:resume', { planning }), { plan, nextStep });
   const file = writeDraft(template, config, { older });
-  const save = ['runlist baton', planArg ? shellQuote(plan ?? promptSlug) : null, shellQuote(`@${file}`), older ? '--replace' : null].filter(Boolean).join(' ');
+  const member = process.env.RUNLIST_WORKSPACE_MEMBER;
+  const save = ['runlist baton', member ? `--repo ${shellQuote(member)}` : null, planArg ? shellQuote(plan ?? promptSlug) : null, shellQuote(`@${file}`), older ? '--replace' : null].filter(Boolean).join(' ');
   if (json) {
     process.stdout.write(`${JSON.stringify({ operation: 'baton-start', draft: file, plan, refreshes: older?.path ?? null, waiting, save }, null, 2)}\n`);
     return;
