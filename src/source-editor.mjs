@@ -1,8 +1,8 @@
+import { execGit } from './git-process.mjs';
 import { mkdirStateSync as mkdirSync } from './state-directory.mjs';
 // Trusted local adapters supply authentication and policy. Never expose these
 // callbacks, config, test hooks, or this factory as browser request parameters.
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { closeSync, existsSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { assertSnapshotCurrent, createFileExclusive, MutationConflictError, replaceSnapshot, snapshotFile, withPathLocks } from './atomic-mutation.mjs';
@@ -45,7 +45,7 @@ export function assertPrivateEditorStorage(repoRoot, directory) {
   } catch { fail('unsafe-local-state', 'Cannot inspect Git checkout markers before storing private editor state.'); }
   let git = false;
   try {
-    const discovery = execFileSync('git', ['-C', repoRoot, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const discovery = execGit(['-C', repoRoot, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     // A successful false/unexpected response is not a verified non-Git folder
     // (for example, this can be a bare repository or its metadata directory).
     if (discovery !== 'true') gitContext = true;
@@ -55,8 +55,8 @@ export function assertPrivateEditorStorage(repoRoot, directory) {
   if (git) {
     const relative = path.relative(repoRoot, directory).split(path.sep).join('/');
     try {
-      execFileSync('git', ['-C', repoRoot, 'check-ignore', '-q', '--', `${relative}/`], { stdio: 'ignore' });
-      if (execFileSync('git', ['-C', repoRoot, 'ls-files', '--', relative], { encoding: 'utf8' }).trim()) throw new Error('tracked');
+      execGit(['-C', repoRoot, 'check-ignore', '-q', '--', `${relative}/`], { stdio: 'ignore' });
+      if (execGit(['-C', repoRoot, 'ls-files', '--', relative], { encoding: 'utf8' }).trim()) throw new Error('tracked');
     } catch { fail('unsafe-local-state', 'Editor state must be ignored and untracked before storing drafts or before-images.'); }
   }
 }

@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {existsSync,openSync,closeSync,fstatSync,readSync,constants} from 'node:fs';
-import {execFileSync} from 'node:child_process';
 import path from 'node:path';
+import {execGit} from './git-process.mjs';
 import {catchAllRoot} from './new.mjs';
 import {parseNativeRecord,NATIVE_RECORD_SCHEMA} from './native-record.mjs';
 import {SourceEditError,sourceRevision} from './source-editor.mjs';
@@ -45,8 +45,8 @@ export function assertRecordTrackable(config,file,shared){
  const relative=path.relative(config.repoRoot,file).split(path.sep).join('/');
  try{
   const common={stdio:['ignore','pipe','ignore'],encoding:'utf8',timeout:3000};
-  if(execFileSync('git',['-C',config.repoRoot,'rev-parse','--is-inside-work-tree'],common).trim()!=='true')throw new Error('not checkout');
-  try{execFileSync('git',['-C',config.repoRoot,'check-ignore','-q','--',relative],common);fail('The shared record destination is ignored by Git. Choose a trackable root; Runlist will not force-add it.');}
+  if(execGit(['-C',config.repoRoot,'rev-parse','--is-inside-work-tree'],common).trim()!=='true')throw new Error('not checkout');
+  try{execGit(['-C',config.repoRoot,'check-ignore','-q','--',relative],common);fail('The shared record destination is ignored by Git. Choose a trackable root; Runlist will not force-add it.');}
   catch(error){if(error.code==='record-configuration')throw error;if(error.status!==1)fail('Cannot verify Git policy for shared records.');}
  }catch(error){if(error.code==='record-configuration')throw error;fail('Shared record creation requires a working Git checkout.');}
 }

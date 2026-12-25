@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnGit } from './git-process.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { green, dim, yellow } from './color.mjs';
 import { die, warn } from './util.mjs';
@@ -521,7 +521,7 @@ export async function runInit(cwd, config, opts = {}) {
   if (existsSync(path.join(projectRoot, '.git'))) {
     for (const dir of docsRoots) {
       const rel = `${label(dir)}/`;
-      const probe = spawnSync('git', ['check-ignore', '-q', '--', rel], { cwd: projectRoot, encoding: 'utf8' });
+      const probe = spawnGit(['check-ignore', '-q', '--', rel], { cwd: projectRoot, encoding: 'utf8' });
       if (probe.status === 0) {
         process.stdout.write(`\n  ${yellow('notice')}  ${rel} is gitignored — files runlist manages will NOT be tracked.\n`);
         process.stdout.write(`           Review the existing ignore rules if you want Git to track this root.\n`);

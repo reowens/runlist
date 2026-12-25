@@ -2,6 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSy
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import { gitAnswer } from './git-process.mjs';
 import { locateConfig, resolveConfig } from './config.mjs';
 import { createFileExclusive, inspectTransactions, MutationConflictError, recoverAbandonedTransactions, withPathLocks } from './atomic-mutation.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
@@ -120,11 +121,9 @@ function samePath(a, b) {
 // Only when Git says the working directory is inside a worktree whose top is
 // that same folder does the config go there.
 export function verifyGitWorktree(cwd, top, run = spawnSync) {
-  const result = run('git', ['rev-parse', '--is-inside-work-tree', '--show-toplevel', '--absolute-git-dir'], { cwd, encoding: 'utf8' });
+  const result = gitAnswer(run('git', ['rev-parse', '--is-inside-work-tree', '--show-toplevel', '--absolute-git-dir'], { cwd, encoding: 'utf8' }));
   const [inside, gitTop, gitDir] = (result.stdout ?? '').split(/\r?\n/);
-  // In Codex's sandbox Git runs and answers, and Node reports EPERM as well:
-  // an answer counts.
-  if (result.error && result.status !== 0) return { refusal: `Could not run git to confirm this is a project (${result.error.message}), so nothing was saved. Run \`runlist setup\` to configure this folder.` };
+  if (result.error) return { refusal: `Could not run git to confirm this is a project (${result.error.message}), so nothing was saved. Run \`runlist setup\` to configure this folder.` };
   if (result.status !== 0 || inside !== 'true') {
     const overridden = process.env.GIT_DIR || process.env.GIT_WORK_TREE ? ' GIT_DIR or GIT_WORK_TREE is set and may point elsewhere.' : '';
     return { refusal: `This is not inside a Git working tree (a bare repository, a \`.git\` folder, or a broken \`.git\` file), so there is no project to save a handoff in.${overridden} Run this from your project's working tree, or run \`runlist setup\` to configure a folder.` };

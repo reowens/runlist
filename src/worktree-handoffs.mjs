@@ -1,7 +1,7 @@
 import { closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { spawnGit } from './git-process.mjs';
 import { createFileExclusive, withPathLocks } from './atomic-mutation.mjs';
 import { locateConfig, resolveConfig } from './config.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
@@ -85,7 +85,7 @@ function holdsPlans(top) {
   const isPlan = file => asString(parseSimpleFrontmatter(extractFrontmatter(read(file) ?? '').frontmatter ?? '').type) === 'plan';
   const usual = ['plans', 'docs/plans'].map(name => path.join(top, ...name.split('/')));
   if (usual.some(folder => promptFiles(folder, null).some(file => isPlan(path.join(folder, file))))) return true;
-  const found = spawnSync('git', ['grep', '--no-color', '--untracked', '--no-exclude-standard', '-lzE', '^type:.*plan', '--', ':(glob)**/*.md', ':(exclude,glob)**/node_modules/**'], { cwd: top, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const found = spawnGit(['grep', '--no-color', '--untracked', '--no-exclude-standard', '-lzE', '^type:.*plan', '--', ':(glob)**/*.md', ':(exclude,glob)**/node_modules/**'], { cwd: top, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   // 1 is nothing found. Without an answer, leave the main checkout alone.
   if (found.status !== 0 && found.status !== 1) return true;
   return (found.stdout ?? '').split('\0').filter(Boolean).some(file => isPlan(path.join(top, file)));
@@ -105,7 +105,7 @@ function currentBranch(gitDir) {
   const branch = /^ref: refs\/heads\/(.+?)\s*$/.exec(read(path.join(gitDir, 'HEAD')) ?? '')?.[1] ?? null;
   // A repository with the reftable format keeps a placeholder there.
   if (branch !== '.invalid') return branch;
-  return spawnSync('git', ['--git-dir', gitDir, 'symbolic-ref', '--short', '-q', 'HEAD'], { encoding: 'utf8' }).stdout?.trim() || null;
+  return spawnGit(['--git-dir', gitDir, 'symbolic-ref', '--short', '-q', 'HEAD'], { encoding: 'utf8' }).stdout?.trim() || null;
 }
 
 /** This worktree's id, made on its first save. */
@@ -208,7 +208,7 @@ function folderOf(gitDir) {
 }
 
 function hasBranch(main, branch) {
-  return spawnSync('git', ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: main, stdio: 'ignore' }).status === 0;
+  return spawnGit(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: main, stdio: 'ignore' }).status === 0;
 }
 
 /**
@@ -276,7 +276,7 @@ function promptsInWorktree(config, promptFolder) {
   const shared = new Set([promptFolder, path.join(promptFolder, config.archiveDir)].flatMap(folder => promptFiles(folder, config.archiveDir).map(name => promptKey(read(path.join(folder, name)) ?? ''))));
   const own = found.filter(item => !shared.has(promptKey(item.source)));
   if (!own.length) return nothing;
-  const listed = spawnSync('git', ['ls-files', '-z', '--full-name', '--', ...own.map(item => item.file)], { cwd: worktree, encoding: 'utf8' });
+  const listed = spawnGit(['ls-files', '-z', '--full-name', '--', ...own.map(item => item.file)], { cwd: worktree, encoding: 'utf8' });
   // Without an answer from Git, none is known to be safe to move.
   if (listed.status !== 0) return nothing;
   const known = new Set(listed.stdout.split('\0').filter(Boolean));
@@ -389,7 +389,7 @@ function promptAtPath(config, promptFolder, arg, waitingHere) {
   }
   for (const { file, shared } of path.isAbsolute(arg) ? [] : paths) {
     const inGit = path.relative(worktree, file).split(path.sep).join('/');
-    const committed = existsSync(shared) && spawnSync('git', ['show', `HEAD:${inGit}`], { cwd: worktree, encoding: 'utf8' });
+    const committed = existsSync(shared) && spawnGit(['show', `HEAD:${inGit}`], { cwd: worktree, encoding: 'utf8' });
     if (!committed || committed.status !== 0 || promptKey(committed.stdout) === promptKey(read(shared) ?? '')) continue;
     const origin = promptOrigin(read(shared) ?? '');
     if (!savedHere(origin, config)) die(`File not found: ${arg}. This branch's own handoff of that name is no longer there.\nThe one in the project's main folder is another handoff (${originLabel(origin, config)}). To use that one, name it by its full path:\n  ${shared}`);

@@ -1,6 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { spawnGit } from './git-process.mjs';
 import { die, warn, toRepoPath } from './util.mjs';
 import { assertGitIndex } from './git.mjs';
 import { green, dim, yellow } from './color.mjs';
@@ -48,7 +49,7 @@ export function isAllowed(repoPath) {
 }
 
 export function listDirtyFiles(repoRoot) {
-  const result = spawnSync('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all'], {
+  const result = spawnGit(['status', '--porcelain=v1', '-z', '--untracked-files=all'], {
     cwd: repoRoot,
     encoding: 'utf8',
   });
@@ -130,7 +131,7 @@ export async function runShip(argv, config, opts = {}) {
   }
 
   if (allToStage.length > 0) {
-    const add = spawnSync('git', ['add', '--', ...allToStage], { cwd: config.repoRoot, encoding: 'utf8' });
+    const add = spawnGit(['add', '--', ...allToStage], { cwd: config.repoRoot, encoding: 'utf8' });
     if (add.status !== 0) die(`git add failed: ${add.stderr}`);
 
     try {
@@ -142,7 +143,7 @@ export async function runShip(argv, config, opts = {}) {
     const subject = `chore: release ${target}`;
     const body = `Auto-staged by \`runlist ship\`:\n${allToStage.map(p => `- ${p}`).join('\n')}`;
     const commitMsg = `${subject}\n\n${body}`;
-    const commit = spawnSync('git', ['commit', '-m', commitMsg], { cwd: config.repoRoot, encoding: 'utf8' });
+    const commit = spawnGit(['commit', '-m', commitMsg], { cwd: config.repoRoot, encoding: 'utf8' });
     if (commit.status !== 0) die(`git commit failed: ${commit.stderr || commit.stdout}`);
     process.stdout.write(`${green('→')} Committed: ${subject}\n`);
   } else {

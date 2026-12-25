@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, closeSync, existsSync, fsyncSync, linkSync, lstatSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { gitAnswer, spawnGit } from './git-process.mjs';
 import { commitRename } from './durable-rename.mjs';
 import { ARTIFACT_PREFIX, isOwnedArtifact } from './naming.mjs';
 
@@ -13,7 +14,7 @@ import { ARTIFACT_PREFIX, isOwnedArtifact } from './naming.mjs';
 // commit a session-local prompt" confusion).
 export function isGitIgnored(absPath, repoRoot) {
   try {
-    const result = spawnSync('git', ['check-ignore', '-q', '--', absPath], {
+    const result = spawnGit(['check-ignore', '-q', '--', absPath], {
       cwd: repoRoot || process.cwd(),
       encoding: 'utf8',
     });
@@ -34,7 +35,7 @@ function assertSafeGitPaths(paths) {
 }
 function ensureGit() {
   if (gitChecked) return;
-  const result = spawnSync('git', ['--version'], { encoding: 'utf8' });
+  const result = spawnGit(['--version'], { encoding: 'utf8' });
   if (result.error) {
     throw new Error('git is not installed or not found in PATH. runlist requires git for this operation.');
   }
@@ -50,7 +51,7 @@ export function literalGitPathspec(filePath, sep = path.sep) {
 }
 
 export function getGitLastModified(relPath, repoRoot) {
-  const result = spawnSync('git', ['log', '-1', '--format=%aI', '--', relPath], {
+  const result = spawnGit(['log', '-1', '--format=%aI', '--', relPath], {
     cwd: repoRoot,
     encoding: 'utf8',
   });
@@ -62,7 +63,7 @@ export function getGitLastModified(relPath, repoRoot) {
 // the file is tracked, its last commit as a short hash, and whether it has
 // changes since. Any failure reads as "not in a repository".
 export function getGitFileCommit(relPath, repoRoot) {
-  const git = args => spawnSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
+  const git = args => spawnGit(args, { cwd: repoRoot, encoding: 'utf8' });
   const inside = git(['rev-parse', '--is-inside-work-tree']);
   if (inside.error || inside.status !== 0 || inside.stdout.trim() !== 'true') return { repository: false, tracked: false, commit: null, dirty: false };
   const spec = literalGitPathspec(relPath);
@@ -78,7 +79,7 @@ export function getGitFileCommit(relPath, repoRoot) {
 }
 
 export function getGitFirstAdded(relPath, repoRoot) {
-  const result = spawnSync('git', ['log', '--diff-filter=A', '--follow', '--format=%aI', '--', relPath], {
+  const result = spawnGit(['log', '--diff-filter=A', '--follow', '--format=%aI', '--', relPath], {
     cwd: repoRoot, encoding: 'utf8',
   });
   if (result.error || result.status !== 0 || !result.stdout.trim()) return null;
@@ -167,7 +168,7 @@ export function getGitLastModifiedBatch(repoRoot, relPaths, options = {}) {
   // for below — an unresolved TRACKED path keeps `commit-limit`, which callers
   // surface as "Git metadata is incomplete".
   const revisionPathspecs = scanPaths.length < paths.length ? scanPaths : paths;
-  const revisions = spawnSync('git', ['rev-list', '--stdin', `--max-count=${maxCommits + 1}`, revision], {
+  const revisions = spawnGit(['rev-list', '--stdin', `--max-count=${maxCommits + 1}`, revision], {
     cwd: repoRoot,
     encoding: 'utf8',
     input: `--\n${revisionPathspecs.map(literalGitPathspec).join('\n')}\n`,
@@ -190,7 +191,7 @@ export function getGitLastModifiedBatch(repoRoot, relPaths, options = {}) {
 
   for (let offset = 0; offset < scanPaths.length; offset += maxPathsPerBatch) {
     const batch = scanPaths.slice(offset, offset + maxPathsPerBatch);
-    const result = spawnSync('git', [
+    const result = spawnGit([
       'diff-tree', '--stdin', '--root', '-r', '-z', '--format=%x00runlist:git-metadata:commit%x00%H%x00%aI%x00', '--name-only', '--diff-filter=ACDMR', '--', ...batch.map(literalGitPathspec),
     ], { cwd: repoRoot, encoding: 'utf8', input: revisionList.join('\n') + '\n', maxBuffer });
     parseGitMetadataOutput(result.stdout, dates, commitsByPath, history, expectedPaths);
@@ -211,7 +212,7 @@ export function getGitLastModifiedBatch(repoRoot, relPaths, options = {}) {
     let trackingCheckFailed = false;
     for (let offset = 0; offset < missing.length; offset += maxPathsPerBatch) {
       const batch = missing.slice(offset, offset + maxPathsPerBatch);
-      const result = spawnSync('git', ['ls-files', '-z', '--', ...batch.map(literalGitPathspec)], {
+      const result = spawnGit(['ls-files', '-z', '--', ...batch.map(literalGitPathspec)], {
         cwd: repoRoot, encoding: 'utf8', maxBuffer,
       });
       if (result.error || result.status !== 0) {
@@ -275,7 +276,7 @@ function updatedOnlyPathsByCommit(repoRoot, byCommit, maxBuffer, maxPathsPerBatc
     const batch = entries.slice(offset, offset + batchSize);
     if (batch.some(item => item.filePath.includes('\n'))) return { paths: new Set(), complete: false };
     const specs = batch.flatMap(item => [`${item.commit}:${item.filePath}`, `${item.commit}^:${item.filePath}`]);
-    const result = spawnSync('git', ['cat-file', '--batch'], {
+    const result = spawnGit(['cat-file', '--batch'], {
       cwd: repoRoot, input: specs.join('\n') + '\n', maxBuffer,
     });
     if (result.error || result.status !== 0) {
@@ -444,7 +445,7 @@ export function inspectGitCommandPaths(subcommand, args, repoRoot) {
       const cmd = ['status', '--porcelain=v1', '-z', '--untracked-files=all'];
       if (pathspecs.length > 0) cmd.push('--', ...pathspecs);
       const updateOnly = hasShortOption(args, 'u') || args.includes('--update');
-      const records = parsePorcelainRecords(spawnSync('git', cmd, { cwd: repoRoot, encoding: 'utf8' }));
+      const records = parsePorcelainRecords(spawnGit(cmd, { cwd: repoRoot, encoding: 'utf8' }));
       const paths = records
         .filter(record => !updateOnly || record.status !== '??')
         .map(record => record.path)
@@ -453,7 +454,7 @@ export function inspectGitCommandPaths(subcommand, args, repoRoot) {
       if ((hasShortOption(args, 'f') || args.includes('--force')) && (pathspecs.length > 0 || forceAll)) {
         const ignoredCmd = ['ls-files', '--others', '--ignored', '--exclude-standard', '-z'];
         if (pathspecs.length > 0) ignoredCmd.push('--', ...pathspecs);
-        paths.push(...parseNullPaths(spawnSync('git', ignoredCmd, { cwd: repoRoot, encoding: 'utf8' })));
+        paths.push(...parseNullPaths(spawnGit(ignoredCmd, { cwd: repoRoot, encoding: 'utf8' })));
       }
       return [...new Set(paths)];
     }
@@ -463,7 +464,7 @@ export function inspectGitCommandPaths(subcommand, args, repoRoot) {
     const commitValueOptions = new Set(['m', 'F', 'C', 'c', 't', 'S']);
     const commitAll = args.includes('--all') || hasShortOption(args, 'a', commitValueOptions);
     if (pathspecs.length > 0) {
-      const hasHead = spawnSync('git', ['rev-parse', '--verify', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).status === 0;
+      const hasHead = spawnGit(['rev-parse', '--verify', 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).status === 0;
       if (hasHead) commands.push(['diff', 'HEAD', '--name-only', '--diff-filter=ACMR', '-z', '--', ...pathspecs]);
       else commands.push(['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z', '--', ...pathspecs]);
       if (args.includes('-i') || args.includes('--include')) {
@@ -477,14 +478,14 @@ export function inspectGitCommandPaths(subcommand, args, repoRoot) {
     } else {
       commands.push(['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z']);
     }
-    return [...new Set(commands.flatMap(cmd => parseNullPaths(spawnSync('git', cmd, { cwd: repoRoot, encoding: 'utf8' }))))];
+    return [...new Set(commands.flatMap(cmd => parseNullPaths(spawnGit(cmd, { cwd: repoRoot, encoding: 'utf8' }))))];
   } catch {
     return [];
   }
 }
 
 export function listStagedPaths(repoRoot) {
-  const result = spawnSync('git', ['diff', '--cached', '--name-only', '--no-renames', '-z'], {
+  const result = spawnGit(['diff', '--cached', '--name-only', '--no-renames', '-z'], {
     cwd: repoRoot,
     encoding: 'utf8',
   });
@@ -522,7 +523,7 @@ export function gitMv(source, target, repoRoot) {
       return { status: 1, stderr: err.message };
     }
   }
-  const result = spawnSync('git', ['mv', source, target], {
+  const result = spawnGit(['mv', source, target], {
     cwd: repoRoot,
     encoding: 'utf8',
   });
@@ -531,7 +532,7 @@ export function gitMv(source, target, repoRoot) {
 
 export function isTracked(source, repoRoot) {
   const relSource = path.isAbsolute(source) ? path.relative(repoRoot, source) : source;
-  const result = spawnSync('git', ['ls-files', '--error-unmatch', '--', literalGitPathspec(relSource)], {
+  const result = spawnGit(['ls-files', '--error-unmatch', '--', literalGitPathspec(relSource)], {
     cwd: repoRoot,
     encoding: 'utf8',
   });
@@ -545,7 +546,7 @@ export function gitCommitPaths(paths, repoRoot, options = {}) {
   const unique = [...new Set(paths)];
   if (!unique.length) return { paths: [], add: [] };
   const maxPathsPerBatch = boundedPositiveInteger(options.maxPathsPerBatch, DEFAULT_GIT_METADATA_PATH_BATCH, 'maxPathsPerBatch');
-  const runGit = options.runGit ?? spawnSync;
+  const runGit = (...call) => gitAnswer((options.runGit ?? spawnSync)(...call));
   const spawnOptions = { cwd: repoRoot, encoding: 'utf8' };
   // On incomplete classification, preserve the original plain commit hint.
   // Partial results must never drop a tracked move source or propose staging.
@@ -595,7 +596,7 @@ export function gitCommitPaths(paths, repoRoot, options = {}) {
 }
 
 export function gitIndexLocations(repoRoot) {
-  const result = spawnSync('git', ['rev-parse', '--git-dir'], { cwd: repoRoot, encoding: 'utf8' });
+  const result = spawnGit(['rev-parse', '--git-dir'], { cwd: repoRoot, encoding: 'utf8' });
   if (result.error || result.status !== 0) throw new Error(`Could not locate Git directory: ${result.error?.message || result.stderr.trim()}`);
   const gitDir = path.resolve(repoRoot, result.stdout.trim());
   const indexPath = process.env.GIT_INDEX_FILE ? path.resolve(repoRoot, process.env.GIT_INDEX_FILE) : path.join(gitDir, 'index');
@@ -697,7 +698,7 @@ function prepareMoveIndex(source, target, repoRoot, before, options = {}) {
   // tracked; an untracked source stays subject to the ignore.
   const sourceTracked = isTracked(paths[0], repoRoot);
   const addArgs = sourceTracked ? ['add', '-f', '-A', '--', paths[1]] : ['add', '-A', '--', paths[1]];
-  const result = spawnSync('git', addArgs, {
+  const result = spawnGit(addArgs, {
     cwd: repoRoot,
     encoding: 'utf8',
     env,
@@ -714,7 +715,7 @@ function prepareMoveIndex(source, target, repoRoot, before, options = {}) {
     throw new Error(`Could not stage moved document: ${result.error?.message || result.stderr.trim() || 'git add failed'}`);
   }
   testHooks.duringGitIndexPrepare?.({ preparedPath, before, prepared: prepareStep, step: 'target-added' });
-  const removed = spawnSync('git', ['update-index', '--remove', '--', paths[0]], { cwd: repoRoot, encoding: 'utf8', env });
+  const removed = spawnGit(['update-index', '--remove', '--', paths[0]], { cwd: repoRoot, encoding: 'utf8', env });
   preCheckpointError = null;
   try { testHooks.afterGitIndexSubprocessBeforeCheckpoint?.({ preparedPath, before, prepared: prepareStep, step: 'source-removed', result: removed }); }
   catch (err) { preCheckpointError = err; }
@@ -936,7 +937,7 @@ export function stageMovePaths(source, target, repoRoot) {
 export function captureGitIndexPaths(paths, repoRoot) {
   const relative = paths.map(candidate => path.isAbsolute(candidate) ? path.relative(repoRoot, candidate) : candidate);
   assertSafeGitPaths(relative);
-  const result = spawnSync('git', ['ls-files', '--stage', '-z', '--', ...relative], { cwd: repoRoot, encoding: 'utf8' });
+  const result = spawnGit(['ls-files', '--stage', '-z', '--', ...relative], { cwd: repoRoot, encoding: 'utf8' });
   if (result.error || result.status !== 0) throw new Error(`Could not snapshot Git index: ${result.error?.message || result.stderr.trim()}`);
   const records = result.stdout.split('\0').filter(Boolean);
   return { paths: relative, records, identity: createHash('sha256').update(result.stdout).digest('hex') };
@@ -959,7 +960,7 @@ export function restoreGitIndexPaths(snapshot, repoRoot) {
     if (!match) throw new Error(`Unexpected Git index record: ${record}`);
     return `${match[1]} ${match[2]} ${match[3]}\t${match[4]}\n`;
   });
-  const restored = spawnSync('git', ['update-index', '--index-info'], {
+  const restored = spawnGit(['update-index', '--index-info'], {
     cwd: repoRoot,
     encoding: 'utf8',
     input: [...removals, ...records].join(''),
@@ -972,7 +973,7 @@ export function restoreGitIndexPaths(snapshot, repoRoot) {
 export function gitDiffSince(relPath, sinceDate, repoRoot, opts = {}) {
   ensureGit();
   // Find the last commit at or before sinceDate
-  const baseline = spawnSync('git', [
+  const baseline = spawnGit([
     'log', '-1', '--before=' + sinceDate + 'T23:59:59', '--format=%H', '--', relPath
   ], { cwd: repoRoot, encoding: 'utf8' });
 
@@ -983,6 +984,6 @@ export function gitDiffSince(relPath, sinceDate, repoRoot, opts = {}) {
   if (opts.stat) diffArgs.push('--stat');
   diffArgs.push('--', relPath);
 
-  const result = spawnSync('git', diffArgs, { cwd: repoRoot, encoding: 'utf8' });
+  const result = spawnGit(diffArgs, { cwd: repoRoot, encoding: 'utf8' });
   return result.stdout || null;
 }

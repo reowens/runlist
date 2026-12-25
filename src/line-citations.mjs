@@ -1,8 +1,9 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnGit } from './git-process.mjs';
 import { mutateFile } from './atomic-mutation.mjs';
 import { matchesAnyGlob } from './code-refs.mjs';
 import { commitRename } from './durable-rename.mjs';
@@ -188,7 +189,7 @@ function blockPositions(lines, block) {
 const GIT_ENV = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
 
 function gitSync(repoRoot, args, options = {}) {
-  const r = spawnSync('git', args, { cwd: repoRoot, env: GIT_ENV, maxBuffer: 1024 * 1024 * 1024, ...options });
+  const r = spawnGit(args, { cwd: repoRoot, env: GIT_ENV, maxBuffer: 1024 * 1024 * 1024, ...options });
   if (r.error || r.status !== 0) return null;
   return r.stdout;
 }

@@ -1,5 +1,5 @@
+import { spawnGit } from './git-process.mjs';
 import { mkdirStateSync as mkdirSync } from './state-directory.mjs';
-import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { buildIndex, resolveDocArg } from './index.mjs';
@@ -46,7 +46,7 @@ export function codeCitations(text) {
 }
 
 function git(args, repoRoot) {
-  const r = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+  const r = spawnGit(args, { cwd: repoRoot, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   if (r.error || r.status !== 0) return null;
   return r.stdout;
 }
@@ -91,7 +91,7 @@ function historyMoves(repoRoot, { write = true } = {}) {
   let cached = null;
   try { cached = JSON.parse(readFileSync(file, 'utf8')); } catch { /* none yet */ }
   const usable = cached?.head && Array.isArray(cached.moves)
-    && (cached.head === head || spawnSync('git', ['merge-base', '--is-ancestor', cached.head, head], { cwd: repoRoot }).status === 0);
+    && (cached.head === head || spawnGit(['merge-base', '--is-ancestor', cached.head, head], { cwd: repoRoot }).status === 0);
   const newer = usable ? (cached.head === head ? [] : movesIn(repoRoot, `${cached.head}..${head}`)) : movesIn(repoRoot);
   const moves = usable ? [...newer, ...cached.moves] : newer;
   if (write && (!usable || newer.length || cached.head !== head)) {
