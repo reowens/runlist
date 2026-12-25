@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { HANDOFF_TEMPLATES, HANDOFFS_ONLY_LINES } from '../src/prompt-handoff.mjs';
 import { handoffNext, handoffPlan, renderResumeTemplate } from '../src/handoff-draft.mjs';
+import { shellWords } from './shell-words.mjs';
 
 const bin = path.resolve(import.meta.dirname, '..', 'bin', 'runlist.mjs');
 let dir;
@@ -38,10 +39,10 @@ function fill(draft, { next = 'Ship it.', planLine } = {}) {
   if (planLine !== undefined) text = text.replace(/^Plan:.*$/m, `Plan: ${planLine}`);
   writeFileSync(draft, text);
 }
-const saveWith = out => run(out.save.replace(/^runlist /, '').split(' ').map(arg => arg.replace(/^'|'$/g, '')));
+const saveWith = out => run(shellWords(out.save).slice(1));
 
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'runlist-start-')));
+  dir = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'runlist start-')));
   spawnSync('git', ['init', '-q'], { cwd: dir });
   for (const [key, value] of [['user.email', 'test@test.com'], ['user.name', 'Test']]) spawnSync('git', ['config', key, value], { cwd: dir });
   mkdirSync(file('docs/prompts'), { recursive: true });

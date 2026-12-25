@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, rmSync, existsSync
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { shellWords } from './shell-words.mjs';
 
 const bin = path.resolve(import.meta.dirname, '..', 'bin', 'runlist.mjs');
 let top;
@@ -119,8 +120,7 @@ describe('workspace folder', () => {
       strictEqual(started.status, 0, started.stderr);
       const { draft, save } = JSON.parse(started.stdout);
       writeFileSync(draft, readFileSync(draft, 'utf8').replace(/^#(?: .*)?$/m, '# Work').replace(/^Plan: *(?:<!--.*)?$/m, 'Plan: None').replace(/^Next:.*$/m, 'Next: Go on.').replace(/^(## .+)$/gm, '$1\n\nNone.'));
-      const bare = save.replace(/^runlist /, '').split(' ').map(arg => arg.replace(/^'|'$/g, ''));
-      const result = run(bare);
+      const result = run(shellWords(save).slice(1));
       strictEqual(result.status, 0, `${save}\n${result.stderr}`);
       ok(existsSync(path.join(top, saved)), saved);
       ok(!existsSync(draft), 'the draft is gone');
