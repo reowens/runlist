@@ -131,3 +131,82 @@ test('Claude command guidance uses registered names and private draft placeholde
   }
   assert.match(read('plugins/runlist/commands/baton.md'), /runlist baton --start <slug>/);
 });
+
+const section = (text, heading, level = heading.match(/^#+/)[0].length) => {
+  const start = text.indexOf(`\n${heading}\n`);
+  assert.ok(start >= 0, `${heading} exists`);
+  const rest = text.slice(start + heading.length + 2);
+  const end = rest.search(new RegExp(`^#{1,${level}} `, 'm'));
+  return end < 0 ? rest : rest.slice(0, end);
+};
+
+test('the README says when Claude\'s own resume and memory are enough, before the steps', () => {
+  const readme = read('README.md');
+  const fit = section(readme, '## Do you need it?');
+  assert.match(fit, /often that is enough/);
+  assert.match(fit, /claude --continue/);
+  assert.match(fit, /claude --resume/);
+  assert.match(fit, /memory/);
+  assert.ok(readme.indexOf('## Do you need it?') < readme.indexOf('## Handoffs in 3 steps'));
+});
+
+test('the sign that it works quotes what the CLI really prints', () => {
+  const shown = section(read('README.md'), '### Check that it works').replace(/^ {2}/gm, '');
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'runlist-sign-'));
+  try {
+    const env = { ...process.env, RUNLIST_SESSION_ID: 'sign-copy', NO_COLOR: '1' };
+    const run = args => spawnSync(process.execPath, [bin, ...args], { cwd: dir, encoding: 'utf8', env });
+    assert.equal(spawnSync('git', ['init', '-q'], { cwd: dir }).status, 0);
+    const saved = run(['baton', 'checkout-totals', '--message', 'Next: add the discount line to the checkout totals test.']);
+    assert.equal(saved.status, 0, saved.stdout + saved.stderr);
+    const waiting = run(['prompts']);
+    const quotes = [...shown.matchAll(/```text\n([\s\S]*?)```/g)].map(match => match[1].trim());
+    assert.equal(quotes.length, 2);
+    const plain = text => text.replace(/\r\n/g, '\n');
+    // Baton reports on stderr; Claude's command output holds both streams.
+    assert.ok(plain(saved.stderr).includes(quotes[0]), saved.stderr);
+    assert.ok(plain(waiting.stdout).includes(quotes[1]), waiting.stdout);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('every place that gives cloud advice says to commit and to push', () => {
+  const places = {
+    'README quick path': section(read('README.md'), '### What to commit'),
+    'README where it works': section(read('README.md'), '### Where Runlist works'),
+    'GETTING_STARTED': section(read('GETTING_STARTED.md'), '## 4. Connect your agent, if wanted'),
+    'plugin README': section(read('plugins/runlist/README.md'), '## What it stores, and where'),
+    '/baton': read('plugins/runlist/commands/baton.md'),
+    '/pickup': read('plugins/runlist/commands/pickup.md'),
+    'runlist skill': read('plugins/runlist/skills/runlist/SKILL.md'),
+    'setup skill': read('plugins/runlist/skills/runlist-setup/SKILL.md'),
+  };
+  for (const [name, text] of Object.entries(places)) {
+    const cloud = text.split(/\n\n|\n(?=- )/).filter(part => /cloud session/i.test(part)).join('\n');
+    assert.ok(cloud, `${name}: mentions cloud sessions`);
+    assert.match(text, /temporary copy|committed and pushed/, `${name}: says why`);
+    assert.match(text, /commit[\s\S]{0,160}\bpush/i, `${name}: commit and push`);
+  }
+});
+
+test('both READMEs say how to remove Runlist and what stays', () => {
+  for (const [file, heading] of [['README.md', '### Uninstall'], ['plugins/runlist/README.md', '## Uninstall']]) {
+    const text = section(read(file), heading);
+    assert.match(text, /claude plugin uninstall runlist@runlist\nclaude plugin marketplace remove runlist\n/, file);
+    for (const left of ['npm uninstall -g runlist', 'runlist.config.mjs', 'docs/prompts/', '.runlist/', '~/.claude/logs/']) assert.ok(text.includes(left), `${file}: ${left}`);
+  }
+  // `runlist install … --remove` needs the command that npm uninstall takes away.
+  const full = section(read('README.md'), '### Uninstall');
+  assert.ok(full.indexOf('runlist install codex --remove') < full.indexOf('npm uninstall -g runlist'));
+});
+
+test('the plugin and its marketplace entry share one description of what a person gets', () => {
+  const plugin = JSON.parse(read('plugins/runlist/.claude-plugin/plugin.json')).description;
+  const marketplace = JSON.parse(read('.claude-plugin/marketplace.json'));
+  assert.equal(marketplace.plugins.find(entry => entry.name === 'runlist').description, plugin);
+  for (const text of [plugin, marketplace.description]) {
+    assert.match(text, /^Save where you are/);
+    assert.doesNotMatch(text, /\b(?:primes?|guards?|subagents?|hooks?|frontmatter)\b/i);
+  }
+});

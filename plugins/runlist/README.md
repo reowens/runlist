@@ -28,6 +28,18 @@ In Claude Desktop's **Code** tab: click **+** next to the prompt box, then **Add
 plugins** (or **Plugins**, then **Browse plugins**). Choose **Add marketplace**, enter
 `reowens/runlist`, and install **runlist** from the list.
 
+Start a new session, then type `/runlist:`. If the menu lists `/runlist:baton` and
+`/runlist:pickup`, it is installed. After your first save, the output says "Saved
+your place" and the note is in `docs/prompts/`. Runlist shows you nothing when a
+session starts: it tells Claude about a waiting note, not you.
+
+## Do you need it?
+
+To go back to the same conversation on the same computer, `claude --continue` and
+`claude --resume` are enough. Claude Code's memory keeps preferences and facts that
+Claude decides to save. Runlist is for starting a new conversation from a note you
+asked for: a file in your project that you can read, correct and share.
+
 ## What you need
 
 Node.js 22 or newer on your computer ([nodejs.org](https://nodejs.org)). Everything
@@ -38,8 +50,9 @@ plugin's scripts run in its Git Bash. Without it Claude works as usual, but Runl
 does not start by itself.
 
 Runlist works in Claude Code: the terminal, the editor extensions and the desktop
-app's Code tab. Start a new session after installing it. It needs a project folder and
-a way to run commands, so it does nothing useful in claude.ai chat.
+app's Code tab. It needs a project folder and a way to run commands. It is not
+supported or tested in claude.ai chat or Cowork. For cloud sessions and your phone,
+see [Where Runlist works](https://github.com/reowens/runlist#where-runlist-works).
 
 ## What it runs
 
@@ -51,7 +64,7 @@ it with Node.js at these moments. If you installed `runlist` separately, that co
   Claude a few lines about waiting notes, plans in use and how to handle them, and
   makes the `runlist` command available to Claude for that session.
 - **When you send a message:** only a message that asks to save or resume gets a hint.
-  Other messages are dropped by a small shell check before Runlist starts.
+  A small shell check drops most other messages before Runlist starts.
 - **Before Claude runs a command, or reads or edits a file:** it checks actions on
   Runlist's own files. It stops Claude from changing a document's status by hand
   (`runlist set` does that and keeps links and history right), and from committing
@@ -69,8 +82,10 @@ a cloud session:
 - Notes in `docs/prompts/` and a small `runlist.config.mjs`, in your project. Saving
   a note never commits it. In a Git worktree, notes go to the project's main folder,
   so they outlast the worktree. In a project that uses plans or commits its notes,
-  they stay in the worktree and are deleted with it unless you commit them. A cloud session's copy of the project is temporary, so
-  commit and push the note there if you want to keep it.
+  they stay in the worktree and are deleted with it unless you commit them.
+- In a cloud session, that project is a temporary copy. Commit
+  `runlist.config.mjs` and `docs/prompts/` **and push the branch** before you leave,
+  or the note is lost with the copy. Start the next session from that branch.
 - Local working state in `.runlist/`, in your project, which Git ignores.
 - Two logs in `~/.claude/logs/`, for finding problems: commands that failed, and
   actions the check above stopped or warned about. They hold the command, the project
@@ -88,6 +103,23 @@ network. These go online, and only when you ask for them:
 - `runlist desktop install` downloads the optional Mac app from GitHub.
 - Summaries, and repairs that work out a document's missing status, send that document
   to a model server: Ollama on your own computer, unless you name another.
+
+## Uninstall
+
+In a terminal:
+
+```bash
+claude plugin uninstall runlist@runlist
+claude plugin marketplace remove runlist
+```
+
+In the Code tab: click **+**, then **Plugins**, then **Manage plugins**. If you also
+installed the npm copy, run `npm uninstall -g runlist`.
+
+Your notes in `docs/prompts/`, `runlist.config.mjs` and `.runlist/` stay in each
+project, and the two logs stay in `~/.claude/logs/`, until you delete them. The
+[full list](https://github.com/reowens/runlist#uninstall) also covers Codex and
+OpenCode.
 
 ## Help
 
