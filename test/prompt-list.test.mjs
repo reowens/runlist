@@ -55,6 +55,10 @@ describe('promptListLines', () => {
     const lines = promptListLines([{ name: 'resume-x', next: 'go \x1b[2Jnow\x07\rthen', savedAt: at(15) }], { now });
     const next = lines.find(line => line.includes('go'));
     strictEqual(next, '    go now then');
+
+    const titled = promptListLines([{ name: 'resume-x', next: 'go \x1b]0;title\x07now \x1b[31mthen\x1b[0m \x9b2Jstop', savedAt: at(15) }], { now })
+      .find(line => line.includes('go'));
+    strictEqual(titled, '    go now then stop');
   });
 
   it('reads a bare date as that calendar day', () => {

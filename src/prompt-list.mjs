@@ -7,8 +7,10 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const PIPED_COLUMNS = 120;
 
 const width = text => stripVTControlCharacters(text).length;
-// Text from a file goes to a terminal, so nothing in it may act on one.
-const printable = text => stripVTControlCharacters(text).replace(/\p{Cc}+/gu, ' ').trim();
+// Text from a file goes to a terminal, so nothing in it may act on one. Node 22's stripVTControlCharacters
+// also removes the words between a code and a later bell, so the codes are matched here.
+const TERMINAL_CODES = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g;
+const printable = text => text.replace(TERMINAL_CODES, '').replace(/\p{Cc}+/gu, ' ').trim();
 
 function fit(text, room) {
   if (text.length <= room) return text;
