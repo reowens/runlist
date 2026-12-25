@@ -2326,7 +2326,7 @@ function positionalTypeSelector(command, args) {
 // in a repository with no config (src/handoffs-mode.mjs carryBeforeChange).
 const DOCUMENT_CHANGES = new Set(['parent', 'use', 'next', 'archive', 'set', 'tick', 'status', 'bulk', 'bulk-tag', 'touch', 'rename', 'migrate', 'fix-refs', 'sync-status', 'fix-membership', 'record', 'decision', 'question']);
 function savesPrompts(command, args) {
-  return command === 'baton' || (command === 'new' && args.find(arg => !arg.startsWith('-')) === 'prompt');
+  return command === 'baton' || (command === 'new' && args.find(arg => !arg.startsWith('-')) === 'prompt') || (command === 'prompts' && args[0] === 'new');
 }
 function changesDocuments(command, args) {
   if (DOCUMENT_CHANGES.has(command)) return true;
@@ -2573,7 +2573,12 @@ async function main() {
     hookInput = await readHookStdin(command === 'guard' || restArgs.includes('--prompt-submit') ? {} : { timeout: 500 });
     try {
       const { cwd } = JSON.parse(hookInput);
-      if (typeof cwd === 'string' && path.isAbsolute(cwd) && path.resolve(cwd) !== process.cwd()) process.chdir(cwd);
+      // Only to a worktree of the project the hook started in: Claude's own
+      // folder can also be one a command moved to, outside any project.
+      if (typeof cwd === 'string' && path.isAbsolute(cwd) && path.resolve(cwd) !== process.cwd()) {
+        const { sameProjectWorktree } = await import('../src/main-checkout.mjs');
+        if (sameProjectWorktree(cwd, process.cwd())) process.chdir(cwd);
+      }
     } catch { /* no input, or a folder that is gone: this one */ }
   }
 
@@ -2604,9 +2609,10 @@ async function main() {
     config = await resolveConfig(process.cwd(), explicitConfig);
     // A linked worktree of a handoffs-only project shares its main checkout's
     // handoffs. Setup and init change the checkout they run in.
-    if (!explicitConfig && !['setup', 'init'].includes(command)) {
-      const { shareHandoffs } = await import('../src/worktree-handoffs.mjs');
-      config = await shareHandoffs(config, process.cwd());
+    if (!explicitConfig) {
+      const { assertOwnSetup, shareHandoffs } = await import('../src/worktree-handoffs.mjs');
+      if (!['setup', 'init'].includes(command)) config = await shareHandoffs(config, process.cwd(), { picksUp: ['use', 'next', 'prompts', 'hud', 'doctor'].includes(command) && restArgs[0] !== 'new' });
+      else if (!restArgs.includes('--handoffs')) assertOwnSetup(config, process.cwd());
     }
   } catch (err) {
     if (command === 'guard') {
@@ -2694,11 +2700,9 @@ async function main() {
   // Sharing handoffs with the main checkout: say so before anything changes if
   // it cannot be written, and bring along what an older runlist saved here.
   if (config.checkout && !effectiveDryRun && (changesDocuments(command, restArgs) || savesPrompts(command, restArgs))) {
-    const { assertMainWritable, moveLeftPrompts } = await import('../src/worktree-handoffs.mjs');
-    const { markOrigin, promptDirectory } = await import('../src/new.mjs');
+    const { assertMainWritable, bringLeftPrompts } = await import('../src/worktree-handoffs.mjs');
     assertMainWritable(config.checkout.main);
-    const moved = moveLeftPrompts(config, promptDirectory(config), source => markOrigin(source, config));
-    if (moved.length) process.stderr.write(`Moved ${moved.length === 1 ? 'a handoff' : `${moved.length} handoffs`} saved in this worktree to the project's main folder, ${config.checkout.main}: ${moved.map(item => item.name).join(', ')}\n`);
+    const moved = await bringLeftPrompts(config);
     // A name or path given for one of them means that one, also when it had to
     // take another name beside a handoff already there.
     if (!savesPrompts(command, restArgs)) restArgs = restArgs.map(arg => {
@@ -2707,6 +2711,25 @@ async function main() {
         ?? (path.basename(arg) === arg ? moved.find(item => [stem, `resume-${stem}`].includes(path.basename(item.source, '.md'))) : null);
       return named ? named.target : arg;
     });
+  }
+
+  // A prompt committed on this worktree's branch is used where it is.
+  let committedNext = null;
+  if (config.checkout) {
+    const verb = command === 'prompts' ? restArgs[0] : command;
+    if (['use', 'next', 'resume', 'show', 'peek', 'archive'].includes(verb)) {
+      const { committedPromptCommand } = await import('../src/worktree-handoffs.mjs');
+      const { promptDirectory } = await import('../src/new.mjs');
+      const at = command === 'prompts' ? 1 : 0;
+      const own = await committedPromptCommand(config, promptDirectory(config), restArgs.slice(at), { picks: ['use', 'next', 'resume'].includes(verb) });
+      if (own) {
+        Object.defineProperty(own.config, '_execution', { value: config._execution, enumerable: false });
+        _resolvedConfig = config = own.config;
+        // `prompts next` takes no name; `use` with the file does the same.
+        restArgs = at ? [verb === 'next' ? 'use' : verb, ...own.args] : own.args;
+        if (command === 'next') committedNext = own.args.find(arg => !arg.startsWith('-'));
+      }
+    }
   }
 
   // Before any config, prompts an older runlist saved in the root prompts/
@@ -2915,7 +2938,7 @@ async function main() {
   // arg is ignored (a named file goes through `use`).
   if (command === 'next') {
     const { runUse } = await import('../src/use.mjs');
-    await runUse(restArgs.filter(a => a.startsWith('-')), config, { dryRun });
+    await runUse([...(committedNext ? [committedNext] : []), ...restArgs.filter(a => a.startsWith('-'))], config, { dryRun });
     return;
   }
 

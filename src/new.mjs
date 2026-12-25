@@ -483,8 +483,11 @@ function bindPromptParent(content, parentPrompt) {
 // A prompt saved in a linked worktree says which one (src/worktree-handoffs.mjs).
 export function markOrigin(content, config) {
   const origin = originFields(config);
-  if (!origin) return content;
-  const { frontmatter, body } = extractFrontmatter(content);
+  const { frontmatter: given, body } = extractFrontmatter(content);
+  // A draft made from a saved prompt still says where that one was saved.
+  const copied = /^worktree:[ \t]*["']?w[0-9a-f]{12}["']?[ \t]*\r?$/m;
+  const frontmatter = given && copied.test(given) ? given.split('\n').filter(line => !copied.test(line) && !/^branch:/.test(line)).join('\n') : given;
+  if (!origin) return frontmatter === given ? content : `---\n${frontmatter}\n---\n${body}`;
   if (!frontmatter) throw new Error('Prompt template must return frontmatter to record its worktree.');
   return `---\n${mergeBodyFrontmatter(frontmatter, origin, 'prompt')}\n---\n${body}`;
 }

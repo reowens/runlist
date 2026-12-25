@@ -10,7 +10,7 @@ import { authorizeManagedSource } from './managed-path.mjs';
 import { stateDir } from './naming.mjs';
 import { preparePromptDocument, promptDirectory } from './new.mjs';
 import { availableSessionId, sessionProcessOwner } from './pickup.mjs';
-import { originLabel, promptOrigin, savedHere } from './worktree-handoffs.mjs';
+import { originFields, originLabel, promptOrigin, savedHere } from './worktree-handoffs.mjs';
 import { asString, die, isArchivedPath, nowIso, relTime, toRepoPath, warn } from './util.mjs';
 
 // `handoffs: 'single'`: a handoffs-only project that keeps one saved handoff.
@@ -190,5 +190,7 @@ export function saveSingleHandoff({ name, body, parentPrompt = null, sameContent
     return { path: target.repoPath, replaced, first, alreadyCurrent: false };
   };
   if (dryRun) return save();
+  // Before the lock, so a second first save from this worktree knows the first one's as its own.
+  originFields(config);
   return withPathLocks([path.join(stateDir(config.repoRoot), 'single-handoff')], { repoRoot: config.repoRoot }, save);
 }

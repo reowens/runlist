@@ -44,6 +44,14 @@ export function inLinkedWorktree(start, env = process.env) {
   return Boolean(target) && isFile(path.join(path.resolve(worktree, target), 'commondir'));
 }
 
+/** Whether `folder` is in a linked worktree of the project `start` is in. */
+export function sameProjectWorktree(folder, start, env = process.env) {
+  const linked = linkedWorktree(folder, env);
+  if (!linked) return false;
+  const here = linkedWorktree(start, env)?.main ?? findGitRoot(start, env);
+  return Boolean(here) && samePath(here, linked.main);
+}
+
 // `core.bare` and `core.worktree` say that the folder around `.git` is not the
 // checkout. With `extensions.worktreeConfig` they sit in config.worktree.
 function hasNoCheckoutBeside(common) {

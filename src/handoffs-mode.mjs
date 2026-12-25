@@ -8,7 +8,7 @@ import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { authorizeRepoGeneratedPath, inLegacyPromptFolder, legacyPromptFolderPlace } from './managed-path.mjs';
 import { CONFIG_FILENAMES, LEGACY_PROMPT_DIR, PROMPT_DIR } from './naming.mjs';
 import { dim } from './color.mjs';
-import { assertMainWritable, firstSaveWorktree, promptOrigin, withCheckout } from './worktree-handoffs.mjs';
+import { assertMainWritable, bringLeftPrompts, firstSaveWorktree, promptOrigin, promptsLeftInWorktree, withCheckout } from './worktree-handoffs.mjs';
 import { die, findGitRoot } from './util.mjs';
 
 // Handoffs-only mode: most people who try runlist want "save where we are" and
@@ -183,12 +183,14 @@ function readsType(file) {
 // here, or will have two after this save, so the project keeps its list and
 // nothing is archived unasked. Each worktree keeps its own, so another one's
 // waiting handoff does not count.
-async function hasWaitingHandoffs(proposed, carry) {
+async function hasWaitingHandoffs(proposed, carry, promptFolder) {
   const { isWaitingHandoff, pendingSingleHandoffs } = await import('./single-handoff.mjs');
   const here = proposed.checkout ? proposed.checkout.id ?? 'new' : null;
   const counts = new Map([[here, 1]]);
   const count = id => counts.set(id, (counts.get(id) ?? 0) + 1);
   for (const item of pendingSingleHandoffs(proposed)) count(item.origin.id);
+  // Moved along by this save (settleCheckout).
+  for (const item of promptsLeftInWorktree(proposed, promptFolder)) if (isWaitingHandoff(path.basename(item.name), item.source)) count(here);
   for (const move of carry.moves) {
     const source = readFileSync(move.source, 'utf8');
     if (isWaitingHandoff(path.basename(move.source), source)) count(promptOrigin(source).id);
@@ -277,7 +279,7 @@ export async function planHandoffsConfig(cwd, config, { home, dryRun = false, ou
   const carry = await planCarry(before, proposed);
   if (carry.outstanding.length) die(carryRefusal(carry.outstanding));
   const moved = carry.moves.map(({ from, to }) => ({ from, to }));
-  const handoffs = await hasWaitingHandoffs(proposed, carry) ? 'list' : 'single';
+  const handoffs = await hasWaitingHandoffs(proposed, carry, promptDir) ? 'list' : 'single';
   proposed.handoffs = handoffs;
   const created = { config: HANDOFFS_CONFIG_FILE, promptDirectory: PROMPT_DIR, moved, created: false };
   return { top, cwd, checkout, promptRoot: PROMPT_DIR, promptDir, configPath, source: handoffsConfigSource(promptTracking, handoffs), config: proposed,
@@ -445,7 +447,13 @@ function manualConfig(plan) {
  * the save still lands where it was validated.
  */
 export async function publishHandoffsConfig(plan, { testHooks } = {}) {
-  const resolveNow = async () => ({ config: withCheckout(await resolveConfig(plan.cwd), plan.checkout), created: null, line: null });
+  // From a worktree, prompts an older runlist left there come along.
+  const settleCheckout = async () => {
+    const config = withCheckout(await resolveConfig(plan.cwd), plan.checkout);
+    if (config.checkout) await bringLeftPrompts(config);
+    return config;
+  };
+  const resolveNow = async () => ({ config: await settleCheckout(), created: null, line: null });
   if (locateConfig(plan.cwd).configPath) return resolveNow();
   const madeDirectories = [];
   for (let next = plan.promptDir; !existsSync(next); next = path.dirname(next)) madeDirectories.unshift(next);
@@ -480,7 +488,7 @@ export async function publishHandoffsConfig(plan, { testHooks } = {}) {
     die(`Nothing saved: a runlist config appeared in a parent folder (${parentConfig(plan.top)}) while baton was setting up ${plan.top}, so baton left that one in charge. Rerun the command.`);
   }
   const created = { ...plan.created, created: true };
-  return { config: withCheckout(await resolveConfig(plan.cwd), plan.checkout), created, line: setupLine(created, false, plan.checkout) };
+  return { config: await settleCheckout(), created, line: setupLine(created, false, plan.checkout) };
 }
 
 // After publishing, the save must still land where the caller validated it; a

@@ -24,7 +24,7 @@ import { inspectTransactions, resolveTransactions } from './atomic-mutation.mjs'
 import { isHandoffsMode } from './handoffs-scope.mjs';
 import { savedHandoffsReport } from './single-handoff.mjs';
 import { promptDirectory } from './new.mjs';
-import { leftInWorktreeReport } from './worktree-handoffs.mjs';
+import { otherSavedLines } from './worktree-handoffs.mjs';
 import { describeSessionIdentity, opencodeStatus } from './host-integration.mjs';
 import { availableSessionId, planClaimState, releaseVanishedPlanClaim, surveyOwnershipClaims } from './pickup.mjs';
 
@@ -420,7 +420,7 @@ export function runDoctor(argv, config, opts = {}) {
   }
 
   // Which handoff to keep is the user's choice, so this reports and never fixes.
-  if (!planning) process.stdout.write(`\n${bold('Saved handoffs')}\n${savedHandoffsReport(config)}${leftInWorktreeReport(config, promptDirectory(config))}`);
+  if (!planning) process.stdout.write(`\n${bold('Saved handoffs')}\n${savedHandoffsReport(config)}${otherSavedLines(config, promptDirectory(config), process.cwd()).map(line => `${line}\n`).join('')}`);
 
   // Not a numbered step and never auto-fixed: installing touches state outside
   // the repo, which is `runlist install`'s job. Doctor's part is making sure a

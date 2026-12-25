@@ -15,7 +15,7 @@ import { handoffNotDoneLine, pendingHandoffsForSession } from './handoff-record.
 import { actionablePromptStatuses, comparePromptDocs } from './status-metadata.mjs';
 import { isWaitingHandoff, keepsOneHandoff } from './handoffs-scope.mjs';
 import { handoffsAnchor, isHandoffsMode } from './handoffs-mode.mjs';
-import { originDetails, originLabel, promptOrigin, promptsLeftInWorktree, savedHere } from './worktree-handoffs.mjs';
+import { originDetails, originLabel, otherSavedLines, promptOrigin, promptsLeftInWorktree, savedHere } from './worktree-handoffs.mjs';
 
 export { actionablePromptStatuses } from './status-metadata.mjs';
 
@@ -508,7 +508,7 @@ export async function runPromptSubmitHud(config, { readStdin, cwd = process.cwd(
     let prompts;
     try { prompts = findActionablePromptsInPromptDir(config); } catch { return; }
     if (prompts.length) process.stdout.write(`[runlist] Pickup: ${savedPromptsLine(config, prompts, { pickup: true })}\n`);
-    const left = leftInWorktreeLine(config);
+    const left = otherSavedHint(config);
     if (left) process.stdout.write(`${left}\n`);
   }
 }
@@ -533,13 +533,11 @@ export function savedPromptsLine(config, prompts, { pickup = false } = {}) {
   return `${n} handoffs saved in other checkouts of this project: ${names}${n > 5 ? `, +${n - 5} more` : ''}. ${pickup ? 'If the user is asking to resume saved work, ask' : 'When the user asks to resume, ask'} which one, then \`runlist use <name>\`.`;
 }
 
-// Saved in this worktree by an older runlist; the next save or pickup moves them.
-function leftInWorktreeLine(config) {
-  if (!config.checkout) return null;
+// Waiting for this worktree outside the folder the count reads.
+function otherSavedHint(config) {
   try {
-    const left = promptsLeftInWorktree(config, promptDirectory(config));
-    if (!left.length) return null;
-    return `[runlist] ${left.length === 1 ? 'A handoff' : `${left.length} handoffs`} saved in this worktree by an older runlist (${left.map(item => path.basename(item.name, '.md')).join(', ')}): when the user asks to resume, \`runlist use\` moves ${left.length === 1 ? 'it' : 'them'} to the project's main folder and loads ${left.length === 1 ? 'it' : 'one'}.`;
+    const lines = otherSavedLines(config, promptDirectory(config), process.cwd());
+    return lines.length ? `[runlist] ${lines.join(' ')} Only when the user asks to resume.` : null;
   } catch { return null; }
 }
 
@@ -649,7 +647,7 @@ export function runHud(argv, config) {
   const queue = [];
   if (hud.prompts.length > 0) queue.push(savedPromptsLine(config, hud.prompts));
   if (queue.length) process.stdout.write(yellow(`[runlist] ${queue.join(' ')}`) + '\n');
-  const left = leftInWorktreeLine(config);
+  const left = otherSavedHint(config);
   if (left) process.stdout.write(yellow(left) + '\n');
   if (hud.owned && hud.owned.via === 'ownership') {
     process.stdout.write(yellow(`[runlist] in-session (yours): ${hud.owned.path} — continue it; hand off with \`runlist baton @<draft-file>\` before stopping.`) + '\n');

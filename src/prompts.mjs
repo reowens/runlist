@@ -24,7 +24,7 @@ import { LEGACY_STATE_DIR, STATE_DIR } from './naming.mjs';
 import { formatPlanChanges, planChangesSince, summarizePlanChanges } from './plan-changes.mjs';
 import { groupPrompts, parentPromptName } from './prompt-handoff.mjs';
 import { mutateFileSet } from './atomic-mutation.mjs';
-import { originLabel, promptOrigin, promptsLeftInWorktree, savedHere, whereWorkIs } from './worktree-handoffs.mjs';
+import { originLabel, otherSavedLines, promptOrigin, savedHere, whereWorkIs } from './worktree-handoffs.mjs';
 
 // `resume` is an alias for `use` — agents reach for "resume" when continuing a
 // session; `use` reads as internal mechanics. Both names stay valid; the
@@ -193,7 +193,7 @@ function runPromptsList(argv, config, opts = {}) {
 
   if (defaultList) {
     renderPromptQueueList(index, config);
-    writeLeftInWorktree(config);
+    writeOtherSaved(config);
     return;
   }
 
@@ -208,18 +208,17 @@ function runPromptsList(argv, config, opts = {}) {
     defaults = ['--type', 'prompt', '--exclude-archived', '--sort', 'updated', '--limit', '10'];
   }
   runQuery(index, [...defaults, ...extras], config, { preset: 'prompts' });
-  if (!json && isHandoffsMode(config)) {
+  if (!json) {
     // The query's own rows do not say where a prompt was saved.
     const elsewhere = promptListIndex(config).docs.filter(doc => doc.status === 'pending' && !isArchivedPath(doc.path, config) && !savedHere(doc.origin, config));
     if (elsewhere.length) process.stdout.write(`\nSaved in other checkouts of this project: ${elsewhere.map(doc => `${path.basename(doc.path, '.md')} (${originLabel(doc.origin, config)})`).join(', ')}\n`);
-    writeLeftInWorktree(config);
+    writeOtherSaved(config);
   }
 }
 
-// Saved in this worktree by an older runlist: not in the shared folder yet.
-function writeLeftInWorktree(config) {
-  const left = promptsLeftInWorktree(config, promptDirectory(config));
-  if (left.length) process.stdout.write(`\nAlso saved in this worktree by an older runlist: ${left.map(item => path.basename(item.name, '.md')).join(', ')}. \`runlist use <name>\` moves ${left.length === 1 ? 'it' : 'them'} to the project's main folder and loads the one named.\n`);
+// Waiting for this worktree, but not in the folder the list reads.
+function writeOtherSaved(config) {
+  for (const line of otherSavedLines(config, promptDirectory(config), process.cwd())) process.stdout.write(`\n${line}\n`);
 }
 
 function renderPromptQueueList(index, config) {
@@ -439,6 +438,8 @@ export async function nextPromptPath(config, hint = '') {
     const own = waiting.filter(item => item.own);
     if (!waiting.length) {
       const last = lastArchivedHandoff(config);
+      const other = otherSavedLines(config, promptDirectory(config), process.cwd());
+      if (other.length) die(`No saved handoff is waiting in the shared folder.\n${other.join('\n')}`);
       die(`No saved handoff is waiting.${last ? `\nThe last one is in the archive. To read it again: runlist prompts show ${last}` : ''}`);
     }
     if (own.length > 1) die(severalHandoffsMessage(own, 'Nothing resumed'));
@@ -446,6 +447,7 @@ export async function nextPromptPath(config, hint = '') {
     return (own[0] ?? waiting[0]).file;
   }
   const queue = ownPromptsFirst(pendingPromptsOldestFirst(config), config, severalElsewhereMessage);
+  if (queue.length === 0) for (const line of otherSavedLines(config, promptDirectory(config), process.cwd())) process.stderr.write(`${line}\n`);
   if (queue.length === 0) die(config.configFound === false ? 'No pending prompts: nothing is saved in this project yet.' : `No pending prompts.${hint}`);
   const head = queue[0];
   if (!head.abs) die(`Could not resolve path: ${head.doc.path}`);
@@ -460,10 +462,11 @@ function ownPromptsFirst(queue, config, message) {
     .map(item => ({ ...item, origin: promptOrigin(item.source) }));
   const elsewhere = items.filter(item => !savedHere(item.origin, config));
   if (!elsewhere.length) return queue;
+  // A session's own handoff goes before a subagent's, wherever either was saved.
+  const handoffs = list => list.filter(item => isWaitingHandoff(path.basename(item.abs), item.source));
   const own = items.filter(item => savedHere(item.origin, config));
-  if (own.length) return own;
-  const handoffs = elsewhere.filter(item => isWaitingHandoff(path.basename(item.abs), item.source));
-  const choice = handoffs.length ? handoffs : elsewhere;
+  if (handoffs(own).length) return handoffs(own);
+  const choice = handoffs(elsewhere).length ? handoffs(elsewhere) : own.length ? own.slice(0, 1) : elsewhere;
   if (choice.length > 1) die(message(choice.map(item => ({ line: `  ${item.doc.path}  (${originLabel(item.origin, config)})` }))));
   return choice;
 }
