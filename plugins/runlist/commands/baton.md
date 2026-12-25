@@ -45,6 +45,8 @@ Save a resume prompt for the work in flight (and, in a project that uses plans, 
 
 5. **Commit and report.** If baton printed a commit command, run it once the plans are updated, with the other plans you updated named too. Tell the user the prompt name baton printed; it is the last line of the output. Do not pipe baton through `tail`, `head` or `grep`.
 
+   **In a cloud session** (`CLAUDE_CODE_REMOTE` is `true`) the project is a temporary copy, so a handoff that is not both committed and pushed is lost with it. Tell the user that and offer to do both: commit `runlist.config.mjs` and the saved prompt by name, on a branch, and push that branch. Do it once they agree, or if they already asked you to push. Then tell them which branch the next session has to start from. This is the exception to leaving `untracked` prompts out of commits. If `promptTracking` is `local`, the commit is refused: say so, and let the user choose whether to change it.
+
 **Do NOT:**
 - run `runlist use` (that *consumes* prompts / *starts* plans — the wrong direction during a handoff; running it on your own freshly saved prompt destroys the handoff),
 - add the generated index to the baton commit; follow `runlist config get promptTracking` for prompt Git operations (the printed hint covers the plan only),

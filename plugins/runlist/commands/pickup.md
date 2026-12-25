@@ -32,3 +32,8 @@ Resume saved work. The user's `/runlist:pickup` is the request to consume a hand
 
 Never Read prompt files with file tools. Peek only with
 `runlist prompts show <name>`; consume only with `runlist use <name>`.
+
+In a cloud session (`CLAUDE_CODE_REMOTE` is `true`), a handoff is there only if it
+was committed and pushed, on the branch this session started from. If none is
+pending, say so. Picking one up moves it to the archive folder; commit and push
+that move with the work, or the handoff shows as waiting again.
