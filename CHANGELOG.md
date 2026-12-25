@@ -11,6 +11,8 @@ All notable changes to `runlist` are documented here. Older releases predate thi
   - Handoffs already saved in a worktree move to the main folder with the next save or pickup there. `runlist doctor` lists them.
   - A session that may not write to the main folder, such as a sandboxed one, is told so instead of saving where the handoff would be lost.
   - Projects that use plans or commit their handoffs are unchanged.
+- `/runlist:pickup` takes this worktree's own handoff first too, and `runlist prompts` names the branch of each one saved elsewhere.
+- The first save in a project works inside Codex's sandbox. It said that it could not run Git.
 - Session start answers for the worktree in Claude Desktop, where hooks run in the main folder.
 
 ## 0.124.0 — 2026-12-24

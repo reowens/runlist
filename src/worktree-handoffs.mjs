@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createFileExclusive } from './atomic-mutation.mjs';
 import { locateConfig, resolveConfig } from './config.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
-import { linkedWorktree } from './main-checkout.mjs';
+import { inLinkedWorktree, linkedWorktree } from './main-checkout.mjs';
 import { STATE_DIR } from './naming.mjs';
 import { mkdirStateSync } from './state-directory.mjs';
 import { asString, die } from './util.mjs';
@@ -52,6 +52,16 @@ export async function shareHandoffs(config, cwd) {
   }
   if (!config.configFound) return config;
   return withCheckout(await resolveConfig(cwd, config.configPath, { anchor: linked.main }), linked);
+}
+
+/**
+ * A handoff saved in a worktree that shares with no main checkout (a bare
+ * repository, a Git folder kept elsewhere, a main checkout that uses plans)
+ * goes with that worktree: the line that says so, or null.
+ */
+export function keptInWorktreeLine(config, cwd) {
+  if (config.checkout || !shares(config) || !inLinkedWorktree(cwd)) return null;
+  return 'Kept in this worktree: deleting the worktree deletes it. Pick it up or copy it elsewhere first.';
 }
 
 /** The worktree a first save with no config anywhere shares from, or null. */
@@ -164,7 +174,7 @@ export function assertMainWritable(main) {
     closeSync(openSync(probe, 'wx'));
     unlinkSync(probe);
   } catch (err) {
-    die(`Nothing changed: handoffs from this worktree are kept in the project's main folder, ${main}, and this command cannot write there (${err.code ?? err.message}).\nIf this session runs in a sandbox, ask the user to let this same command run outside it, then rerun it that way.`);
+    die(`Nothing changed: handoffs from this worktree are kept in the project's main folder, ${main}, and this command cannot write there (${err.code ?? err.message}).\nIf this session runs in a sandbox, request approval to run this same command outside the sandbox, telling the user why; do not save the handoff anywhere else.`);
   }
 }
 
@@ -183,6 +193,8 @@ export function promptsLeftInWorktree(config, promptFolder) {
   });
   if (!found.length) return found;
   const tracked = spawnSync('git', ['ls-files', '-z', '--', ...found.map(item => item.file)], { cwd: config.checkout.worktree, encoding: 'utf8' });
+  // Without an answer from Git, none is known to be safe to move.
+  if (tracked.status !== 0) return [];
   const committed = new Set((tracked.stdout ?? '').split('\0').filter(Boolean).map(name => path.basename(name)));
   return found.filter(item => !committed.has(item.name));
 }
@@ -194,7 +206,7 @@ export function leftInWorktreeReport(config, promptFolder) {
   return `Saved in this worktree by an older runlist, and lost with it; the next save or pickup here moves ${left.length === 1 ? 'it' : 'them'} to ${config.checkout.main}:\n${left.map(item => `  ${item.file}`).join('\n')}\n`;
 }
 
-/** Move those to the main checkout, marked as this worktree's. Returns the names moved. */
+/** Move those to the main checkout, marked as this worktree's. Returns `{ name, source, target }` for each. */
 export function moveLeftPrompts(config, promptFolder, stamp) {
   const left = promptsLeftInWorktree(config, promptFolder);
   if (!left.length) return [];
@@ -206,7 +218,7 @@ export function moveLeftPrompts(config, promptFolder, stamp) {
     createFileExclusive(target, stamp(source), { repoRoot: config.checkout.main });
     // Written there first; removed here only if nothing changed it meanwhile.
     if (read(file) === source) unlinkSync(file);
-    return path.basename(target, '.md');
+    return { name: path.basename(target, '.md'), source: file, target };
   });
   const folder = path.dirname(left[0].file);
   for (const directory of [folder, path.dirname(folder)]) try { rmdirSync(directory); } catch { break; }

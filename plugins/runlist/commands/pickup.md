@@ -11,17 +11,18 @@ Resume saved work. The user's `/runlist:pickup` is the request to consume a hand
 - With a name supplied in the command arguments, run `runlist use <name>`
   directly: naming it is the user's explicit request. Let the CLI resolve the
   name and report any eligibility error.
-- Without arguments: run `runlist prompts list --status pending --all` for a
-  compact survey of the full pending queue. Only pending prompts are candidates.
-  With exactly one pending prompt, consume it with `runlist use <name>` using
-  its explicit name.
+- Without arguments: run `runlist prompts` for a compact survey of the queue.
+  Only `[PENDING]` prompts are candidates. A row that names a branch, `a worktree
+  without a branch` or `main folder` was saved in another checkout of the project;
+  the others are this checkout's own.
+  - One of its own pending: consume it with `runlist use <name>`, whatever waits
+    in other checkouts.
+  - None of its own, and one saved elsewhere: consume that one the same way.
 - Where the project keeps one saved handoff (the startup hint says "1 saved
   handoff"), `runlist use <that name>` is all it takes; leave `subagent-*`
   handoffs to the session that reads them.
-- With several pending prompts: list their names from the
-  compact survey. Ask which one to resume; never consume the oldest by default.
-- When the startup hint or a refusal names handoffs saved in other checkouts of
-  the project, ask which one, by branch. A name is enough: `runlist use <name>`.
+- With several of its own, or none of its own and several elsewhere: list their
+  names from the survey, with the branch each names. Ask which one to resume; never consume the oldest by default.
 - A handoff that starts with "This work is on branch …" was saved in another
   worktree. Tell the user where the work is and ask whether to continue there or
   here before changing files.

@@ -52,6 +52,13 @@ function checkSyntax(content, key) {
   }
 }
 
+// In a worktree that shares its main checkout's handoffs, the config that
+// applies can still be the worktree's own.
+function configBoundary(config) {
+  const worktree = config.checkout?.worktree;
+  return worktree && path.resolve(config.configPath).startsWith(path.resolve(worktree) + path.sep) ? worktree : config.repoRoot;
+}
+
 function assertRegularConfig(configPath, repoRoot) {
   const resolved = path.resolve(configPath);
   // Replacing a symlink would sever it. Refuse symlinked parent paths as well
@@ -87,7 +94,7 @@ export async function runConfig(argv, config, { dryRun = false, out = process.st
     assertSettingValue(key, value);
     if (!configPath || !config.configFound || !existsSync(configPath)) throw new Error('No project config found. Run runlist setup before config set.');
     if (key === 'handoffs') await assertHandoffsChange(value, config);
-    const file = assertRegularConfig(configPath, config.repoRoot);
+    const file = assertRegularConfig(configPath, configBoundary(config));
     const snapshot = snapshotFile(file);
     checkSyntax(snapshot.content, key);
     const edit = renderSetting(snapshot.content, key, value);
@@ -101,7 +108,7 @@ export async function runConfig(argv, config, { dryRun = false, out = process.st
           ...testHooks,
           beforeReplacePublish(info) {
             testHooks?.beforeReplacePublish?.(info);
-            assertRegularConfig(configPath, config.repoRoot);
+            assertRegularConfig(configPath, configBoundary(config));
             assertSnapshotCurrent(snapshot);
           },
         },

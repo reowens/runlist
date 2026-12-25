@@ -2698,7 +2698,15 @@ async function main() {
     const { markOrigin, promptDirectory } = await import('../src/new.mjs');
     assertMainWritable(config.checkout.main);
     const moved = moveLeftPrompts(config, promptDirectory(config), source => markOrigin(source, config));
-    if (moved.length) process.stderr.write(`Moved ${moved.length === 1 ? 'a handoff' : `${moved.length} handoffs`} saved in this worktree to the project's main folder, ${config.checkout.main}: ${moved.join(', ')}\n`);
+    if (moved.length) process.stderr.write(`Moved ${moved.length === 1 ? 'a handoff' : `${moved.length} handoffs`} saved in this worktree to the project's main folder, ${config.checkout.main}: ${moved.map(item => item.name).join(', ')}\n`);
+    // A name or path given for one of them means that one, also when it had to
+    // take another name beside a handoff already there.
+    if (!savesPrompts(command, restArgs)) restArgs = restArgs.map(arg => {
+      const stem = path.basename(arg, '.md');
+      const named = moved.find(item => path.resolve(arg) === item.source)
+        ?? (path.basename(arg) === arg ? moved.find(item => [stem, `resume-${stem}`].includes(path.basename(item.source, '.md'))) : null);
+      return named ? named.target : arg;
+    });
   }
 
   // Before any config, prompts an older runlist saved in the root prompts/

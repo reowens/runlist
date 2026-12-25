@@ -12,7 +12,7 @@ import { mutateFileSet } from './atomic-mutation.mjs';
 import { assertPlanMutationAuthorized, authoritativeSessionId, listOwnedPlans, readPlanOwnership } from './pickup.mjs';
 import { builtinHandoffTemplate, parentPromptName } from './prompt-handoff.mjs';
 import { readTemplateStore, templateFile } from './template-store.mjs';
-import { originLabel, promptOrigin, savedHere } from './worktree-handoffs.mjs';
+import { keptInWorktreeLine, originLabel, promptOrigin, savedHere } from './worktree-handoffs.mjs';
 import { isGitIgnored, gitCommitPaths, literalGitPathspec } from './git.mjs';
 import { keepsOneHandoff, saveSingleHandoff } from './single-handoff.mjs';
 import { assertPublishedPromptFolder, carriedOnto, carryLegacyPrompts, existsAfterCarry, isHandoffsMode, planHandoffsConfig, publishHandoffsConfig, readsAsHandoffsOnly } from './handoffs-mode.mjs';
@@ -640,6 +640,8 @@ export async function runBaton(argv, config, opts = {}) {
   } else process.stderr.write(`\n${prefix}${green(verdict)}: ${createdSlug} (the next session's hud surfaces it — nothing to paste into chat)\n`);
   if (archivedPromptRepoPath) process.stderr.write(dim(`${prefix}Previous handoff preserved: ${archivedPromptRepoPath}\n`));
   if (config.checkout) process.stderr.write(dim(`${prefix}Kept in the project's main folder, ${config.checkout.main}, so deleting this worktree does not delete it.\n`));
+  const kept = keptInWorktreeLine(config, process.cwd());
+  if (kept) process.stderr.write(`${prefix}${kept}\n`);
   // A session that resumed a plan-linked prompt owns that plan, and a bare
   // baton takes its name from it even when the work moved to another topic.
   if (operationResult.namedFrom === 'owned-plan') {

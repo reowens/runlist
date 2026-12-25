@@ -1,9 +1,10 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import { verifyGitWorktree } from '../src/handoffs-mode.mjs';
 
 const bin = path.resolve(import.meta.dirname, '..', 'bin', 'runlist.mjs');
 const lab = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'runlist-worktrees-')));
@@ -251,9 +252,78 @@ test('a main checkout that cannot be written stops the save before anything chan
   try {
     const refused = save(two, 'exporter');
     assert.notEqual(refused.status, 0);
-    assert.match(refused.stderr, /cannot write there \(E[A-Z]+\)\.\nIf this session runs in a sandbox, ask the user to let this same command run outside it/);
+    assert.match(refused.stderr, /cannot write there \(E[A-Z]+\)\.\nIf this session runs in a sandbox, request approval to run this same command outside the sandbox/);
     assert.ok(!existsSync(path.join(two, 'docs')));
   } finally { chmodSync(main, 0o755); }
+});
+
+test('the surveys name the branch, and what an older runlist left in the worktree', () => {
+  const { one, two } = project();
+  ok(save(one, 'login'));
+  ok(save(two, 'exporter'));
+  assert.match(ok(runlist(two, ['prompts', 'list', '--status', 'pending', '--all'])).stdout, /Saved in other checkouts of this project: resume-login \(branch fix\/one\)\n/);
+  mkdirSync(path.join(two, 'docs/prompts'), { recursive: true });
+  writeFileSync(path.join(two, 'docs/prompts/resume-old.md'), '---\ntype: prompt\nstatus: pending\ncreated: 2026-01-01T00:00:00Z\n---\n\nOlder work.\n');
+  for (const args of [['prompts'], ['prompts', 'list', '--status', 'pending', '--all']]) assert.match(ok(runlist(two, args)).stdout, /Also saved in this worktree by an older runlist: resume-old\./);
+});
+
+for (const [form, argument] of [['name', () => 'resume-login'], ['short name', () => 'login'], ['path', two => path.join(two, 'docs/prompts/resume-login.md')]]) test(`a leftover handoff asked for by ${form} is the one loaded, though its name is taken`, () => {
+  const { main, one, two } = project();
+  ok(save(one, 'login'));
+  mkdirSync(path.join(two, 'docs/prompts'), { recursive: true });
+  writeFileSync(path.join(two, 'docs/prompts/resume-login.md'), '---\ntype: prompt\nstatus: pending\ncreated: 2026-01-01T00:00:00Z\n---\n\nOlder work.\n');
+  assert.match(ok(runlist(two, ['use', argument(two)])).stdout, /Older work\./);
+  assert.deepEqual(prompts(main), ['resume-login.md'], 'the other worktree\'s still waits');
+});
+
+test('config set from a worktree changes the config that applies, and names it', () => {
+  const shared = project();
+  const changed = ok(runlist(shared.two, ['config', 'set', 'handoffs', 'list']));
+  assert.ok(changed.stdout.includes(`Config path: ${path.join(shared.main, 'runlist.config.mjs')}`), changed.stdout);
+  assert.match(readFileSync(path.join(shared.main, 'runlist.config.mjs'), 'utf8'), /handoffs = ['"]list['"]/);
+  assert.match(readFileSync(path.join(shared.two, 'runlist.config.mjs'), 'utf8'), /handoffs = 'single'/);
+
+  const own = project({ config: null });
+  writeFileSync(path.join(own.two, 'runlist.config.mjs'), "export const mode = 'handoffs';\nexport const root = 'docs/prompts';\nexport const promptTracking = 'untracked';\nexport const handoffs = 'single';\n");
+  // Reached through a linked folder, as a temporary folder is on a Mac.
+  const alias = path.join(own.base, 'alias');
+  symlinkSync(own.base, alias, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.ok(ok(runlist(path.join(alias, 'two'), ['config', 'set', 'handoffs', 'list'])).stdout.includes(path.join('two', 'runlist.config.mjs')));
+  assert.match(readFileSync(path.join(own.two, 'runlist.config.mjs'), 'utf8'), /handoffs = ['"]list['"]/);
+  assert.ok(!existsSync(path.join(own.main, 'runlist.config.mjs')));
+});
+
+test('a save that stays in the worktree says that deleting it deletes the handoff', () => {
+  const { base, main, two } = project();
+  const bare = path.join(base, 'bare.git');
+  git(base, 'clone', '-q', '--bare', main, bare);
+  const copy = path.join(base, 'copy');
+  git(bare, 'worktree', 'add', '-q', copy, '-b', 'copy');
+  assert.match(ok(save(copy, 'exporter')).stderr, /Kept in this worktree: deleting the worktree deletes it\./);
+  assert.doesNotMatch(ok(save(two, 'exporter')).stderr, /Kept in this worktree/);
+  assert.doesNotMatch(ok(save(main, 'base')).stderr, /Kept in/);
+});
+
+for (const branch of ['1234', 'true', 'null', '1e3']) test(`branch ${branch} reads back as a name`, () => {
+  const { main, two } = project();
+  git(two, 'checkout', '-q', '-b', branch);
+  ok(save(two, 'odd'));
+  assert.ok(ok(runlist(main, ['use'])).stdout.startsWith(`This work is on branch ${branch}, in `));
+});
+
+test('a worktree without a branch says so', () => {
+  const { main, two } = project();
+  git(two, 'checkout', '-q', '--detach');
+  assert.match(ok(save(two, 'loose')).stderr, /Saved your place: loose \(this worktree\)/);
+  assert.match(ok(runlist(main, ['prompts'])).stdout, /resume-loose .*a worktree without a branch/);
+  assert.ok(ok(runlist(main, ['use'])).stdout.startsWith(`This work is in a worktree without a branch, in ${two}.`));
+});
+
+test('Git\'s answer counts when a sandbox adds an error to it', () => {
+  const { main } = project();
+  const run = (...args) => ({ ...spawnSync(...args), error: Object.assign(new Error('spawnSync git EPERM'), { code: 'EPERM' }) });
+  assert.equal(verifyGitWorktree(main, main, run).refusal, undefined);
+  assert.match(verifyGitWorktree(main, main, () => ({ status: null, error: new Error('spawnSync git ENOENT') })).refusal, /Could not run git/);
 });
 
 test('a branch name with special characters reads back whole', () => {

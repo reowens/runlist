@@ -24,7 +24,7 @@ import { LEGACY_STATE_DIR, STATE_DIR } from './naming.mjs';
 import { formatPlanChanges, planChangesSince, summarizePlanChanges } from './plan-changes.mjs';
 import { groupPrompts, parentPromptName } from './prompt-handoff.mjs';
 import { mutateFileSet } from './atomic-mutation.mjs';
-import { originLabel, promptOrigin, savedHere, whereWorkIs } from './worktree-handoffs.mjs';
+import { originLabel, promptOrigin, promptsLeftInWorktree, savedHere, whereWorkIs } from './worktree-handoffs.mjs';
 
 // `resume` is an alias for `use` — agents reach for "resume" when continuing a
 // session; `use` reads as internal mechanics. Both names stay valid; the
@@ -193,6 +193,7 @@ function runPromptsList(argv, config, opts = {}) {
 
   if (defaultList) {
     renderPromptQueueList(index, config);
+    writeLeftInWorktree(config);
     return;
   }
 
@@ -207,6 +208,18 @@ function runPromptsList(argv, config, opts = {}) {
     defaults = ['--type', 'prompt', '--exclude-archived', '--sort', 'updated', '--limit', '10'];
   }
   runQuery(index, [...defaults, ...extras], config, { preset: 'prompts' });
+  if (!json && isHandoffsMode(config)) {
+    // The query's own rows do not say where a prompt was saved.
+    const elsewhere = promptListIndex(config).docs.filter(doc => doc.status === 'pending' && !isArchivedPath(doc.path, config) && !savedHere(doc.origin, config));
+    if (elsewhere.length) process.stdout.write(`\nSaved in other checkouts of this project: ${elsewhere.map(doc => `${path.basename(doc.path, '.md')} (${originLabel(doc.origin)})`).join(', ')}\n`);
+    writeLeftInWorktree(config);
+  }
+}
+
+// Saved in this worktree by an older runlist: not in the shared folder yet.
+function writeLeftInWorktree(config) {
+  const left = promptsLeftInWorktree(config, promptDirectory(config));
+  if (left.length) process.stdout.write(`\nAlso saved in this worktree by an older runlist: ${left.map(item => path.basename(item.name, '.md')).join(', ')}. \`runlist use <name>\` moves ${left.length === 1 ? 'it' : 'them'} to the project's main folder and loads the one named.\n`);
 }
 
 function renderPromptQueueList(index, config) {

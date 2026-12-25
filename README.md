@@ -99,7 +99,8 @@ What works:
   `docs/prompts/`, so deleting a worktree does not delete them. Each worktree
   keeps one of its own, and a handoff picked up somewhere else says which branch
   and folder its work is in. Projects that use plans, or commit their handoffs
-  (`promptTracking: 'tracked'`), keep them in each checkout.
+  (`promptTracking: 'tracked'`), keep them in each checkout. A sandboxed session,
+  which is Codex's default, asks before it saves or loads one from a worktree.
 - One saved handoff is kept. A second one waiting, from a pull say, stops the
   next save until you say which to keep. To keep every handoff until it is
   resumed, run `runlist config set handoffs list`; `single` switches back once at
