@@ -551,15 +551,24 @@ export function surveyOwnershipClaims(config, now = Date.now()) {
 // carries the identity it was written with. Existence is re-checked under the
 // lock, because "the plan is gone" is the entire justification for bypassing
 // the status write, and a `runlist new` racing us would invalidate it.
-export function releaseVanishedPlanClaim(claim, config, { now = new Date().toISOString() } = {}) {
+export function releaseVanishedPlanClaim(claim, config, opts = {}) {
+  return releaseClaimRecord(claim, config, { ...opts, vanished: true });
+}
+
+// Records are keyed by the plan's canonical path, so a repo that moved leaves its
+// old claims under keys no plan resolves to: `set` neither sees nor releases them.
+// Nor does it release anything when the plan already has the status asked for.
+// The surveyed claim names its own record, so release exactly that one, and only
+// while the same session still holds it.
+export function releaseClaimRecord(claim, config, { now = new Date().toISOString(), vanished = false } = {}) {
   const recordPath = claim.recordPath;
   return withPathLocks([recordPath], { repoRoot: config.repoRoot }, () => {
     const snapshot = snapshotFile(recordPath);
     const ownership = parseOwnership(snapshot.content, recordPath);
-    if (ownership.corrupt || ownership.state !== 'owned') {
+    if (ownership.corrupt || ownership.state !== 'owned' || ownership.sessionId !== claim.sessionId) {
       throw new Error(`Claim changed under us for ${claim.plan}; re-run to see the current state.`);
     }
-    if (existsSync(path.resolve(config.repoRoot, ownership.plan))) {
+    if (vanished && existsSync(path.resolve(config.repoRoot, ownership.plan))) {
       throw new Error(`${ownership.plan} exists after all — release it with \`runlist set active\` instead.`);
     }
     replaceSnapshot(snapshot, JSON.stringify({

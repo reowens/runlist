@@ -1,6 +1,6 @@
 {
   "name": "runlist",
-  "version": "0.124.0",
+  "version": "0.125.0",
   "description": "Primes sessions and subagents with the runlist workflow and guards common mistakes. Brings its own copy of runlist; needs Node.js 22 or newer.",
   "author": {
     "name": "Robert Owens"

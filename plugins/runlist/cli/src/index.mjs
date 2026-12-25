@@ -41,6 +41,13 @@ import { isArchivedDoc } from './validate.mjs';
 //
 // `suggestions: false` leaves broken-reference messages without their
 // "Did you mean" candidates, for callers that print counts but no messages.
+// Where a prompt saved in a linked worktree came from (src/worktree-handoffs.mjs).
+// A project's own `worktree:` field is not that.
+function promptOriginFields(fm) {
+  const ours = /^w[0-9a-f]{12}$/.test(asString(fm.worktree) ?? '');
+  return { worktree: ours ? asString(fm.worktree) : null, branch: ours ? asString(fm.branch) || null : null };
+}
+
 export function buildIndex(config, opts = {}) {
   const { fast = false, errorsOnly = false, autoHealIndex = false, suggestions = true } = opts;
   const invokeHooks = opts.invokeHooks ?? !config._execution?.suppressSideEffects;
@@ -484,7 +491,8 @@ export function parseDocFile(filePath, config, opts = {}) {
     path: relativePath,
     root: rootLabel,
     type: docType,
-    ...(docType === 'prompt' ? { parentPrompt: asString(parsedFrontmatter.parent_prompt) ?? null,
+    ...(docType === 'prompt' ? { ...promptOriginFields(parsedFrontmatter),
+      parentPrompt: asString(parsedFrontmatter.parent_prompt) ?? null,
       parentPromptInvalid: (Object.hasOwn(parsedFrontmatter,'parent_prompt') && typeof parsedFrontmatter.parent_prompt !== 'string') || fmWarnings.some(w=>w.message.includes('`parent_prompt`')) } : {}),
     status: asString(parsedFrontmatter.status) ?? null,
     // Preserve ships without coercing lists/objects into apparently valid stages.

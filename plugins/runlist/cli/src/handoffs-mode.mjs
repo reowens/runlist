@@ -8,6 +8,7 @@ import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { authorizeRepoGeneratedPath, inLegacyPromptFolder, legacyPromptFolderPlace } from './managed-path.mjs';
 import { CONFIG_FILENAMES, LEGACY_PROMPT_DIR, PROMPT_DIR } from './naming.mjs';
 import { dim } from './color.mjs';
+import { assertMainWritable, bringLeftPrompts, firstSaveWorktree, promptOrigin, promptsLeftInWorktree, withCheckout } from './worktree-handoffs.mjs';
 import { die, findGitRoot } from './util.mjs';
 
 // Handoffs-only mode: most people who try runlist want "save where we are" and
@@ -118,10 +119,12 @@ function samePath(a, b) {
 // all have a `.git` entry above them that is not the worktree Git would use.
 // Only when Git says the working directory is inside a worktree whose top is
 // that same folder does the config go there.
-export function verifyGitWorktree(cwd, top) {
-  const result = spawnSync('git', ['rev-parse', '--is-inside-work-tree', '--show-toplevel', '--absolute-git-dir'], { cwd, encoding: 'utf8' });
+export function verifyGitWorktree(cwd, top, run = spawnSync) {
+  const result = run('git', ['rev-parse', '--is-inside-work-tree', '--show-toplevel', '--absolute-git-dir'], { cwd, encoding: 'utf8' });
   const [inside, gitTop, gitDir] = (result.stdout ?? '').split(/\r?\n/);
-  if (result.error) return { refusal: `Could not run git to confirm this is a project (${result.error.message}), so nothing was saved. Run \`runlist setup\` to configure this folder.` };
+  // In Codex's sandbox Git runs and answers, and Node reports EPERM as well:
+  // an answer counts.
+  if (result.error && result.status !== 0) return { refusal: `Could not run git to confirm this is a project (${result.error.message}), so nothing was saved. Run \`runlist setup\` to configure this folder.` };
   if (result.status !== 0 || inside !== 'true') {
     const overridden = process.env.GIT_DIR || process.env.GIT_WORK_TREE ? ' GIT_DIR or GIT_WORK_TREE is set and may point elsewhere.' : '';
     return { refusal: `This is not inside a Git working tree (a bare repository, a \`.git\` folder, or a broken \`.git\` file), so there is no project to save a handoff in.${overridden} Run this from your project's working tree, or run \`runlist setup\` to configure a folder.` };
@@ -178,11 +181,21 @@ function readsType(file) {
 // Whether a handoff is already waiting: one an older version saved and the
 // carry brings along, or one in docs/prompts/. Someone has been keeping several
 // here, or will have two after this save, so the project keeps its list and
-// nothing is archived unasked.
-async function hasWaitingHandoffs(proposed, carry) {
+// nothing is archived unasked. Each worktree keeps its own, so another one's
+// waiting handoff does not count.
+async function hasWaitingHandoffs(proposed, carry, promptFolder) {
   const { isWaitingHandoff, pendingSingleHandoffs } = await import('./single-handoff.mjs');
-  return pendingSingleHandoffs(proposed).length > 0
-    || carry.moves.some(move => isWaitingHandoff(path.basename(move.source), readFileSync(move.source, 'utf8')));
+  const here = proposed.checkout ? proposed.checkout.id ?? 'new' : null;
+  const counts = new Map([[here, 1]]);
+  const count = id => counts.set(id, (counts.get(id) ?? 0) + 1);
+  for (const item of pendingSingleHandoffs(proposed)) count(item.origin.id);
+  // Moved along by this save (settleCheckout).
+  for (const item of promptsLeftInWorktree(proposed, promptFolder)) if (isWaitingHandoff(path.basename(item.name), item.source)) count(here);
+  for (const move of carry.moves) {
+    const source = readFileSync(move.source, 'utf8');
+    if (isWaitingHandoff(path.basename(move.source), source)) count(promptOrigin(source).id);
+  }
+  return [...counts.values()].some(n => n > 1);
 }
 
 function carryRefusal(outstanding, nothing = 'Nothing saved') {
@@ -191,8 +204,13 @@ function carryRefusal(outstanding, nothing = 'Nothing saved') {
 
 const promptCount = n => `${n} prompt${n === 1 ? '' : 's'}`;
 
-function setupLine(created, dryRun) {
+function setupLine(created, dryRun, checkout = null) {
   const where = `${created.config}, prompts in ${created.promptDirectory}/`;
+  if (checkout) {
+    return dryRun
+      ? `[dry-run] Would set up runlist for handoffs in the project's main folder, ${checkout.main} (${where}). Planning stays off; \`runlist setup\` turns it on.`
+      : `Set up runlist for handoffs in the project's main folder, ${checkout.main} (${where}). Planning is off; \`runlist setup\` turns it on.\nTo share this with everyone on the project, the user commits runlist.config.mjs from that folder. The saved notes can stay out of commits.`;
+  }
   return dryRun
     ? `[dry-run] Would set up runlist for handoffs here (${where}). Planning stays off; \`runlist setup\` turns it on.`
     : `Set up runlist for handoffs here (${where}). Planning is off; \`runlist setup\` turns it on.\nCommit runlist.config.mjs to share this with everyone on the project. The saved notes can stay out of commits.`;
@@ -220,9 +238,20 @@ function setupLine(created, dryRun) {
  *
  * `folder` is a project without Git that a person named (`runlist setup
  * --handoffs`, src/setup-handoffs.mjs, which checks it): the config goes there.
+ *
+ * In a linked worktree of a project with no config in either checkout, the
+ * config and the prompts go to the main checkout, where deleting the worktree
+ * leaves them (`checkout` is that worktree). `ownCheckout` keeps them here.
  */
-export async function planHandoffsConfig(cwd, config, { home, dryRun = false, out = process.stderr, folder = null, promptTracking = 'untracked' } = {}) {
+export async function planHandoffsConfig(cwd, config, { home, dryRun = false, out = process.stderr, folder = null, promptTracking = 'untracked', ownCheckout = false, checkout = null } = {}) {
   if (config.configFound) return null;
+  const linked = folder || ownCheckout || checkout ? null : firstSaveWorktree(cwd);
+  if (linked) {
+    const here = verifyGitWorktree(cwd, linked.worktree);
+    if (here.refusal) die(here.refusal);
+    if (!dryRun) assertMainWritable(linked);
+    return planHandoffsConfig(linked.main, await resolveConfig(linked.main), { home, dryRun, out, promptTracking, checkout: linked });
+  }
   const anchor = folder ? { top: folder } : handoffsAnchor(cwd, { home });
   if (anchor.refusal) {
     // No config is created outside Git, so nothing can be hidden; a folder an
@@ -243,17 +272,18 @@ export async function planHandoffsConfig(cwd, config, { home, dryRun = false, ou
   authorizeRepoGeneratedPath(configPath, guardConfig, { kind: 'Handoffs config' });
   const proposed = await resolveConfig(cwd, configPath, { exports: { mode: 'handoffs', root: PROMPT_DIR, promptTracking } });
   proposed.configWarnings = [];
+  withCheckout(proposed, checkout);
   // The root prompts/ older builds saved in, at any depth: its prompts are
   // carried with setup's transactional carry. Anything else saved before
   // setup stays put for `runlist setup`.
   const carry = await planCarry(before, proposed);
   if (carry.outstanding.length) die(carryRefusal(carry.outstanding));
   const moved = carry.moves.map(({ from, to }) => ({ from, to }));
-  const handoffs = await hasWaitingHandoffs(proposed, carry) ? 'list' : 'single';
+  const handoffs = await hasWaitingHandoffs(proposed, carry, promptDir) ? 'list' : 'single';
   proposed.handoffs = handoffs;
   const created = { config: HANDOFFS_CONFIG_FILE, promptDirectory: PROMPT_DIR, moved, created: false };
-  return { top, cwd, promptRoot: PROMPT_DIR, promptDir, configPath, source: handoffsConfigSource(promptTracking, handoffs), config: proposed,
-    carry, created, promptDirExists: isDirectory(promptDir), dryRunLine: setupLine(created, true) };
+  return { top, cwd, checkout, promptRoot: PROMPT_DIR, promptDir, configPath, source: handoffsConfigSource(promptTracking, handoffs), config: proposed,
+    carry, created, promptDirExists: isDirectory(promptDir), dryRunLine: setupLine(created, true, checkout) };
 }
 
 // docs/prompts/ must not lead into the root prompts/ (a docs/ symlinked
@@ -417,7 +447,13 @@ function manualConfig(plan) {
  * the save still lands where it was validated.
  */
 export async function publishHandoffsConfig(plan, { testHooks } = {}) {
-  const resolveNow = async () => ({ config: await resolveConfig(plan.cwd), created: null, line: null });
+  // From a worktree, prompts an older runlist left there come along.
+  const settleCheckout = async () => {
+    const config = withCheckout(await resolveConfig(plan.cwd), plan.checkout);
+    if (config.checkout) await bringLeftPrompts(config);
+    return config;
+  };
+  const resolveNow = async () => ({ config: await settleCheckout(), created: null, line: null });
   if (locateConfig(plan.cwd).configPath) return resolveNow();
   const madeDirectories = [];
   for (let next = plan.promptDir; !existsSync(next); next = path.dirname(next)) madeDirectories.unshift(next);
@@ -452,7 +488,7 @@ export async function publishHandoffsConfig(plan, { testHooks } = {}) {
     die(`Nothing saved: a runlist config appeared in a parent folder (${parentConfig(plan.top)}) while baton was setting up ${plan.top}, so baton left that one in charge. Rerun the command.`);
   }
   const created = { ...plan.created, created: true };
-  return { config: await resolveConfig(plan.cwd), created, line: setupLine(created, false) };
+  return { config: await settleCheckout(), created, line: setupLine(created, false, plan.checkout) };
 }
 
 // After publishing, the save must still land where the caller validated it; a

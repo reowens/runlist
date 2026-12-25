@@ -1,6 +1,6 @@
 {
   "name": "runlist",
-  "version": "0.124.0",
+  "version": "0.125.0",
   "description": "Save where you are and pick it up in your next Claude Code session. Also manages plans, docs and decisions kept as Markdown.",
   "type": "module",
   "license": "MIT",

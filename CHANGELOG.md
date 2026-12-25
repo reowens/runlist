@@ -2,7 +2,7 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
-## Unreleased
+## 0.125.0 — 2026-12-25
 
 - `runlist baton --start [<plan>|<name>]` writes a draft to fill in, from the project's template, and prints the command that saves it. The plan and its next step are filled in. Nothing in the project changes until you save.
   - If a handoff for that work is waiting, its text is at the end of the draft, and the save refuses until it has been dealt with.

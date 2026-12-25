@@ -39,9 +39,9 @@ function manualSetting(key, configPath) {
 async function assertHandoffsChange(value, config) {
   if (config.mode !== 'handoffs') throw new Error('handoffs applies to a project that saves handoffs only. This one uses plans, and each plan can have its own handoff. No changes were made.');
   if (value !== 'single') return;
-  const { pendingSingleHandoffs, severalHandoffsMessage } = await import('./single-handoff.mjs');
-  const pending = pendingSingleHandoffs(config);
-  if (pending.length > 1) throw new Error(severalHandoffsMessage(pending, 'Nothing changed', 'one handoff can be kept only when one is left'));
+  const { pendingSingleHandoffs, severalFromOneCheckout, severalHandoffsMessage } = await import('./single-handoff.mjs');
+  const pending = severalFromOneCheckout(pendingSingleHandoffs(config));
+  if (pending) throw new Error(severalHandoffsMessage(pending, 'Nothing changed', 'one handoff can be kept only when one is left'));
 }
 
 function checkSyntax(content, key) {
@@ -50,6 +50,13 @@ function checkSyntax(content, key) {
   } catch {
     throw new Error("Config is not a supported JavaScript module. Edit " + key + " manually in your config; no changes were made.");
   }
+}
+
+// In a worktree that shares its main checkout's handoffs, the config that
+// applies can still be the worktree's own.
+function configBoundary(config) {
+  const worktree = config.checkout?.worktree;
+  return worktree && path.resolve(config.configPath).startsWith(path.resolve(worktree) + path.sep) ? worktree : config.repoRoot;
 }
 
 function assertRegularConfig(configPath, repoRoot) {
@@ -87,7 +94,7 @@ export async function runConfig(argv, config, { dryRun = false, out = process.st
     assertSettingValue(key, value);
     if (!configPath || !config.configFound || !existsSync(configPath)) throw new Error('No project config found. Run runlist setup before config set.');
     if (key === 'handoffs') await assertHandoffsChange(value, config);
-    const file = assertRegularConfig(configPath, config.repoRoot);
+    const file = assertRegularConfig(configPath, configBoundary(config));
     const snapshot = snapshotFile(file);
     checkSyntax(snapshot.content, key);
     const edit = renderSetting(snapshot.content, key, value);
@@ -101,7 +108,7 @@ export async function runConfig(argv, config, { dryRun = false, out = process.st
           ...testHooks,
           beforeReplacePublish(info) {
             testHooks?.beforeReplacePublish?.(info);
-            assertRegularConfig(configPath, config.repoRoot);
+            assertRegularConfig(configPath, configBoundary(config));
             assertSnapshotCurrent(snapshot);
           },
         },

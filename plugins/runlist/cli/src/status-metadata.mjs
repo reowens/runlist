@@ -72,9 +72,16 @@ export function compareStrings(a, b) {
 
 // Oldest actionable prompt first. Missing dates sort last; path is the stable
 // final tie-breaker shared by HUD, agent-context, and no-arg `runlist use`.
+/** When a prompt's text was last saved. A replaced handoff keeps its `created` and moves `updated`. */
+export function promptSavedAt({ created, updated } = {}) {
+  if (!created || !updated) return updated || created || null;
+  const [first, last] = [Date.parse(created), Date.parse(updated)];
+  return Number.isFinite(last) && !(last < first) ? updated : created;
+}
+
 export function comparePromptDocs(a, b) {
-  const aCreated = a.created ?? '';
-  const bCreated = b.created ?? '';
+  const aCreated = promptSavedAt(a) ?? '';
+  const bCreated = promptSavedAt(b) ?? '';
   if (aCreated && bCreated && aCreated !== bCreated) return compareStrings(aCreated, bCreated);
   if (aCreated && !bCreated) return -1;
   if (!aCreated && bCreated) return 1;

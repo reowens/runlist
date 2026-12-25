@@ -20,6 +20,7 @@ import {
   commandPolicy,
   commandUsage,
   validateCommandArgs,
+  fileArgIndexes,
 } from '../src/commands.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1685,7 +1686,9 @@ Examples:
 
   baton: `runlist baton — save a resume prompt for whatever you're doing (and release the plan, if there is one)
 
-Usage (write the resume to a file first, then pick the form that matches):
+Usage (start a draft, fill it in, run the save command it prints):
+  runlist baton --start [<plan-file>|<slug>]
+or save a file you wrote yourself, with the form that matches:
   runlist baton @<draft-file>               # a plan is in-session: save resume-<plan-slug>, release the plan
   runlist baton <plan-file> @<draft-file>   # hand off a named plan
   runlist baton <slug> @<draft-file>        # no plan: save resume-<slug>, change nothing else
@@ -1694,13 +1697,15 @@ Usage (write the resume to a file first, then pick the form that matches):
   Baton prints the prompt name it saved, as its last line too, and, in plan mode, the git commit to run.
 
 No setup needed: in a Git repository with no runlist config, the first saved
-prompt also creates a handoffs-only runlist.config.mjs at the worktree root,
+prompt also creates a handoffs-only runlist.config.mjs at the project's top,
 with prompts in docs/prompts/ (planning stays off until \`runlist setup\`).
 Such a project keeps one saved handoff: the next baton archives the last and
 names it, and refuses without --replace when another open session saved it.
 \`runlist config set handoffs list\` keeps each one, as a project whose handoffs
-were already waiting does. Outside Git, \`runlist setup --handoffs --yes\` sets
-up the folder first.
+were already waiting does. In a Git worktree the handoff is kept in the project's
+main checkout, one for each worktree, so it outlasts the worktree. Where the
+project has plans it stays in the worktree, and is deleted with it unless committed.
+Outside Git, \`runlist setup --handoffs --yes\` sets up the folder first.
 Prompts an older runlist saved in a root prompts/ move to docs/prompts/ first,
 in one line of output (--dry-run lists the moves); a name collision there
 refuses the save and writes no config. Other files in prompts/ stay put.
@@ -1710,6 +1715,21 @@ that folder refuse with the same line. Outside a Git working tree
 baton refuses. Plans and prompts saved before any config elsewhere in the
 repository stay where they are; the planning-off line counts the ones
 \`runlist setup\` brings in.
+
+--start writes a draft under .runlist/drafts/ (or the temporary folder before
+setup) and changes no document, plan or claim.
+The draft comes from the project's template with the plan and its next step
+filled in. If a handoff for that work is waiting, its text is at the end: carry
+over what still holds, then delete the marked line and everything after it.
+Saving that file refuses while a part of the template is blank or missing; write
+None where there is nothing to say. Change the parts in runlist.templates.json
+("handoff:resume") or the desktop app's Templates editor.
+
+1 handoff for 1 piece of work: a save refuses when one is waiting under the same
+name, or for the same plan. A plan is read from the \`plan:\` field, or from a
+\`Plan: <path>\` or "Owning plan: <path>" line near the top. --replace refreshes
+the waiting one and keeps the date it was started; --separate saves other work
+on that plan under a name of its own.
 
 The resume (10–20 lines): the next concrete decision plus any gotchas, and the
 paths of the plans/docs it concerns — not a recap of the plan body.
@@ -1721,8 +1741,10 @@ Options:
   --force                Recover another session's plan (explicit path required)
   --subagent             Save subagent-<name> instead of the parent default resume-<name>
   --parent <resume-name>  Group this --subagent handoff under its parent in prompts listings
+  --start                Write a draft to fill in, and print the command that saves it
   --template             Print a resume draft (or --subagent draft), using saved Markdown settings
   --replace              Replace exactly one pending handoff; archive its prior text
+  --separate             Save beside a waiting handoff for the same plan (other work, its own name)
   --done                 Report a plan handoff done once next_step changed after the prompt was saved
   --next-step "..."      With --done: write the plan's next_step (one line; must differ from the saved one)
   --current-state "..."  With --done: also write current_state (never counts as done on its own)
@@ -1736,7 +1758,8 @@ Repo-specific commit hint (runlist.config.mjs):
 The function returns argv; baton shell-quotes each argument before printing.
 
 Examples:
-  runlist baton --template > <draft-file>
+  runlist baton --start checkout-fixes
+  runlist baton --start docs/plans/auth.md
   runlist baton @<draft-file>
   runlist baton checkout-fixes @<draft-file>
   runlist baton --subagent totals-review @<draft-file>
@@ -2324,6 +2347,9 @@ function positionalTypeSelector(command, args) {
 // The verbs that can change a document, for the carry that runs before them
 // in a repository with no config (src/handoffs-mode.mjs carryBeforeChange).
 const DOCUMENT_CHANGES = new Set(['parent', 'use', 'next', 'archive', 'set', 'tick', 'status', 'bulk', 'bulk-tag', 'touch', 'rename', 'migrate', 'fix-refs', 'sync-status', 'fix-membership', 'record', 'decision', 'question']);
+function savesPrompts(command, args) {
+  return command === 'baton' || (command === 'new' && args.find(arg => !arg.startsWith('-')) === 'prompt') || (command === 'prompts' && args[0] === 'new');
+}
 function changesDocuments(command, args) {
   if (DOCUMENT_CHANGES.has(command)) return true;
   if (command === 'prompts') return ['use', 'resume', 'next', 'archive', 'link', 'hold', 'shelve', 'unhold', 'unshelve'].includes(args[0]);
@@ -2559,6 +2585,25 @@ async function main() {
     return;
   }
 
+  // In a Desktop worktree session a hook runs in the main checkout, and only
+  // its input names the folder Claude works in. Commands run there, so the
+  // hook answers for that folder. Outside a hook nothing is read: a session's
+  // own `runlist hud` may have an input that never ends.
+  let hookInput = null;
+  if (command === 'guard' || (command === 'hud' && (restArgs.includes('--prompt-submit') || (process.env.CLAUDE_PLUGIN_ROOT && !process.stdin.isTTY)))) {
+    const { readHookStdin } = await import('../src/guard.mjs');
+    hookInput = await readHookStdin(command === 'guard' || restArgs.includes('--prompt-submit') ? {} : { timeout: 500 });
+    try {
+      const { cwd } = JSON.parse(hookInput);
+      // Only to a worktree of the project the hook started in: Claude's own
+      // folder can also be one a command moved to, outside any project.
+      if (typeof cwd === 'string' && path.isAbsolute(cwd) && path.resolve(cwd) !== process.cwd()) {
+        const { sameProjectWorktree } = await import('../src/main-checkout.mjs');
+        if (sameProjectWorktree(cwd, process.cwd())) process.chdir(cwd);
+      }
+    } catch { /* no input, or a folder that is gone: this one */ }
+  }
+
   // A folder of repositories (src/workspace.mjs): with no repository config
   // here, a workspace config at or above this folder runs the command in the
   // member that owns it. Inside any repository nothing changes.
@@ -2566,7 +2611,7 @@ async function main() {
     const { workspaceAt, findWorkspaceFile, loadWorkspace, runWorkspace, runWorkspaceSummary } = await import('../src/workspace.mjs');
     const workspaceFile = workspaceAt(process.cwd());
     if (workspaceFile) {
-      process.exitCode = await runWorkspace(workspaceFile, command, [...globalFlagArgs(), ...restArgs]);
+      process.exitCode = await runWorkspace(workspaceFile, command, [...globalFlagArgs(), ...restArgs], { input: hookInput ?? '' });
       return;
     }
     if (command === 'workspace') {
@@ -2584,6 +2629,13 @@ async function main() {
   let config;
   try {
     config = await resolveConfig(process.cwd(), explicitConfig);
+    // A linked worktree of a handoffs-only project shares its main checkout's
+    // handoffs. Setup and init change the checkout they run in.
+    if (!explicitConfig) {
+      const { assertOwnSetup, shareHandoffs } = await import('../src/worktree-handoffs.mjs');
+      if (!['setup', 'init'].includes(command)) config = await shareHandoffs(config, process.cwd());
+      else if (!restArgs.includes('--handoffs')) assertOwnSetup(config, process.cwd());
+    }
   } catch (err) {
     if (command === 'guard') {
       process.stdout.write('{}\n');
@@ -2665,6 +2717,52 @@ async function main() {
     restArgs = validateCommandArgs(command, restArgs, { preset: Boolean(config.presets[command]) });
   } catch (err) {
     die(err.message);
+  }
+
+  if (config.checkout && fileArgIndexes(command, restArgs).length) {
+    const { assertOneMeaning } = await import('../src/worktree-handoffs.mjs');
+    const { promptDirectory } = await import('../src/new.mjs');
+    assertOneMeaning(config, promptDirectory(config), restArgs, fileArgIndexes(command, restArgs));
+  }
+
+  // Sharing handoffs with the main checkout: say so before anything changes if
+  // it cannot be written, and bring along what an older runlist saved here.
+  if (config.checkout && !effectiveDryRun && (changesDocuments(command, restArgs) || savesPrompts(command, restArgs))) {
+    const { assertMainWritable, bringLeftPrompts, namedHere, namesPath } = await import('../src/worktree-handoffs.mjs');
+    assertMainWritable(config.checkout);
+    const moved = await bringLeftPrompts(config, { saving: savesPrompts(command, restArgs) });
+    // A name or path given for one of them means that one, also when it had to
+    // take another name beside a handoff already there.
+    const { promptDirectory } = await import('../src/new.mjs');
+    const items = moved.map(item => ({ ...item, name: path.basename(item.source) }));
+    const targets = new Set(moved.map(item => item.target));
+    for (const at of moved.length ? fileArgIndexes(command, restArgs) : []) {
+      const arg = restArgs[at];
+      const named = moved.find(item => namesPath(arg, item.source, config.checkout.worktree))
+        ?? (path.basename(arg) === arg ? namedHere(items, promptDirectory(config), config.archiveDir, arg, targets).own : null);
+      if (named) restArgs[at] = named.target;
+    }
+  }
+
+  // A prompt committed on this worktree's branch is used where it is.
+  let committedNext = null;
+  if (config.checkout) {
+    const files = fileArgIndexes(command, restArgs);
+    const picks = ['use', 'next', 'resume'].includes(command === 'prompts' ? restArgs[0] : command);
+    if (files.length || picks) {
+      const { committedPromptCommand } = await import('../src/worktree-handoffs.mjs');
+      const { promptDirectory } = await import('../src/new.mjs');
+      const own = await committedPromptCommand(config, promptDirectory(config), restArgs, { files, picks, changes: !effectiveDryRun && changesDocuments(command, restArgs) });
+      if (own) {
+        Object.defineProperty(own.config, '_execution', { value: config._execution, enumerable: false });
+        _resolvedConfig = config = own.config;
+        restArgs = own.args;
+        // `prompts next` takes no name; `use` with the file does the same.
+        if (!restArgs.includes(own.file) && command === 'prompts') restArgs = ['use', own.file, ...restArgs.slice(1)];
+        else if (!restArgs.includes(own.file) && command === 'use') restArgs = [own.file, ...restArgs];
+        if (command === 'next') committedNext = own.file;
+      }
+    }
   }
 
   // Before any config, prompts an older runlist saved in the root prompts/
@@ -2873,7 +2971,7 @@ async function main() {
   // arg is ignored (a named file goes through `use`).
   if (command === 'next') {
     const { runUse } = await import('../src/use.mjs');
-    await runUse(restArgs.filter(a => a.startsWith('-')), config, { dryRun });
+    await runUse([...(committedNext ? [committedNext] : []), ...restArgs.filter(a => a.startsWith('-'))], config, { dryRun });
     return;
   }
 
@@ -2916,12 +3014,11 @@ async function main() {
   // Lifecycle commands
   if (command === 'hud' && restArgs.includes('--prompt-submit')) {
     const { runPromptSubmitHud } = await import('../src/hud.mjs');
-    const { readHookStdin } = await import('../src/guard.mjs');
-    await runPromptSubmitHud(config, { readStdin: readHookStdin });
+    await runPromptSubmitHud(config, { readStdin: async () => hookInput });
     return;
   }
   if (command === 'hud') { const { runHud } = await import('../src/hud.mjs'); runHud(restArgs, config); return; }
-  if (command === 'guard') { const { runGuard } = await import('../src/guard.mjs'); await runGuard(restArgs, config, { dryRun }); return; }
+  if (command === 'guard') { const { runGuard } = await import('../src/guard.mjs'); await runGuard(restArgs, config, { dryRun, input: hookInput }); return; }
   if (command === 'update') { const { runUpdate } = await import('../src/update.mjs'); await runUpdate(restArgs, config, { dryRun, verbose }); return; }
   if (command === 'install') { const { runInstall } = await import('../src/install.mjs'); runInstall(restArgs, config, { dryRun }); return; }
   if (command === 'errors') { const { runErrors } = await import('../src/errors-read.mjs'); runErrors(restArgs); return; }

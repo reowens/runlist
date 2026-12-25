@@ -8,7 +8,7 @@ import { buildIndex } from './index.mjs';
 import { PROMPT_DIR } from './naming.mjs';
 import { promptDirectory } from './new.mjs';
 import { surveyOwnershipClaims } from './pickup.mjs';
-import { pendingSingleHandoffs, severalHandoffsMessage } from './single-handoff.mjs';
+import { pendingSingleHandoffs, severalFromOneCheckout, severalHandoffsMessage } from './single-handoff.mjs';
 import { findGitRoot, isArchivedPath } from './util.mjs';
 
 // `runlist setup --handoffs`: "save my place between sessions", without plans.
@@ -90,8 +90,8 @@ function planPlanningOff(config) {
   const plans = buildIndex(config, { fast: true, invokeHooks: false }).docs.filter(doc => doc.type === 'plan' && !isArchivedPath(doc.path, config));
   const busy = [...new Set([...plans.filter(doc => doc.status === 'in-session').map(doc => doc.path), ...surveyOwnershipClaims(config).map(claim => claim.plan ?? claim.recordPath)])];
   if (busy.length) throw new Error(`Planning stays on: ${busy.length === 1 ? 'a plan is' : `${busy.length} plans are`} being worked on:\n${busy.map(file => `  ${file}`).join('\n')}\nHand ${busy.length === 1 ? 'it' : 'them'} off with \`runlist baton\`, or release with \`runlist set active <plan>\`, then rerun.`);
-  const pending = pendingSingleHandoffs(config);
-  if (pending.length > 1) throw new Error(severalHandoffsMessage(pending, 'Planning stays on', 'saving handoffs only keeps one'));
+  const pending = severalFromOneCheckout(pendingSingleHandoffs(config));
+  if (pending) throw new Error(severalHandoffsMessage(pending, 'Planning stays on', 'saving handoffs only keeps one'));
   return { source, content: handoffsConfigSource(config.promptTracking), plans: plans.length };
 }
 
@@ -118,7 +118,8 @@ export async function setupHandoffs({ operation, cwd, configPath, choices, expec
     const anchor = handoffsAnchor(cwd, { home });
     if (anchor.refusal) throw new Error(anchor.refusal);
   }
-  const plan = await planHandoffsConfig(cwd, config, { home, folder, promptTracking: choices.promptTracking, dryRun: !apply, out: quiet });
+  // Setup writes the config of the checkout it runs in, a worktree's included.
+  const plan = await planHandoffsConfig(cwd, config, { home, folder, ownCheckout: true, promptTracking: choices.promptTracking, dryRun: !apply, out: quiet });
   if (plan.previewStopped) return { kind: 'unfinished-move' };
   const result = { kind: 'create', folder: plan.top, git: !folder, configPath: plan.configPath, content: plan.source, moves: plan.created.moved };
   if (!apply) return result;

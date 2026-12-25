@@ -23,8 +23,10 @@ import { die, isArchivedPath, runlistVersion, relTime, toRepoPath } from './util
 import { inspectTransactions, resolveTransactions } from './atomic-mutation.mjs';
 import { isHandoffsMode } from './handoffs-scope.mjs';
 import { savedHandoffsReport } from './single-handoff.mjs';
+import { promptDirectory } from './new.mjs';
+import { otherSavedLines } from './worktree-handoffs.mjs';
 import { describeSessionIdentity, opencodeStatus } from './host-integration.mjs';
-import { availableSessionId, planClaimState, releaseVanishedPlanClaim, surveyOwnershipClaims } from './pickup.mjs';
+import { availableSessionId, planClaimState, readPlanOwnership, releaseClaimRecord, releaseVanishedPlanClaim, surveyOwnershipClaims } from './pickup.mjs';
 
 // Tunable thresholds for `runlist doctor --statuses` conflation detection.
 // MIN_BUCKET_SIZE: only flag buckets with at least this many docs (small buckets aren't worth nagging).
@@ -167,7 +169,16 @@ async function runDoctorClaims(argv, config, opts = {}) {
         // status into. Deciding by existence here rather than by catching
         // runSet's "File not found" keeps the bypass narrow and explicit.
         if (existsSync(path.resolve(config.repoRoot, claim.plan))) {
-          await runSet(['active', claim.plan], config, { force: true, sessionId: operator, note: 'Claim released by `runlist doctor --claims` — the owning session was gone.' });
+          // A repo that moved can hold two records for one plan: this one, under
+          // the old path, and a claim taken since. The plan's status belongs to
+          // the second, so an old record is released without touching the plan.
+          const current = readPlanOwnership(claim.plan, config);
+          claim.superseded = Boolean(current) && current.recordPath !== claim.recordPath
+            && (current.corrupt || current.state === 'owned');
+          if (!claim.superseded) {
+            await runSet(['active', claim.plan], config, { force: true, sessionId: operator, note: 'Claim released by `runlist doctor --claims` — the owning session was gone.' });
+          }
+          if (surveyOwnershipClaims(config).some(left => left.recordPath === claim.recordPath)) releaseClaimRecord(claim, config);
         } else {
           releaseVanishedPlanClaim(claim, config);
           claim.vanished = true;
@@ -205,7 +216,7 @@ async function runDoctorClaims(argv, config, opts = {}) {
     const mark = releasedSet.has(claim.plan) ? green('✓') : claim.liveness === 'dead' ? yellow('!') : dim('·');
     const age = claim.since ? relTime(claim.since) : 'age unknown';
     const note = releasedSet.has(claim.plan)
-      ? (claim.vanished ? 'released (plan no longer exists)' : 'released')
+      ? (claim.vanished ? 'released (plan no longer exists)' : claim.superseded ? 'released (an old record; the plan has a newer claim)' : 'released')
       : claim.error ?? `owner ${claim.liveness}${codexNote(claim)}`;
     process.stdout.write(`  ${mark} ${claim.plan} — ${age}, session ${claim.sessionId}, ${note}\n`);
   }
@@ -214,10 +225,12 @@ async function runDoctorClaims(argv, config, opts = {}) {
     // Only the claims with a plan behind them came back as `active`; saying so
     // of a vanished one would promise a file the next command cannot open.
     const vanished = targets.filter(claim => claim.vanished && releasedSet.has(claim.plan)).length;
-    const revived = released.length - vanished;
+    const superseded = targets.filter(claim => claim.superseded && releasedSet.has(claim.plan)).length;
+    const revived = released.length - vanished - superseded;
     const parts = [];
     if (revived) parts.push(`${revived} plan${revived === 1 ? ' is' : 's are'} active again`);
     if (vanished) parts.push(`${vanished} pinned a plan that no longer exists`);
+    if (superseded) parts.push(`${superseded} left the plan with its newer claim`);
     process.stdout.write(green(`\n✓ Released ${released.length} claim${released.length === 1 ? '' : 's'}; ${parts.join(', ')}.\n`));
   }
   const pendingDead = dead.filter(claim => !releasedSet.has(claim.plan));
@@ -418,7 +431,7 @@ export function runDoctor(argv, config, opts = {}) {
   }
 
   // Which handoff to keep is the user's choice, so this reports and never fixes.
-  if (!planning) process.stdout.write(`\n${bold('Saved handoffs')}\n${savedHandoffsReport(config)}`);
+  if (!planning) process.stdout.write(`\n${bold('Saved handoffs')}\n${savedHandoffsReport(config)}${otherSavedLines(config, promptDirectory(config), process.cwd()).map(line => `${line}\n`).join('')}`);
 
   // Not a numbered step and never auto-fixed: installing touches state outside
   // the repo, which is `runlist install`'s job. Doctor's part is making sure a

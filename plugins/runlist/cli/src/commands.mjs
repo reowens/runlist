@@ -174,7 +174,7 @@ const definitions = [
   ], { aliases: ['prompt'] }),
   command('use', mutates('managed source when starting/consuming; docs remain read-only'), 'workflow', [form('[file]', { args: positionals(0, 1), options: [flag('--json'), flag('--full'), flag('--no-index'), flag('--show-files'), flag('--force'), flag('--no-claim')] })]),
   command('next', mutates('managed prompt source and same-root archive destination'), 'workflow', [form('', { options: [flag('--json'), flag('--no-index'), flag('--show-files'), flag('--force'), flag('--no-claim')] })]),
-  command('baton', mutates('managed plan/prompt sources and managed prompt destination'), 'workflow', [form('[plan|slug] <@<file>|->', { args: positionals(0, 2), options: [value('--status'), value('--note'), value('--body', '--message'), value('--parent'), flag('--template'), flag('--force'), flag('--replace'), flag('--done'), value('--next-step'), value('--current-state'), flag('--subagent'), flag('--json')] })]),
+  command('baton', mutates('managed plan/prompt sources and managed prompt destination'), 'workflow', [form('[plan|slug] <@<file>|->', { args: positionals(0, 2), options: [value('--status'), value('--note'), value('--body', '--message'), value('--parent'), flag('--template'), flag('--start'), flag('--separate'), flag('--force'), flag('--replace'), flag('--done'), value('--next-step'), value('--current-state'), flag('--subagent'), flag('--json')] })]),
   command('blockers', none, 'read', [
     form('', { options: [flag('--json')] }),
   ], { ...VIEW }),
@@ -340,12 +340,11 @@ function optionMap(forms) {
   return map;
 }
 
-function scanArgs(name, argv, options, passthrough = false, dashPositionalsAfter = Infinity) {
+function scanArgs(name, argv, options, passthrough = false, dashPositionalsAfter = Infinity, indexes = []) {
   const positional = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '-') { positional.push(arg); continue; }
-    if (!arg.startsWith('-')) { positional.push(arg); continue; }
+    if (arg === '-' || !arg.startsWith('-')) { positional.push(arg); indexes.push(i); continue; }
     const option = options.get(arg);
     if (!option) {
       if (passthrough) continue;
@@ -368,6 +367,32 @@ function scanArgs(name, argv, options, passthrough = false, dashPositionalsAfter
     }
   }
   return positional;
+}
+
+// Which positional arguments of a command name files, as slice bounds, for
+// every command that runs in a handoffs-only project. A subcommand has its own
+// entry. `set` is read below. test/worktree-handoffs.test.mjs fails for a
+// command with arguments that is in neither list.
+const FILE_ARGS = {
+  use: [0, 1], archive: [0, 1], status: [0, 1], rename: [0, 1], export: [0, 1], summary: [0, 1], diff: [0, 1], doctor: [0, 1], app: [0, 1],
+  show: [0], touch: [0], lint: [0], check: [0], migrate: [3], set: [0], 'bulk archive': [1],
+  ...Object.fromEntries(['use', 'resume', 'show', 'peek', 'archive', 'link', 'hold', 'shelve', 'unhold', 'unshelve'].map(verb => [`prompts ${verb}`, [1]])),
+};
+
+/** The table's entry for a command line, or null when none of its arguments is a file. */
+export const fileArgsEntry = (name, subcommand) => FILE_ARGS[`${name} ${subcommand}`] ?? FILE_ARGS[name] ?? null;
+
+/** Where in `argv` (as validateCommandArgs returned it) the files a command names are. */
+export function fileArgIndexes(name, argv) {
+  const definition = commandDefinition(name);
+  if (!definition) return [];
+  const indexes = [];
+  scanArgs(definition.name, argv, optionMap(definition.forms), true, Infinity, indexes);
+  const entry = fileArgsEntry(definition.name, argv[indexes[0]]);
+  if (!entry) return [];
+  // `set <status> <file>`, or `set <file> --next-step …`.
+  if (definition.name === 'set') return indexes.length > 1 ? indexes.slice(1) : argv.some(arg => arg === '--next-step' || arg === '--current-state') ? indexes : [];
+  return indexes.slice(...entry);
 }
 
 // Help selects a form without requiring the arguments needed to execute it.
