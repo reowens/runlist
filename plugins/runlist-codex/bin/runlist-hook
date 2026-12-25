@@ -3,7 +3,7 @@
 #
 # The plugin's hooks drive the whole workflow through the PATH `runlist` binary
 # (`runlist hud`, `runlist guard`), falling back to the legacy `runlist` alias. If a user enables the plugin but hasn't run
-# `npm install -g runlist`, the binary is missing, the hook errors `command not
+# `npm install -g runlist@latest`, the binary is missing, the hook errors `command not
 # found`, and the session is primed with *silent nothing* — no signal that the
 # whole workflow is one install away. runlist can't warn about its own absence
 # (it's the thing that's missing), so the check lives here, outside the binary.
@@ -42,7 +42,7 @@ else
     searched=$(printf '%.200s' "$PATH")
     [ "${#PATH}" -gt 200 ] && searched="$searched..."
     printf '%s\n' "runlist plugin: neither runlist nor dotmd was found on the PATH this app sees, so its hooks are doing nothing here. PATH searched: $searched"
-    printf '%s\n' 'Not installed yet? Run `npm install -g runlist`, then fully quit and reopen the app. Installed already? In a terminal compare `command -v runlist` and `echo $PATH` with the PATH above. If the folder holding runlist is missing here, add it, then fully quit and reopen the app: on macOS/Linux `npm prefix -g` plus /bin, in your shell profile; on Windows the `npm prefix -g` folder itself, in your user environment variables.'
+    printf '%s\n' 'Not installed yet? Run `npm install -g runlist@latest`, then fully quit and reopen the app. Installed already? In a terminal compare `command -v runlist` and `echo $PATH` with the PATH above. If the folder holding runlist is missing here, add it, then fully quit and reopen the app: on macOS/Linux `npm prefix -g` plus /bin, in your shell profile; on Windows the `npm prefix -g` folder itself, in your user environment variables.'
   fi
   exit 0
 fi

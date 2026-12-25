@@ -5,7 +5,7 @@
 # package, copied in by the version commit (scripts/bundle-plugin-cli.mjs).
 cli="${0%/*}/../cli/bin/runlist.mjs"
 if [ ! -f "$cli" ]; then
-  printf '%s\n' 'This runlist plugin does not carry the command. Run `npm install -g runlist`.' >&2
+  printf '%s\n' 'This runlist plugin does not carry the command. Run `npm install -g runlist@latest`.' >&2
   exit 127
 fi
 # Git Bash turns /c/... into C:/... for a Windows program by itself, but not when

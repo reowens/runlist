@@ -32,9 +32,9 @@ the user chose another; report its path. Several installed copies alone do not
 require a new user decision.
 
 With no suitable shell or checkout access, supply concrete terminal instructions
-and leave execution outstanding. Bootstrap the CLI with `npm install -g runlist`
-or the user's chosen project scope (`npm install -D runlist`, then
-`npx runlist setup`); `npx runlist setup` is also an ephemeral bootstrap. Host
+and leave execution outstanding. Bootstrap the CLI with `npm install -g runlist@latest`
+or the user's chosen project scope (`npm install -D runlist@latest`, then
+`npx runlist setup`); `npx runlist@latest setup` is also an ephemeral bootstrap. Host
 hooks still need a persistent CLI on their `PATH`. Execute installations only
 within the authorized scope. A plugin skill is unavailable before that
 plugin is installed and loaded; do not claim an unavailable skill was invoked.

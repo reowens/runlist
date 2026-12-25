@@ -95,7 +95,7 @@ test('a project devDependency alone is missing from the lasting host PATH', () =
   env.PATH = [local, tools, process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32') : null].filter(Boolean).join(path.delimiter);
   const result = install(['codex', '--dry-run']);
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /globally installed `runlist` on PATH.*npm install -g runlist.*restart\/reload/);
+  assert.match(result.stderr, /globally installed `runlist` on PATH.*npm install -g runlist@latest.*restart\/reload/);
 });
 
 for (const context of ['dlx', 'run', 'exec']) test(`Yarn ${context} temporary wrappers warn only with BERRY_BIN_FOLDER set`, () => {

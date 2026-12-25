@@ -93,7 +93,7 @@ if [ -z "$CLI" ]; then
       printf '%s\n' 'Tell the user this once, in plain words, and offer to install Node.js for them (the installer at https://nodejs.org, or the package manager they already use); install it only if they agree. They then fully quit and reopen the app. If a newer Node.js is already installed, its folder is missing from the PATH above: add it in the shell profile on macOS/Linux, or in the user environment variables on Windows, then fully quit and reopen the app.'
     else
       printf '%s\n' "runlist plugin: neither runlist nor dotmd was found on the PATH this app sees, so its hooks are doing nothing here. PATH searched: $searched"
-      printf '%s\n' 'Not installed yet? Run `npm install -g runlist`, then fully quit and reopen the app. Installed already? In a terminal compare `command -v runlist` and `echo $PATH` with the PATH above. If the folder holding runlist is missing here, add it, then fully quit and reopen the app: on macOS/Linux `npm prefix -g` plus /bin, in your shell profile; on Windows the `npm prefix -g` folder itself, in your user environment variables.'
+      printf '%s\n' 'Not installed yet? Run `npm install -g runlist@latest`, then fully quit and reopen the app. Installed already? In a terminal compare `command -v runlist` and `echo $PATH` with the PATH above. If the folder holding runlist is missing here, add it, then fully quit and reopen the app: on macOS/Linux `npm prefix -g` plus /bin, in your shell profile; on Windows the `npm prefix -g` folder itself, in your user environment variables.'
     fi
   fi
   exit 0

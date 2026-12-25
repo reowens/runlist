@@ -178,7 +178,7 @@ for (const local of [false, true]) for (const apply of [false, true]) {
     assert.equal(report.checks.host.persistentCliMissing, true);
     const outstanding = report.outstanding.filter(item => item.id === 'persistent-cli');
     assert.equal(outstanding.length, 1);
-    assert.match(outstanding[0].description, /globally installed `runlist` on PATH.*npm install -g runlist.*restart\/reload/);
+    assert.match(outstanding[0].description, /globally installed `runlist` on PATH.*npm install -g runlist@latest.*restart\/reload/);
     assert.equal(report.completed.some(item => item.id === 'persistent-cli'), false);
     assert.doesNotMatch(JSON.stringify(report.completed), /globally installed `runlist`|npm install -g runlist/);
     if (apply) {
@@ -193,7 +193,7 @@ for (const apply of [false, true]) test(`setup ${apply ? 'apply' : 'preview'} pr
   const result = cli(['setup', '--host', 'codex', ...(apply ? ['--yes'] : ['--dry-run'])]);
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const [completed, outstanding] = result.stdout.split(/\nOutstanding: \d+\n/);
-  assert.match(outstanding, /globally installed `runlist` on PATH.*npm install -g runlist.*restart\/reload/);
+  assert.match(outstanding, /globally installed `runlist` on PATH.*npm install -g runlist@latest.*restart\/reload/);
   assert.doesNotMatch(completed.split(/\nCompleted: \d+\n/)[1], /globally installed `runlist`/);
 });
 

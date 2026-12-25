@@ -5,5 +5,5 @@
   "descriptor": "Plans and handoffs in Markdown",
   "tagline": "Plans, docs and session handoffs in plain Markdown.",
   "repository": "https://github.com/reowens/runlist",
-  "install": "npm i -g runlist"
+  "install": "npm i -g runlist@latest"
 }

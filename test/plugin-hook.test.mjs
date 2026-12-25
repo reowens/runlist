@@ -42,7 +42,7 @@ describe('plugin hook wrapper (missing dotmd binary)', { skip: process.platform 
       strictEqual(r.status, 0, `expected exit 0; stderr: ${r.stderr}`);
       match(r.stdout, /neither runlist nor dotmd was found on the PATH this app sees/, `expected PATH-aware hint; got: ${r.stdout}`);
       ok(r.stdout.includes(`PATH searched: ${emptyDir}`), 'shows the PATH it searched');
-      match(r.stdout, /Not installed yet\? Run `npm install -g runlist`, then fully quit and reopen the app/);
+      match(r.stdout, /Not installed yet\? Run `npm install -g runlist@latest`, then fully quit and reopen the app/);
       match(r.stdout, /Installed already\? In a terminal compare `command -v runlist` and `echo \$PATH` with the PATH above/);
       match(r.stdout, /add it, then fully quit and reopen the app: on macOS\/Linux `npm prefix -g` plus \/bin, in your shell profile; on Windows the `npm prefix -g` folder itself, in your user environment variables\./);
       ok(!/doctor --session/.test(r.stdout), 'doctor --session reports session identity, not PATH');
