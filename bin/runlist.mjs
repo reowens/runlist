@@ -2729,7 +2729,7 @@ async function main() {
   if (config.checkout && !effectiveDryRun && (changesDocuments(command, restArgs) || savesPrompts(command, restArgs))) {
     const { assertMainWritable, bringLeftPrompts, namedHere, namesPath } = await import('../src/worktree-handoffs.mjs');
     assertMainWritable(config.checkout);
-    const moved = await bringLeftPrompts(config);
+    const moved = await bringLeftPrompts(config, { saving: savesPrompts(command, restArgs) });
     // A name or path given for one of them means that one, also when it had to
     // take another name beside a handoff already there.
     const { promptDirectory } = await import('../src/new.mjs');

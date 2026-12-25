@@ -544,6 +544,8 @@ for (const state of ['pending', 'held', 'archived', 'older copy', 'leftover']) t
     for (const folder of [path.join(main, 'docs'), path.join(two, 'docs')]) rmSync(folder, { recursive: true, force: true });
     if (state !== 'leftover') git(two, 'reset', '-q', '--hard');
     else put(two, 'docs/prompts/resume-cloud.md', source);
+    // Git may have written it with Windows line endings.
+    const mine = readFileSync(file, 'utf8');
     put(main, 'docs/prompts/resume-cloud.md', other);
     // Merged here from the main checkout, which has finished it since.
     if (state === 'older copy') put(main, 'docs/prompts/archived/resume-cloud-2.md', source.replace('pending', 'archived'));
@@ -561,7 +563,7 @@ for (const state of ['pending', 'held', 'archived', 'older copy', 'leftover']) t
       if (existsSync(path.join(two, 'out.md'))) assert.doesNotMatch(readFileSync(path.join(two, 'out.md'), 'utf8'), /Other work\./, label);
       if (at < 2) {
         assert.match(result.stderr, /Nothing changed: .* fits two files/, label);
-        assert.equal(readFileSync(file, 'utf8'), source, label);
+        assert.equal(readFileSync(file, 'utf8'), mine, label);
       }
       if (at !== 2) return;
       if (command[0] === 'app') assert.ok(result.stdout.includes(`for ${two} on`), label);
@@ -626,6 +628,37 @@ test('a handoff committed in the old prompts folder is read there and moved when
   assert.match(ok(runlist(two, ['use'])).stdout, /Work on fresh\./);
 });
 
+for (const folder of ['prompts', 'docs/prompts']) test(`a save does not archive a handoff an older runlist left unread in ${folder}`, () => {
+  const { main, two } = project({ commit: false });
+  put(two, `${folder}/resume-old.md`, PROMPT('2026-01-01T00:00:00Z', 'Older work.'));
+  ok(save(two, 'fresh'));
+  assert.deepEqual([prompts(main), archived(main)], [['resume-fresh.md'], []]);
+  assert.match(ok(runlist(two, ['prompts'])).stdout, /Saved in this worktree by an older runlist: resume-old\./);
+  assert.match(ok(runlist(two, ['use', 'resume-old'])).stdout, /Older work\./);
+  assert.match(ok(runlist(two, ['use'])).stdout, /Work on fresh\./);
+});
+
+test('several handoffs committed in the old prompts folder are archived together', () => {
+  const { main, two } = project({ commit: false });
+  for (const name of ['a', 'b']) put(two, `prompts/resume-${name}.md`, PROMPT('2026-01-01T00:00:00Z', `Work ${name}.`));
+  git(two, 'add', 'prompts');
+  ok(runlist(two, ['bulk', 'archive', 'prompts/resume-a.md', 'prompts/resume-b.md']));
+  assert.deepEqual(archived(main), ['resume-a.md', 'resume-b.md']);
+});
+
+for (const mode of ['single', 'list']) test(`a save about the same plan leaves another worktree's handoff alone (${mode})`, () => {
+  const { main, one, two } = project({ config: `export const mode = 'handoffs';\nexport const root = 'docs/prompts';\nexport const handoffs = '${mode}';\n` });
+  const about = text => `${text}\n\nPlan: docs/plans/x.md`;
+  ok(save(one, 'first', about('From one.')));
+  const theirs = path.join(main, 'docs/prompts/resume-first.md');
+  const before = readFileSync(theirs, 'utf8');
+  for (const flags of [[], ['--replace'], ['--separate']]) {
+    runlist(two, ['baton', 'second', draft(about(`From two ${flags.join('')}.`)), ...flags]);
+    assert.equal(readFileSync(theirs, 'utf8'), before, flags.join(' '));
+  }
+  ok(runlist(two, ['prompts', 'show', 'resume-second']));
+});
+
 test('a full path is that file, also when the same handoff is in both places', () => {
   const { main, two } = project();
   put(main, 'docs/prompts/resume-x.md', PROMPT('2026-01-01T00:00:00Z', 'Both.'));
@@ -638,6 +671,22 @@ test('a full path is that file, also when the same handoff is in both places', (
   assert.deepEqual([prompts(two), prompts(main)], [[], ['resume-x.md']]);
   // Gone here, and the shared one is the same handoff: its path still means it.
   assert.match(ok(runlist(two, ['use', 'docs/prompts/resume-x.md'])).stdout, /Both\./);
+});
+
+test('line endings do not make two handoffs of one', () => {
+  const { main, two } = project();
+  const source = PROMPT('2026-01-01T00:00:00Z', 'Both.\n\n## Version History\n\n- **2026-01-02T00:00:00Z** Created.');
+  put(main, 'docs/prompts/resume-x.md', source);
+  put(two, 'docs/prompts/resume-x.md', source.replaceAll('\n', '\r\n'));
+  git(two, '-c', 'core.autocrlf=false', 'add', 'docs/prompts/resume-x.md');
+  assert.doesNotMatch(ok(runlist(two, ['prompts'])).stdout, /Committed on this branch/);
+  assert.match(ok(runlist(two, ['use', 'docs/prompts/resume-x.md'])).stdout, /Both\./);
+  assert.notEqual(runlist(two, ['use']).status, 0, 'picked up once');
+
+  const plans = project({ config: null });
+  put(plans.main, 'docs/x.md', '---\r\ntype: plan\r\nstatus: active\r\n---\r\n\r\n# X\r\n');
+  ok(save(plans.two, 'fresh'));
+  assert.ok(!existsSync(path.join(plans.main, 'runlist.config.mjs')));
 });
 
 test('an exact name goes before a similar one, in either place', () => {

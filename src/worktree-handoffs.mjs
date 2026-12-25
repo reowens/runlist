@@ -86,6 +86,8 @@ function holdsPlans(top) {
   const usual = ['plans', 'docs/plans'].map(name => path.join(top, ...name.split('/')));
   if (usual.some(folder => promptFiles(folder, null).some(file => isPlan(path.join(folder, file))))) return true;
   const found = spawnSync('git', ['grep', '--no-color', '--untracked', '--no-exclude-standard', '-lzE', '^type:.*plan', '--', ':(glob)**/*.md', ':(exclude,glob)**/node_modules/**'], { cwd: top, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  // 1 is nothing found. Without an answer, leave the main checkout alone.
+  if (found.status !== 0 && found.status !== 1) return true;
   return (found.stdout ?? '').split('\0').filter(Boolean).some(file => isPlan(path.join(top, file)));
 }
 
@@ -434,8 +436,9 @@ export async function committedPromptCommand(config, promptFolder, argv, { files
   const legacy = path.join(worktree, LEGACY_PROMPT_DIR);
   const inLegacy = file.startsWith(legacy + path.sep) && !samePath(legacy, path.join(worktree, path.relative(config.checkout.main, promptFolder)));
   if (inLegacy && changes) {
-    const [moved] = await bringPrompts(config, () => promptsInWorktree(config, promptFolder).committed.filter(item => item.file === file));
-    return moved ? { config, args: args.map(arg => arg === file ? moved.target : arg), file: moved.target } : null;
+    const wanted = new Set([...args, file]);
+    const moved = new Map((await bringPrompts(config, () => promptsInWorktree(config, promptFolder).committed.filter(item => wanted.has(item.file) && item.file.startsWith(legacy + path.sep)))).map(item => [item.source, item.target]));
+    return moved.has(file) ? { config, args: args.map(arg => moved.get(arg) ?? arg), file: moved.get(file) } : null;
   }
   const branch = inLegacy
     ? await resolveConfig(process.cwd(), path.join(worktree, CONFIG_FILENAMES[0]), { anchor: worktree, exports: { mode: 'handoffs', root: LEGACY_PROMPT_DIR, promptTracking: 'untracked' } })
@@ -468,8 +471,13 @@ function movePrompts(config, promptFolder, stamp, list) {
   });
 }
 
-/** Move those an older runlist left here. */
-export async function bringLeftPrompts(config) {
+/**
+ * Move those an older runlist left here. A save would replace one it has just
+ * moved, unread, in a project that keeps one handoff. Where this worktree has
+ * no config, the older runlist kept both, so a save leaves them for a pickup.
+ */
+export async function bringLeftPrompts(config, { saving = false } = {}) {
+  if (saving && !CONFIG_FILENAMES.some(name => existsSync(path.join(config.checkout.worktree, name)))) return [];
   const { promptDirectory } = await import('./new.mjs');
   return bringPrompts(config, () => promptsLeftInWorktree(config, promptDirectory(config)));
 }
