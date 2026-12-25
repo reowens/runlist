@@ -10,6 +10,7 @@ import { authorizeManagedSource } from './managed-path.mjs';
 import { stateDir } from './naming.mjs';
 import { preparePromptDocument, promptDirectory } from './new.mjs';
 import { availableSessionId, sessionProcessOwner } from './pickup.mjs';
+import { originLabel, promptOrigin, savedHere } from './worktree-handoffs.mjs';
 import { asString, die, isArchivedPath, nowIso, relTime, toRepoPath, warn } from './util.mjs';
 
 // `handoffs: 'single'`: a handoffs-only project that keeps one saved handoff.
@@ -17,6 +18,7 @@ import { asString, die, isArchivedPath, nowIso, relTime, toRepoPath, warn } from
 // Only a pending handoff of the session itself counts. A subagent's handoff
 // belongs to its parent's, a held prompt was set aside on purpose, and neither
 // is replaced. Projects that use plans keep the list, one handoff per plan.
+// Each worktree of the project keeps one of its own (src/worktree-handoffs.mjs).
 
 export { isWaitingHandoff, keepsOneHandoff };
 
@@ -49,7 +51,10 @@ function pendingChildren(config) {
   return count;
 }
 
-/** The pending handoffs a save would replace: normally none or one. */
+/**
+ * The pending handoffs: normally none or one, and one more for each other
+ * worktree of the project. A save replaces only this checkout's (`own`).
+ */
 export function pendingSingleHandoffs(config) {
   const found = [];
   for (const { file, repoPath, fileName, source } of livePromptFiles(config)) {
@@ -57,10 +62,24 @@ export function pendingSingleHandoffs(config) {
     const { frontmatter, body } = extractFrontmatter(source);
     const fm = parseSimpleFrontmatter(frontmatter ?? '');
     const plan = asString(fm.plan) || null;
-    const about = [asString(fm.created) ? `saved ${relTime(asString(fm.created))}` : null, plan ? planNote(plan, config) : null].filter(Boolean).join('; ');
-    found.push({ file, repoPath, name: path.basename(file, '.md'), line: `  ${repoPath}${about ? `  (${about})` : ''}`, source, body });
+    const origin = promptOrigin(source);
+    const own = savedHere(origin, config);
+    const about = [own ? null : originLabel(origin), asString(fm.created) ? `saved ${relTime(asString(fm.created))}` : null, plan ? planNote(plan, config) : null].filter(Boolean).join('; ');
+    found.push({ file, repoPath, name: path.basename(file, '.md'), line: `  ${repoPath}${about ? `  (${about})` : ''}`, source, body, origin, own });
   }
   return found.sort((a, b) => a.repoPath.localeCompare(b.repoPath));
+}
+
+/** The pending handoffs of one checkout that has several, or null: only that needs settling. */
+export function severalFromOneCheckout(pending) {
+  const groups = new Map();
+  for (const item of pending) groups.set(item.origin.id, [...(groups.get(item.origin.id) ?? []), item]);
+  return [...groups.values()].find(group => group.length > 1) ?? null;
+}
+
+/** Nothing of this checkout's waits, and several others do: the user says which. */
+export function severalElsewhereMessage(pending, nothing = 'Nothing resumed') {
+  return `${nothing}: ${pending.length} handoffs are waiting, saved in other checkouts of this project:\n${pending.map(item => item.line).join('\n')}\nAsk the user which one to resume, then run \`runlist use <name>\`.`;
 }
 
 const SETTLE = 'read them with `runlist prompts show <name>`, ask the user which one to keep, and archive the others with `runlist prompts archive <name>`.';
@@ -79,7 +98,7 @@ function report(config) {
   const pending = pendingSingleHandoffs(config);
   if (!pending.length) return 'None waiting.\n';
   const lines = pending.map(item => item.line);
-  if (pending.length === 1) return `1 waiting:\n${lines[0]}\n`;
+  if (!severalFromOneCheckout(pending)) return `${pending.length} waiting:\n${lines.join('\n')}\n`;
   return `${pending.length} waiting:\n${lines.join('\n')}\n${keepsOneHandoff(config)
     ? `This project keeps one saved handoff, so the next save is refused until one is left: ${SETTLE}`
     : `To keep only one here: ${SETTLE} Then run \`runlist config set handoffs single\`.`}\n`;
@@ -87,8 +106,8 @@ function report(config) {
 
 // Which session saved the handoff that is waiting. Local state: it says
 // something only about sessions on this machine.
-function saverFile(config) {
-  return path.join(stateDir(config.repoRoot), 'saved-handoff.json');
+function saverFile(config, id = config.checkout?.id) {
+  return path.join(stateDir(config.repoRoot), id ? `saved-handoff-${id}.json` : 'saved-handoff.json');
 }
 
 function recordSaver(config, repoPath) {
@@ -126,12 +145,15 @@ function freeArchivePath(file, config) {
  */
 export function saveSingleHandoff({ name, body, parentPrompt = null, sameContent = () => false }, config, { replace = false, dryRun = false, testHooks } = {}) {
   const save = () => {
-    const pending = pendingSingleHandoffs(config);
+    const waiting = pendingSingleHandoffs(config);
+    const pending = waiting.filter(item => item.own);
     if (pending.length > 1) die(severalHandoffsMessage(pending));
     const old = pending[0] ?? null;
     const target = preparePromptDocument(name, body, config, { parentPrompt, dryRun: true });
     const samePath = old && path.resolve(old.file) === path.resolve(target.filePath);
     if (!samePath && existsSync(target.filePath)) {
+      const other = waiting.find(item => path.resolve(item.file) === path.resolve(target.filePath));
+      if (other) die(`Nothing saved: a handoff named ${other.name} is waiting from another checkout of this project (${originLabel(other.origin)}). Choose another name.`);
       die(`Nothing saved: ${target.repoPath} exists and is not a waiting handoff. Choose another name.`);
     }
     if (samePath && sameContent(old)) return { path: old.repoPath, replaced: null, alreadyCurrent: true };
@@ -142,7 +164,7 @@ export function saveSingleHandoff({ name, body, parentPrompt = null, sameContent
       return { path: target.repoPath, alreadyCurrent: false, replaced: old ? { from: old.repoPath, to: toRepoPath(freeArchivePath(old.file, config), config.repoRoot) } : null };
     }
     // Nothing was saved here before on this machine: baton says how it works.
-    const first = !old && !existsSync(saverFile(config));
+    const first = !old && !existsSync(saverFile(config)) && !existsSync(saverFile(config, null));
     testHooks?.beforeSingleHandoffWrite?.();
     const { content } = preparePromptDocument(name, body, config, { parentPrompt });
     const creation = { path: target.filePath, content };

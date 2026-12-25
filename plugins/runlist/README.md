@@ -67,8 +67,9 @@ Everything stays where Claude is working, which is your own computer unless you 
 a cloud session:
 
 - Notes in `docs/prompts/` and a small `runlist.config.mjs`, in your project. Saving
-  a note never commits it. A cloud session's copy of the project is temporary, so
-  commit the note there if you want to keep it.
+  a note never commits it. In a Git worktree, notes go to the project's main folder,
+  so they outlast the worktree. A cloud session's copy of the project is temporary, so
+  commit and push the note there if you want to keep it.
 - Local working state in `.runlist/`, in your project, which Git ignores.
 - Two logs in `~/.claude/logs/`, for finding problems: commands that failed, and
   actions the check above stopped or warned about. They hold the command, the project

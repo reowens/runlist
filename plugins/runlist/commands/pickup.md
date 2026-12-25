@@ -20,6 +20,11 @@ Resume saved work. The user's `/runlist:pickup` is the request to consume a hand
   handoffs to the session that reads them.
 - With several pending prompts: list their names from the
   compact survey. Ask which one to resume; never consume the oldest by default.
+- When the startup hint or a refusal names handoffs saved in other checkouts of
+  the project, ask which one, by branch. A name is enough: `runlist use <name>`.
+- A handoff that starts with "This work is on branch …" was saved in another
+  worktree. Tell the user where the work is and ask whether to continue there or
+  here before changing files.
 - With none pending: say there are no pending handoffs. In a project that
   uses plans, point to `runlist plans` for in-flight plans; if it says planning
   is off, there is nothing more to resume.

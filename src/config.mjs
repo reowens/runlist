@@ -616,7 +616,9 @@ export function locateConfig(cwd, explicitConfigPath) {
 // `options.exports` stands in for a config file that does not exist yet (a
 // dry-run of the handoffs config baton would create); `options.overrides`
 // replaces exports of the file that does (setup previewing a planning upgrade).
-// Both are internal: neither writes anything.
+// Both are internal: neither writes anything. `options.anchor` roots the
+// project at another folder than the config's own (a linked worktree's config,
+// applied to its main checkout: src/worktree-handoffs.mjs).
 export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
   const located = locateConfig(cwd, explicitConfigPath);
   const virtual = Boolean(options.exports && explicitConfigPath);
@@ -626,6 +628,7 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
     configDir = path.dirname(configPath);
     repoRoot = locateConfig(configDir).repoRoot;
   }
+  if (options.anchor) configDir = repoRoot = path.resolve(options.anchor);
 
   let userConfig = {};
   let hooks = {};

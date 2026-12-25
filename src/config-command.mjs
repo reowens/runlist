@@ -39,9 +39,9 @@ function manualSetting(key, configPath) {
 async function assertHandoffsChange(value, config) {
   if (config.mode !== 'handoffs') throw new Error('handoffs applies to a project that saves handoffs only. This one uses plans, and each plan can have its own handoff. No changes were made.');
   if (value !== 'single') return;
-  const { pendingSingleHandoffs, severalHandoffsMessage } = await import('./single-handoff.mjs');
-  const pending = pendingSingleHandoffs(config);
-  if (pending.length > 1) throw new Error(severalHandoffsMessage(pending, 'Nothing changed', 'one handoff can be kept only when one is left'));
+  const { pendingSingleHandoffs, severalFromOneCheckout, severalHandoffsMessage } = await import('./single-handoff.mjs');
+  const pending = severalFromOneCheckout(pendingSingleHandoffs(config));
+  if (pending) throw new Error(severalHandoffsMessage(pending, 'Nothing changed', 'one handoff can be kept only when one is left'));
 }
 
 function checkSyntax(content, key) {

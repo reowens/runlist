@@ -66,6 +66,20 @@ planning on removes the `handoffs` line. Turning it off rewrites only a config
 runlist generated: a new shape in `init`'s or setup's output has to be added to
 `GENERATED` there.
 
+**Handoffs across worktrees.** In handoffs mode every linked worktree is the same
+project as its main checkout (`src/worktree-handoffs.mjs`; `src/main-checkout.mjs`
+finds it from Git's files, no process). The dispatcher passes the resolved config
+through `shareHandoffs`, which roots it at the main checkout, so prompts, locks and
+`.runlist/` are shared, and sets `config.checkout`. Setup, init, an explicit
+`--config`, and a planning or `tracked` config on either side stay per checkout. A
+prompt saved in a worktree carries `worktree:` (an id in that worktree's own
+`.runlist/`, so a new worktree at an old path is another one) and `branch:`; no
+`worktree:` means the main checkout. Anything that counts, replaces or picks a
+waiting handoff compares origins with `savedHere`. A save that cannot write the main
+checkout refuses: never fall back to the worktree, which is where handoffs get
+deleted. Hooks read `cwd` from their input, because Desktop runs them in the main
+checkout.
+
 The rules that keep it safe, and where each one lives:
 - **The prompt folder is often the user's.** In handoffs mode runlist manages
   only `type: prompt` files there, and only there (a typed prompt elsewhere is

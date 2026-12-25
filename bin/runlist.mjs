@@ -1694,12 +1694,13 @@ Usage (write the resume to a file first, then pick the form that matches):
   Baton prints the prompt name it saved, as its last line too, and, in plan mode, the git commit to run.
 
 No setup needed: in a Git repository with no runlist config, the first saved
-prompt also creates a handoffs-only runlist.config.mjs at the worktree root,
+prompt also creates a handoffs-only runlist.config.mjs at the project's top,
 with prompts in docs/prompts/ (planning stays off until \`runlist setup\`).
 Such a project keeps one saved handoff: the next baton archives the last and
 names it, and refuses without --replace when another open session saved it.
 \`runlist config set handoffs list\` keeps each one, as a project whose handoffs
-were already waiting does. Outside Git, \`runlist setup --handoffs --yes\` sets
+were already waiting does. In a Git worktree the handoff is kept in the project's
+main checkout, one for each worktree, so it outlasts the worktree. Outside Git, \`runlist setup --handoffs --yes\` sets
 up the folder first.
 Prompts an older runlist saved in a root prompts/ move to docs/prompts/ first,
 in one line of output (--dry-run lists the moves); a name collision there
@@ -2324,6 +2325,9 @@ function positionalTypeSelector(command, args) {
 // The verbs that can change a document, for the carry that runs before them
 // in a repository with no config (src/handoffs-mode.mjs carryBeforeChange).
 const DOCUMENT_CHANGES = new Set(['parent', 'use', 'next', 'archive', 'set', 'tick', 'status', 'bulk', 'bulk-tag', 'touch', 'rename', 'migrate', 'fix-refs', 'sync-status', 'fix-membership', 'record', 'decision', 'question']);
+function savesPrompts(command, args) {
+  return command === 'baton' || (command === 'new' && args.find(arg => !arg.startsWith('-')) === 'prompt');
+}
 function changesDocuments(command, args) {
   if (DOCUMENT_CHANGES.has(command)) return true;
   if (command === 'prompts') return ['use', 'resume', 'next', 'archive', 'link', 'hold', 'shelve', 'unhold', 'unshelve'].includes(args[0]);
@@ -2559,6 +2563,20 @@ async function main() {
     return;
   }
 
+  // In a Desktop worktree session a hook runs in the main checkout, and only
+  // its input names the folder Claude works in. Commands run there, so the
+  // hook answers for that folder. Outside a hook nothing is read: a session's
+  // own `runlist hud` may have an input that never ends.
+  let hookInput = null;
+  if (command === 'guard' || (command === 'hud' && (restArgs.includes('--prompt-submit') || (process.env.CLAUDE_PLUGIN_ROOT && !process.stdin.isTTY)))) {
+    const { readHookStdin } = await import('../src/guard.mjs');
+    hookInput = await readHookStdin(command === 'guard' || restArgs.includes('--prompt-submit') ? {} : { timeout: 500 });
+    try {
+      const { cwd } = JSON.parse(hookInput);
+      if (typeof cwd === 'string' && path.isAbsolute(cwd) && path.resolve(cwd) !== process.cwd()) process.chdir(cwd);
+    } catch { /* no input, or a folder that is gone: this one */ }
+  }
+
   // A folder of repositories (src/workspace.mjs): with no repository config
   // here, a workspace config at or above this folder runs the command in the
   // member that owns it. Inside any repository nothing changes.
@@ -2566,7 +2584,7 @@ async function main() {
     const { workspaceAt, findWorkspaceFile, loadWorkspace, runWorkspace, runWorkspaceSummary } = await import('../src/workspace.mjs');
     const workspaceFile = workspaceAt(process.cwd());
     if (workspaceFile) {
-      process.exitCode = await runWorkspace(workspaceFile, command, [...globalFlagArgs(), ...restArgs]);
+      process.exitCode = await runWorkspace(workspaceFile, command, [...globalFlagArgs(), ...restArgs], { input: hookInput ?? '' });
       return;
     }
     if (command === 'workspace') {
@@ -2584,6 +2602,12 @@ async function main() {
   let config;
   try {
     config = await resolveConfig(process.cwd(), explicitConfig);
+    // A linked worktree of a handoffs-only project shares its main checkout's
+    // handoffs. Setup and init change the checkout they run in.
+    if (!explicitConfig && !['setup', 'init'].includes(command)) {
+      const { shareHandoffs } = await import('../src/worktree-handoffs.mjs');
+      config = await shareHandoffs(config, process.cwd());
+    }
   } catch (err) {
     if (command === 'guard') {
       process.stdout.write('{}\n');
@@ -2665,6 +2689,16 @@ async function main() {
     restArgs = validateCommandArgs(command, restArgs, { preset: Boolean(config.presets[command]) });
   } catch (err) {
     die(err.message);
+  }
+
+  // Sharing handoffs with the main checkout: say so before anything changes if
+  // it cannot be written, and bring along what an older runlist saved here.
+  if (config.checkout && !effectiveDryRun && (changesDocuments(command, restArgs) || savesPrompts(command, restArgs))) {
+    const { assertMainWritable, moveLeftPrompts } = await import('../src/worktree-handoffs.mjs');
+    const { markOrigin, promptDirectory } = await import('../src/new.mjs');
+    assertMainWritable(config.checkout.main);
+    const moved = moveLeftPrompts(config, promptDirectory(config), source => markOrigin(source, config));
+    if (moved.length) process.stderr.write(`Moved ${moved.length === 1 ? 'a handoff' : `${moved.length} handoffs`} saved in this worktree to the project's main folder, ${config.checkout.main}: ${moved.join(', ')}\n`);
   }
 
   // Before any config, prompts an older runlist saved in the root prompts/
@@ -2916,12 +2950,11 @@ async function main() {
   // Lifecycle commands
   if (command === 'hud' && restArgs.includes('--prompt-submit')) {
     const { runPromptSubmitHud } = await import('../src/hud.mjs');
-    const { readHookStdin } = await import('../src/guard.mjs');
-    await runPromptSubmitHud(config, { readStdin: readHookStdin });
+    await runPromptSubmitHud(config, { readStdin: async () => hookInput });
     return;
   }
   if (command === 'hud') { const { runHud } = await import('../src/hud.mjs'); runHud(restArgs, config); return; }
-  if (command === 'guard') { const { runGuard } = await import('../src/guard.mjs'); await runGuard(restArgs, config, { dryRun }); return; }
+  if (command === 'guard') { const { runGuard } = await import('../src/guard.mjs'); await runGuard(restArgs, config, { dryRun, input: hookInput }); return; }
   if (command === 'update') { const { runUpdate } = await import('../src/update.mjs'); await runUpdate(restArgs, config, { dryRun, verbose }); return; }
   if (command === 'install') { const { runInstall } = await import('../src/install.mjs'); runInstall(restArgs, config, { dryRun }); return; }
   if (command === 'errors') { const { runErrors } = await import('../src/errors-read.mjs'); runErrors(restArgs); return; }

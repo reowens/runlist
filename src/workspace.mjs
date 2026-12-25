@@ -4,7 +4,7 @@
 // root and containment. Reads with no owner run in every member and print each
 // member's output under its name. Nothing here widens a member's containment:
 // a member's command is the ordinary CLI started in that member's folder.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
@@ -225,17 +225,18 @@ export async function runWorkspaceSummary(ws, { json = false } = {}) {
   return 0;
 }
 
-// The hook guard reads the tool call on stdin; it is checked by the member
-// that owns the file the tool touches, and allowed when no member does.
-function runGuard(ws, cwd, args) {
-  let input = '';
-  try { input = readFileSync(0, 'utf8'); } catch { /* no stdin */ }
+// The tool call the hook guard was given (`input`, read by the dispatcher) is
+// checked by the member that owns the file the tool touches, and allowed when no
+// member does. The member is told its own folder: with this one, its guard would
+// answer for the workspace again.
+function runGuard(ws, cwd, args, input) {
   let target = null;
   try {
     const payload = JSON.parse(input || '{}');
     const tool = payload.tool_input ?? {};
     const file = tool.file_path ?? tool.path ?? tool.notebook_path ?? null;
     if (typeof file === 'string') target = ownerOfPath(ws, payload.cwd || cwd, file)?.member ?? null;
+    if (target) input = JSON.stringify({ ...payload, cwd: target.dir });
   } catch { /* unreadable payload: allow */ }
   if (!target || target.problem || !target.configPath) {
     process.stdout.write('{}\n');
@@ -250,14 +251,14 @@ function refuse(ws, command, why) {
 }
 
 // Runs `command` for the workspace at `file`. Returns the exit code.
-export async function runWorkspace(file, command, rawArgs, { cwd = process.cwd() } = {}) {
+export async function runWorkspace(file, command, rawArgs, { cwd = process.cwd(), input = '' } = {}) {
   const ws = await loadWorkspace(file);
   const name = canonicalCommand(command) ?? command;
   const { repo, rest } = splitRepo(rawArgs);
   const json = rest.includes('--json');
 
   if (name === 'workspace') return runWorkspaceSummary(ws, { json });
-  if (name === 'guard') return runGuard(ws, cwd, rest);
+  if (name === 'guard') return runGuard(ws, cwd, rest, input);
 
   if (repo) {
     const member = byName(ws, repo);

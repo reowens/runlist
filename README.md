@@ -95,6 +95,11 @@ What works:
   reads one without consuming it.
 - `runlist check` checks the saved handoffs, and `runlist doctor` says which are
   waiting.
+- Git worktrees share the project's handoffs: they are kept in the main folder's
+  `docs/prompts/`, so deleting a worktree does not delete them. Each worktree
+  keeps one of its own, and a handoff picked up somewhere else says which branch
+  and folder its work is in. Projects that use plans, or commit their handoffs
+  (`promptTracking: 'tracked'`), keep them in each checkout.
 - One saved handoff is kept. A second one waiting, from a pull say, stops the
   next save until you say which to keep. To keep every handoff until it is
   resumed, run `runlist config set handoffs list`; `single` switches back once at

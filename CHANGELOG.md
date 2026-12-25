@@ -2,6 +2,17 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- Handoffs work across Git worktrees, in projects that use Runlist for handoffs only. A handoff saved in a worktree is kept in the project's main folder, so any other worktree can pick it up, and deleting the worktree no longer deletes it.
+  - Each worktree keeps its own waiting handoff. Saving in one never replaces another's; before, it could when the config was not committed.
+  - Picking up takes this worktree's own handoff first, then the only other one. With several it lists them with their branches, and you choose.
+  - A handoff saved elsewhere starts with the branch and folder its work is in, or says that the worktree is gone.
+  - Handoffs already saved in a worktree move to the main folder with the next save or pickup there. `runlist doctor` lists them.
+  - A session that may not write to the main folder, such as a sandboxed one, is told so instead of saving where the handoff would be lost.
+  - Projects that use plans or commit their handoffs are unchanged.
+- Session start answers for the worktree in Claude Desktop, where hooks run in the main folder.
+
 ## 0.124.0 — 2026-12-24
 
 - On Windows without Git Bash, the Claude Code plugin's file check can no longer stop Claude from reading, editing or running commands when it cannot start. The plugin still needs Git for Windows to work there, and its README now says so.

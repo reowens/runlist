@@ -501,7 +501,7 @@ export function evaluateGuard(payload, config, deps = {}) {
   return null;
 }
 
-export function readHookStdin() {
+export function readHookStdin({ timeout = 2000 } = {}) {
   return new Promise((resolve) => {
     let data = '';
     try {
@@ -513,7 +513,7 @@ export function readHookStdin() {
       // timer can't hold the event loop open — without it every guard
       // invocation lingered the full 2s AFTER answering, which added ~2s of
       // dead latency to every guarded tool call in every session.
-      setTimeout(() => resolve(data), 2000).unref();
+      setTimeout(() => resolve(data), timeout).unref();
     } catch {
       resolve(data);
     }
@@ -540,7 +540,7 @@ function emit(result) {
 export async function runGuard(argv, config, opts = {}) {
   let payload = {};
   try {
-    const raw = await readHookStdin();
+    const raw = opts.input ?? await readHookStdin();
     if (raw && raw.trim()) payload = JSON.parse(raw);
   } catch {
     payload = {};

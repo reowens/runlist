@@ -121,6 +121,9 @@ describe('workspace folder', () => {
     const file = path.join(top, 'app/docs/plans/app-first.md');
     const denied = run(['guard'], top, JSON.stringify({ tool_name: 'Edit', tool_input: { file_path: file, old_string: 'status: active', new_string: 'status: planned' } }));
     ok(denied.stdout.includes('"permissionDecision":"deny"'), denied.stdout);
+    // Claude Code names the session's folder in the input: here, the workspace itself.
+    const named = run(['guard'], top, JSON.stringify({ cwd: top, tool_name: 'Edit', tool_input: { file_path: file, old_string: 'status: active', new_string: 'status: planned' } }));
+    ok(named.stdout.includes('"permissionDecision":"deny"'), named.stdout);
     const other = run(['guard'], top, JSON.stringify({ tool_name: 'Read', tool_input: { file_path: '/etc/hosts' } }));
     strictEqual(other.stdout.trim(), '{}');
   });

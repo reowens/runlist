@@ -383,22 +383,27 @@ describe('the first baton writes only into the Git worktree it is in', () => {
     } finally { rmSync(other, { recursive: true, force: true }); }
   });
 
-  it('still sets up a linked worktree at its own top', () => {
+  it('sets up the main checkout from a linked worktree, where deleting it leaves the handoff', () => {
     put('seed.txt', 'seed\n');
     git(repo, 'add', 'seed.txt');
     gitCommit(repo);
     const linked = path.join(home, 'linked');
     git(repo, 'worktree', 'add', '-q', '-b', 'scratch', linked);
     ok(['baton', 'exporter', draft()], { cwd: linked });
-    assert.ok(existsSync(path.join(linked, 'runlist.config.mjs')) && existsSync(path.join(linked, 'docs/prompts/resume-exporter.md')));
-    assert.ok(!has('runlist.config.mjs'));
+    assert.ok(has('runlist.config.mjs') && has('docs/prompts/resume-exporter.md'));
+    assert.ok(!existsSync(path.join(linked, 'runlist.config.mjs')) && !existsSync(path.join(linked, 'docs')));
   });
 });
 
 describe('a copy of a handoffs-only project has the config but no prompt folder', () => {
   const copies = {
     'a clone': target => git(home, 'clone', '-q', repo, target),
-    'a new worktree': target => git(repo, 'worktree', 'add', '-q', '-b', 'copy', target),
+    // A worktree beside a main checkout has that one's handoffs (test/worktree-handoffs.test.mjs);
+    // one of a bare repository has no main checkout to keep them in.
+    'a worktree of a bare repository': target => {
+      git(home, 'clone', '-q', '--bare', repo, path.join(home, 'bare.git'));
+      git(path.join(home, 'bare.git'), 'worktree', 'add', '-q', '-b', 'copy', target);
+    },
   };
   for (const [name, make] of Object.entries(copies)) {
     it(`${name} reads as no handoffs, and its first save makes the folder`, () => {

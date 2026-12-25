@@ -9,6 +9,7 @@ import { normalizeStringList, resolveRefPath, toRepoPath, die, warn, nowIso, emi
 import { green, dim, bold } from './color.mjs';
 import { isInteractive, promptText } from './prompt.mjs';
 import { assertPlanArchivable, regenIndex } from './lifecycle.mjs';
+import { originFields } from './worktree-handoffs.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter, normalizeEol } from './frontmatter.mjs';
 import { hubOrderConflict } from './hub.mjs';
 import { authorizeManagedDestination } from './managed-path.mjs';
@@ -323,7 +324,7 @@ function mergeBodyFrontmatter(scaffoldFm, overrides, cliType) {
     const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const re = new RegExp(`^${escaped}:.*(\\n[ \\t]+.*)*`, 'm');
     if (re.test(fm)) {
-      fm = fm.replace(re, serialized);
+      fm = fm.replace(re, () => serialized);
     } else {
       appended.push(serialized);
     }
@@ -479,6 +480,15 @@ function bindPromptParent(content, parentPrompt) {
   return `---\n${mergeBodyFrontmatter(frontmatter, { parent_prompt: parentPrompt }, 'prompt')}\n---\n${body}`;
 }
 
+// A prompt saved in a linked worktree says which one (src/worktree-handoffs.mjs).
+export function markOrigin(content, config) {
+  const origin = originFields(config);
+  if (!origin) return content;
+  const { frontmatter, body } = extractFrontmatter(content);
+  if (!frontmatter) throw new Error('Prompt template must return frontmatter to record its worktree.');
+  return `---\n${mergeBodyFrontmatter(frontmatter, origin, 'prompt')}\n---\n${body}`;
+}
+
 export function preparePromptDocument(name, bodyInput, config, { plan = null, parentPrompt = null, dryRun = false } = {}) {
   const template = resolveTemplate('prompt', config);
   const typeStatuses = config.typeStatuses?.get('prompt');
@@ -511,7 +521,7 @@ export function preparePromptDocument(name, bodyInput, config, { plan = null, pa
     if (plan) fm = mergeBodyFrontmatter(fm, { plan }, 'prompt');
     content = `---\n${fm}\n---\n${template.body(title, ctx)}`;
   }
-  return { slug, filePath, repoPath: toRepoPath(filePath, config.repoRoot), content: bindPromptParent(content, parentPrompt) };
+  return { slug, filePath, repoPath: toRepoPath(filePath, config.repoRoot), content: markOrigin(bindPromptParent(content, parentPrompt), config) };
 }
 
 // Resolve one `--runlist` token to a scaffolded child plan: a bare slug becomes
@@ -1129,7 +1139,7 @@ export async function runNew(argv, config, opts = {}) {
   // save replaces it, so this names that instead of choosing for the user.
   if (typeName === 'prompt' && !opts.handoffsPlanned && keepsOneHandoff(config)) {
     const { pendingSingleHandoffs } = await import('./single-handoff.mjs');
-    const waiting = pendingSingleHandoffs(config);
+    const waiting = pendingSingleHandoffs(config).filter(item => item.own);
     if (waiting.length) die(`Nothing saved: this project keeps one saved handoff, and ${waiting[0].repoPath} is waiting.\nTo save over it (the old one is archived): runlist baton <slug> @<draft-file>\nTo keep both, and any more: runlist config set handoffs list, then rerun.`);
   }
 
@@ -1269,7 +1279,7 @@ export async function runNew(argv, config, opts = {}) {
     return;
   }
 
-  if (typeName === 'prompt') content = bindPromptParent(content, opts.parentPrompt);
+  if (typeName === 'prompt') content = markOrigin(bindPromptParent(content, opts.parentPrompt), config);
 
   // Ensure parent dir exists (templates with `dir:` may target a new subdirectory)
   mkdirSync(path.dirname(filePath), { recursive: true });

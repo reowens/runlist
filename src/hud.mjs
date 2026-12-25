@@ -15,6 +15,7 @@ import { handoffNotDoneLine, pendingHandoffsForSession } from './handoff-record.
 import { actionablePromptStatuses, comparePromptDocs } from './status-metadata.mjs';
 import { isWaitingHandoff, keepsOneHandoff } from './handoffs-scope.mjs';
 import { handoffsAnchor, isHandoffsMode } from './handoffs-mode.mjs';
+import { originLabel, promptOrigin, promptsLeftInWorktree, savedHere } from './worktree-handoffs.mjs';
 
 export { actionablePromptStatuses } from './status-metadata.mjs';
 
@@ -506,8 +507,40 @@ export async function runPromptSubmitHud(config, { readStdin, cwd = process.cwd(
   } else if (isPickupAsk(prompt)) {
     let prompts;
     try { prompts = findActionablePromptsInPromptDir(config); } catch { return; }
-    if (prompts.length) process.stdout.write(`[runlist] Pickup: ${pendingPromptsLine(prompts, { pickup: true, planning: !isHandoffsMode(config), single: keepsOneHandoff(config) })}\n`);
+    if (prompts.length) process.stdout.write(`[runlist] Pickup: ${savedPromptsLine(config, prompts, { pickup: true })}\n`);
+    const left = leftInWorktreeLine(config);
+    if (left) process.stdout.write(`${left}\n`);
   }
+}
+
+// Prompts saved in other worktrees of this project wait in the same folder.
+// This checkout's own keep the wording above; the rest are named by branch, so
+// the session can ask which one is meant.
+export function savedPromptsLine(config, prompts, { pickup = false } = {}) {
+  const options = { pickup, planning: !isHandoffsMode(config), single: keepsOneHandoff(config) };
+  const items = prompts.map(repoPath => {
+    let source = '';
+    try { source = readFileSync(path.resolve(config.repoRoot, repoPath), 'utf8'); } catch { /* gone since it was listed */ }
+    return { repoPath, origin: promptOrigin(source) };
+  });
+  const elsewhere = items.filter(item => !savedHere(item.origin, config));
+  if (!elsewhere.length) return pendingPromptsLine(prompts, options);
+  const own = items.filter(item => savedHere(item.origin, config)).map(item => item.repoPath);
+  const n = elsewhere.length;
+  if (own.length) return `${pendingPromptsLine(own, options)} ${n} more ${n === 1 ? 'is' : 'are'} saved in other checkouts of this project; \`runlist prompts\` lists ${n === 1 ? 'it' : 'them'}.`;
+  if (n === 1) return `${pendingPromptsLine([elsewhere[0].repoPath], options)} It was saved in another checkout of this project (${originLabel(elsewhere[0].origin)}).`;
+  const names = elsewhere.slice(0, 5).map(item => `${path.basename(item.repoPath, '.md')} (${originLabel(item.origin)})`).join(', ');
+  return `${n} handoffs saved in other checkouts of this project: ${names}${n > 5 ? `, +${n - 5} more` : ''}. ${pickup ? 'If the user is asking to resume saved work, ask' : 'When the user asks to resume, ask'} which one, then \`runlist use <name>\`.`;
+}
+
+// Saved in this worktree by an older runlist; the next save or pickup moves them.
+function leftInWorktreeLine(config) {
+  if (!config.checkout) return null;
+  try {
+    const left = promptsLeftInWorktree(config, promptDirectory(config));
+    if (!left.length) return null;
+    return `[runlist] ${left.length === 1 ? 'A handoff' : `${left.length} handoffs`} saved in this worktree by an older runlist (${left.map(item => path.basename(item.name, '.md')).join(', ')}): when the user asks to resume, \`runlist use\` moves ${left.length === 1 ? 'it' : 'them'} to the project's main folder and loads ${left.length === 1 ? 'it' : 'one'}.`;
+  } catch { return null; }
 }
 
 // A count, not names: a queue of dozens printed a dozen names nobody asked
@@ -603,8 +636,10 @@ export function runHud(argv, config) {
   const intro = handoffIntroLine(config, hud);
   if (intro) process.stdout.write(dim(intro) + '\n');
   const queue = [];
-  if (hud.prompts.length > 0) queue.push(pendingPromptsLine(hud.prompts, { single: keepsOneHandoff(config) }));
+  if (hud.prompts.length > 0) queue.push(savedPromptsLine(config, hud.prompts));
   if (queue.length) process.stdout.write(yellow(`[runlist] ${queue.join(' ')}`) + '\n');
+  const left = leftInWorktreeLine(config);
+  if (left) process.stdout.write(yellow(left) + '\n');
   if (hud.owned && hud.owned.via === 'ownership') {
     process.stdout.write(yellow(`[runlist] in-session (yours): ${hud.owned.path} — continue it; hand off with \`runlist baton @<draft-file>\` before stopping.`) + '\n');
   }

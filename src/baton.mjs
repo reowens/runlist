@@ -12,6 +12,7 @@ import { mutateFileSet } from './atomic-mutation.mjs';
 import { assertPlanMutationAuthorized, authoritativeSessionId, listOwnedPlans, readPlanOwnership } from './pickup.mjs';
 import { builtinHandoffTemplate, parentPromptName } from './prompt-handoff.mjs';
 import { readTemplateStore, templateFile } from './template-store.mjs';
+import { originLabel, promptOrigin, savedHere } from './worktree-handoffs.mjs';
 import { isGitIgnored, gitCommitPaths, literalGitPathspec } from './git.mjs';
 import { keepsOneHandoff, saveSingleHandoff } from './single-handoff.mjs';
 import { assertPublishedPromptFolder, carriedOnto, carryLegacyPrompts, existsAfterCarry, isHandoffsMode, planHandoffsConfig, publishHandoffsConfig, readsAsHandoffsOnly } from './handoffs-mode.mjs';
@@ -290,6 +291,11 @@ export async function runBaton(argv, config, opts = {}) {
         const alternate = toRepoPath(alternatePromptPath, config.repoRoot);
         if (!pending.includes(alternate)) pending.push(alternate);
       }
+    }
+    // Another worktree's handoff is never this one's to replace, whatever its name.
+    for (const candidate of carriedHere ? [] : pending) {
+      const origin = promptOrigin(readFileSync(path.resolve(config.repoRoot, candidate), 'utf8'));
+      if (!planPath && !savedHere(origin, config)) die(`Nothing saved: a handoff named ${path.basename(candidate, '.md')} is waiting from another checkout of this project (${originLabel(origin)}). Choose another name.`);
     }
     if (!replace) {
       if (pending.length) refusePendingHandoff(pending);
@@ -630,9 +636,10 @@ export async function runBaton(argv, config, opts = {}) {
   // The first save here is somebody's first look at runlist: say what happened
   // and how to come back, before the notes for the agent.
   if (!dryRun && !subagent && (handoffsLine || singleSave?.first)) {
-    process.stderr.write(`\n${green('Saved your place')}: ${createdSlug.replace(/^resume-/, '')}\nNext time, say "pick up where we left off" in this folder.\n${single ? `Runlist keeps one saved place here. Saving again replaces it, and the old one moves to ${toRepoPath(path.join(promptDirectory(config), config.archiveDir), config.repoRoot)}/.\n` : ''}${handoffsLine ? `\n${handoffsLine}\n` : ''}`);
+    process.stderr.write(`\n${green('Saved your place')}: ${createdSlug.replace(/^resume-/, '')}${config.checkout ? ` (${config.checkout.branch ? `branch ${config.checkout.branch}` : 'this worktree'})` : ''}\nNext time, say "pick up where we left off" in this ${config.checkout ? 'project' : 'folder'}.\n${single ? `Runlist keeps one saved place ${config.checkout ? 'for each worktree' : 'here'}. Saving again replaces it, and the old one moves to ${toRepoPath(path.join(promptDirectory(config), config.archiveDir), config.repoRoot)}/.\n` : ''}${handoffsLine ? `\n${handoffsLine}\n` : ''}`);
   } else process.stderr.write(`\n${prefix}${green(verdict)}: ${createdSlug} (the next session's hud surfaces it — nothing to paste into chat)\n`);
   if (archivedPromptRepoPath) process.stderr.write(dim(`${prefix}Previous handoff preserved: ${archivedPromptRepoPath}\n`));
+  if (config.checkout) process.stderr.write(dim(`${prefix}Kept in the project's main folder, ${config.checkout.main}, so deleting this worktree does not delete it.\n`));
   // A session that resumed a plan-linked prompt owns that plan, and a bare
   // baton takes its name from it even when the work moved to another topic.
   if (operationResult.namedFrom === 'owned-plan') {

@@ -9,7 +9,7 @@ import { completePlanClaim, regenIndex, renderLifecycleMutation, runArchive } fr
 import { promptDirectory, runNew } from './new.mjs';
 import { green, dim, yellow } from './color.mjs';
 import { authorizeManagedSource } from './managed-path.mjs';
-import { isHandoffsMode, managesFile, outsideHandoffs, outsideHandoffsLine } from './handoffs-scope.mjs';
+import { isHandoffsMode, isWaitingHandoff, managesFile, outsideHandoffs, outsideHandoffsLine } from './handoffs-scope.mjs';
 import {
   adoptsUnclaimedPlan,
   authoritativeSessionId,
@@ -24,6 +24,7 @@ import { LEGACY_STATE_DIR, STATE_DIR } from './naming.mjs';
 import { formatPlanChanges, planChangesSince, summarizePlanChanges } from './plan-changes.mjs';
 import { groupPrompts, parentPromptName } from './prompt-handoff.mjs';
 import { mutateFileSet } from './atomic-mutation.mjs';
+import { originLabel, promptOrigin, savedHere, whereWorkIs } from './worktree-handoffs.mjs';
 
 // `resume` is an alias for `use` — agents reach for "resume" when continuing a
 // session; `use` reads as internal mechanics. Both names stay valid; the
@@ -168,7 +169,7 @@ function promptListIndex(config) {
     const source = readPromptHeader(file);
     const fm = parseSimpleFrontmatter(extractFrontmatter(source).frontmatter);
     if (asString(fm.type) === 'prompt') {
-      docs.push({ ...parseDocFile(file, config, { fast: true, source }), plan: asString(fm.plan) });
+      docs.push({ ...parseDocFile(file, config, { fast: true, source }), plan: asString(fm.plan), origin: promptOrigin(source) });
     }
   }
   return { docs };
@@ -248,8 +249,9 @@ function renderPromptQueueList(index, config) {
   const rows = visible.map(({ doc: p, children }) => {
     const { age, target, change } = freshness.get(p);
     const badge = children.length ? ` ${dim(childCount(children))}` : '';
+    const from = p.origin && !savedHere(p.origin, config) ? ` · ${originLabel(p.origin)}` : '';
     const note = children.length ? dim(`    children: ${childFreshness(children)}`) : null;
-    return { slug: path.basename(p.path, '.md'), label: `[${(p.status ?? 'unknown').toUpperCase()}]${badge} · ${ageText(age)}`, target, change, note };
+    return { slug: path.basename(p.path, '.md'), label: `[${(p.status ?? 'unknown').toUpperCase()}]${badge} · ${ageText(age)}${from}`, target, change, note };
   });
   for (const line of promptRowLines(rows, { maxSlug, columns: process.stdout.columns })) process.stdout.write(`${line}\n`);
   if (standalone.length) {
@@ -416,22 +418,40 @@ export function pendingPromptsOldestFirst(config, index = null) {
 
 /** What `use` and `next` resume with no name: the oldest pending prompt, or the one saved handoff. */
 export async function nextPromptPath(config, hint = '') {
-  const { keepsOneHandoff, pendingSingleHandoffs, severalHandoffsMessage } = await import('./single-handoff.mjs');
+  const { keepsOneHandoff, pendingSingleHandoffs, severalElsewhereMessage, severalHandoffsMessage } = await import('./single-handoff.mjs');
   if (keepsOneHandoff(config)) {
     // Never a subagent's that happens to be older.
     const waiting = pendingSingleHandoffs(config);
+    const own = waiting.filter(item => item.own);
     if (!waiting.length) {
       const last = lastArchivedHandoff(config);
       die(`No saved handoff is waiting.${last ? `\nThe last one is in the archive. To read it again: runlist prompts show ${last}` : ''}`);
     }
-    if (waiting.length > 1) die(severalHandoffsMessage(waiting, 'Nothing resumed'));
-    return waiting[0].file;
+    if (own.length > 1) die(severalHandoffsMessage(own, 'Nothing resumed'));
+    if (!own.length && waiting.length > 1) die(severalElsewhereMessage(waiting));
+    return (own[0] ?? waiting[0]).file;
   }
-  const queue = pendingPromptsOldestFirst(config);
+  const queue = ownPromptsFirst(pendingPromptsOldestFirst(config), config, severalElsewhereMessage);
   if (queue.length === 0) die(config.configFound === false ? 'No pending prompts: nothing is saved in this project yet.' : `No pending prompts.${hint}`);
   const head = queue[0];
   if (!head.abs) die(`Could not resolve path: ${head.doc.path}`);
   return head.abs;
+}
+
+// A list shared by the project's worktrees: this checkout's prompts come first.
+// With none, a single one saved elsewhere is taken, and of several the user
+// says which. Where nothing was saved elsewhere the queue is as it was.
+function ownPromptsFirst(queue, config, message) {
+  const items = queue.filter(item => item.abs).map(item => ({ ...item, source: readFileSync(item.abs, 'utf8') }))
+    .map(item => ({ ...item, origin: promptOrigin(item.source) }));
+  const elsewhere = items.filter(item => !savedHere(item.origin, config));
+  if (!elsewhere.length) return queue;
+  const own = items.filter(item => savedHere(item.origin, config));
+  if (own.length) return own;
+  const handoffs = elsewhere.filter(item => isWaitingHandoff(path.basename(item.abs), item.source));
+  const choice = handoffs.length ? handoffs : elsewhere;
+  if (choice.length > 1) die(message(choice.map(item => ({ line: `  ${item.doc.path}  (${originLabel(item.origin)})` }))));
+  return choice;
 }
 
 async function runPromptsNext(argv, config, opts = {}) {
@@ -515,12 +535,15 @@ export async function consumePrompt(filePath, config, opts) {
     die(`Already consumed: ${repoPath}`);
   }
   const family = childHandoffs(repoPath, config);
+  // Saved in another checkout: the session has to know the work is not here.
+  const where = whereWorkIs(promptOrigin(raw), config);
+  const heading = where ? `${where}\n\n` : '';
 
   // Only an agent session consumes. A plain terminal (`claude "$(runlist use)"`,
   // or someone looking) gets the body and the command the session runs, so a
   // session that never starts takes nothing and claims no plan.
   if (!dryRun && !agentSessionSource(opts.env ?? process.env)) {
-    return printUnconsumedPrompt(body + family.notice, repoPath, status);
+    return printUnconsumedPrompt(heading + (where ? body.replace(/^\n+/, '') : body) + family.notice, repoPath, status);
   }
 
   const planRef = asString(parsed.plan);
@@ -538,7 +561,7 @@ export async function consumePrompt(filePath, config, opts) {
     const prefix = dim('[dry-run]');
     process.stderr.write(`${prefix} Would emit body and archive: ${repoPath} (${status ?? 'unknown'} → archived)\n`);
     if (claimSkipReason) process.stderr.write(`${prefix} Would NOT claim the linked plan: ${claimSkipReason}\n`);
-    const previewBody = body + family.notice;
+    const previewBody = heading + body + family.notice;
     const bytes = Buffer.byteLength(previewBody, 'utf8');
     const lines = previewBody.split('\n').length;
     process.stderr.write(`${prefix} body preview (${bytes}B, ${lines} lines):\n`);
@@ -576,7 +599,7 @@ export async function consumePrompt(filePath, config, opts) {
   // Consume output is at-most-once: archive/claim commits before stdout. A
   // downstream failure cannot roll the transaction back or make it consumable
   // again; the archived path remains available through `prompts show`.
-  await writeConsumedBody(consumedBody + family.notice, consumedPath, opts.writeBody, linkedClaim?.repoPath);
+  await writeConsumedBody(heading + (where ? consumedBody.replace(/^\n+/, '') : consumedBody) + family.notice, consumedPath, opts.writeBody, linkedClaim?.repoPath);
   let completion = { indexRegenerated: false, ownershipChanged: false, hook: 'none', pending: false };
   if (linkedClaim) {
     try {
