@@ -820,5 +820,13 @@ test('a prompts folder that is not runlist\'s is left alone', () => {
     assert.equal(all?.rule, 'commit-prompt');
     assert.doesNotMatch(all.detail, /system|typed|notes|mine/);
     assert.equal(add('git -C ../other add -A'), null);
+    // From a folder below the top, too, and for a prompt Git ignores.
+    const below = command => evaluateGuard({ tool_name: 'Bash', tool_input: { command } }, scoped, { gitCwd: path.join(repoRoot, 'src') })?.rule;
+    assert.equal(below('git add -A'), 'commit-prompt');
+    assert.equal(below('git add ../docs/prompts/resume-a.md'), 'commit-prompt');
+    assert.equal(below('git add prompts'), undefined);
+    put('app/.gitignore', 'docs/prompts/\n');
+    assert.equal(below('git add ../docs/prompts'), undefined);
+    assert.equal(below('git add -f ../docs/prompts'), 'commit-prompt');
   } finally { rmSync(top, { recursive: true, force: true }); }
 });

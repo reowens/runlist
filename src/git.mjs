@@ -442,6 +442,9 @@ export function inspectGitCommandPaths(subcommand, args, repoRoot) {
     if (subcommand === 'commit' && args.includes('--dry-run')) return [];
     const pathspecs = gitPathspecs(args, subcommand);
     if (subcommand === 'add' || subcommand === 'stage') {
+      // Git lists these from the top of the repository, whatever folder it runs in.
+      const shown = spawnGit(['rev-parse', '--show-toplevel'], { cwd: repoRoot, encoding: 'utf8' });
+      const top = shown.status === 0 ? shown.stdout.replace(/\r?\n$/, '') : repoRoot;
       const cmd = ['status', '--porcelain=v1', '-z', '--untracked-files=all'];
       if (pathspecs.length > 0) cmd.push('--', ...pathspecs);
       const updateOnly = hasShortOption(args, 'u') || args.includes('--update');
@@ -449,10 +452,10 @@ export function inspectGitCommandPaths(subcommand, args, repoRoot) {
       const paths = records
         .filter(record => !updateOnly || record.status !== '??')
         .map(record => record.path)
-        .filter(candidate => existsSync(path.resolve(repoRoot, candidate)));
+        .filter(candidate => existsSync(path.resolve(top, candidate)));
       const forceAll = hasShortOption(args, 'A') || args.includes('--all');
       if ((hasShortOption(args, 'f') || args.includes('--force')) && (pathspecs.length > 0 || forceAll)) {
-        const ignoredCmd = ['ls-files', '--others', '--ignored', '--exclude-standard', '-z'];
+        const ignoredCmd = ['ls-files', '--full-name', '--others', '--ignored', '--exclude-standard', '-z'];
         if (pathspecs.length > 0) ignoredCmd.push('--', ...pathspecs);
         paths.push(...parseNullPaths(spawnGit(ignoredCmd, { cwd: repoRoot, encoding: 'utf8' })));
       }

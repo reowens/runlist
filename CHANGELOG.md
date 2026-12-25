@@ -2,6 +2,19 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- Runlist stops an edit only in this project's own Runlist documents, and only of the status at the top. In a project that uses plans, it also stopped edits to a `status:` line in ordinary files, in the text of a file, and in another project's `docs/` folder. A project's own `prompts/` files, such as `src/prompts/`, are no longer taken for saved notes, so they can be committed.
+- The check on committing saved notes works from a folder below the top of the project. It missed them there.
+- Install instructions say `runlist@latest`. With Node.js 18 or 20, npm could quietly install an old or empty Runlist.
+- The README says when Claude's own resume and memory are enough, how to see that Runlist is working, where it works, and how to remove it.
+- In a cloud session, Claude tells you that a handoff must be committed and pushed, and offers to do it.
+- The plugin's description says what you get. Its README says that `runlist.config.mjs` runs as code, what the check can stop, what is stored and what goes online.
+- The plugin's commands allow only the `runlist` commands they use to run without asking. `/runlist:baton` can edit its draft and `docs/plans/` without asking, not every file.
+- `runlist baton --separate` no longer archives the waiting handoff in a project that keeps one. It refuses and names the setting that keeps several.
+- `runlist use --dry-run` of a handoff in a worktree's old `prompts/` folder shows where it will move, and no longer ends in an error.
+- In Codex's sandbox, plan commands no longer treat an answer from Git as a failure when Node adds a permission error to it.
+
 ## 0.125.0 — 2026-12-25
 
 - `runlist baton --start [<plan>|<name>]` writes a draft to fill in, from the project's template, and prints the command that saves it. The plan and its next step are filled in. Nothing in the project changes until you save.

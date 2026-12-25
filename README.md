@@ -1320,7 +1320,8 @@ scratch path alone is not a durable handoff.
 
 Baton refuses when a handoff for the same work is already pending, under the same
 name or for the same plan, so one piece of work never has two resume prompts. Use
-`--separate` for other work on that plan. Inspect the pending handoff with
+`--separate` for other work on that plan (a project that keeps one saved handoff
+refuses it). Inspect the pending handoff with
 `runlist prompts show <slug>`. Keep it if current; if stale, pass `--replace`
 with a new draft. Baton archives the previous text and refreshes the pending
 prompt in the same operation as any plan release. The date the work was started is

@@ -433,6 +433,10 @@ Notarization uses the API key, so a locked screen does not stop it. Release acce
 
 **Reference rewriting:** `reference-planner.mjs` decides what a link means and what a move does to it. Note that it is not the only resolver — `resolveRefPath` in `util.mjs` is what validation uses to decide whether a link is broken, and the two disagreeing is a bug (it was: `check` called a differently-cased link valid while a move silently stranded it).
 
+**Git calls:** synchronous ones in `src/` go through `git-process.mjs` (`spawnGit`, `execGit`). In Codex's sandbox Node reports an `EPERM` beside Git's answer; an exit status outranks it there, and nowhere else. `test/git-process.test.mjs` fails on a direct call.
+
+**Guard scope:** `src/guard.mjs` has a say only over this project's documents: under its doc roots, with a type or status in the header, and only for the status in that header. `docs/` and `prompts/` are common names, so never decide by a folder's name alone.
+
 **Mutation plumbing:** `atomic-mutation.mjs` (path locks, prepare-then-publish, transactional moves) and `durable-rename.mjs` (`commitRename`, the retrying rename every publish goes through). `durable-rename.mjs` is a deliberate leaf: `atomic-mutation.mjs` imports `git.mjs`, and `git.mjs` needs `commitRename` for its `.git/index` publish, so exporting it from `atomic-mutation.mjs` would close an import cycle. Don't move it there.
 
 ## Key Conventions
