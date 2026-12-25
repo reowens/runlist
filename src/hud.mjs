@@ -605,7 +605,12 @@ export function runHud(argv, config) {
 
   // Non-runlist repo, and not a programmatic --json caller → contribute nothing to
   // the session. Skip the index build, slash-heal, primer, and drift line.
-  if (!runlistRepo && !json) return;
+  if (!runlistRepo && !json) {
+    // Unless another worktree of this project keeps handoffs in its main folder.
+    const saved = otherSavedHint(config);
+    if (saved) process.stdout.write(saved + '\n');
+    return;
+  }
 
   if (json) {
     const hud = buildHud(config);

@@ -20,6 +20,7 @@ import {
   commandPolicy,
   commandUsage,
   validateCommandArgs,
+  fileArgIndexes,
 } from '../src/commands.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -2611,11 +2612,7 @@ async function main() {
     // handoffs. Setup and init change the checkout they run in.
     if (!explicitConfig) {
       const { assertOwnSetup, shareHandoffs } = await import('../src/worktree-handoffs.mjs');
-      if (!['setup', 'init'].includes(command)) config = await shareHandoffs(config, process.cwd(), { picksUp: isHandoff => {
-        const named = restArgs.find(arg => !arg.startsWith('-'));
-        if (command === 'prompts') return named !== 'new';
-        return command === 'hud' || command === 'next' || (command === 'use' && (!named || isHandoff(path.basename(named, '.md'))));
-      } });
+      if (!['setup', 'init'].includes(command)) config = await shareHandoffs(config, process.cwd());
       else if (!restArgs.includes('--handoffs')) assertOwnSetup(config, process.cwd());
     }
   } catch (err) {
@@ -2721,17 +2718,17 @@ async function main() {
   let committedNext = null;
   if (config.checkout) {
     const verb = command === 'prompts' ? restArgs[0] : command;
-    const files = command === 'bulk' ? restArgs[0] === 'archive' : ['use', 'resume', 'show', 'peek', 'archive'].includes(verb);
-    if (files || ['next', 'set', 'status', 'touch', 'rename', 'tick', 'bulk-tag'].includes(verb)) {
+    if (['use', 'next', 'resume', 'show', 'peek', 'archive', 'set', 'status', 'touch', 'rename'].includes(verb) || (command === 'bulk' && restArgs[0] === 'archive')) {
       const { committedPromptCommand } = await import('../src/worktree-handoffs.mjs');
       const { promptDirectory } = await import('../src/new.mjs');
-      const at = ['prompts', 'bulk'].includes(command) ? 1 : 0;
-      const own = await committedPromptCommand(config, promptDirectory(config), restArgs.slice(at), { picks: ['use', 'next', 'resume'].includes(verb), only: files });
+      const own = await committedPromptCommand(config, promptDirectory(config), restArgs, { files: fileArgIndexes(command, restArgs), picks: ['use', 'next', 'resume'].includes(verb) });
       if (own) {
         Object.defineProperty(own.config, '_execution', { value: config._execution, enumerable: false });
         _resolvedConfig = config = own.config;
+        restArgs = own.args;
         // `prompts next` takes no name; `use` with the file does the same.
-        restArgs = at ? [command === 'prompts' && verb === 'next' ? 'use' : restArgs[0], ...own.args] : own.args;
+        if (!restArgs.includes(own.file) && command === 'prompts') restArgs = ['use', own.file, ...restArgs.slice(1)];
+        else if (!restArgs.includes(own.file) && command === 'use') restArgs = [own.file, ...restArgs];
         if (command === 'next') committedNext = own.file;
       }
     }

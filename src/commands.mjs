@@ -340,12 +340,11 @@ function optionMap(forms) {
   return map;
 }
 
-function scanArgs(name, argv, options, passthrough = false, dashPositionalsAfter = Infinity) {
+function scanArgs(name, argv, options, passthrough = false, dashPositionalsAfter = Infinity, indexes = []) {
   const positional = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
-    if (arg === '-') { positional.push(arg); continue; }
-    if (!arg.startsWith('-')) { positional.push(arg); continue; }
+    if (arg === '-' || !arg.startsWith('-')) { positional.push(arg); indexes.push(i); continue; }
     const option = options.get(arg);
     if (!option) {
       if (passthrough) continue;
@@ -368,6 +367,18 @@ function scanArgs(name, argv, options, passthrough = false, dashPositionalsAfter
     }
   }
   return positional;
+}
+
+/** Where in `argv` (as validateCommandArgs returned it) the files a command names are. */
+export function fileArgIndexes(name, argv) {
+  const definition = commandDefinition(name);
+  const indexes = [];
+  scanArgs(definition.name, argv, optionMap(definition.forms), true, Infinity, indexes);
+  if (['prompts', 'bulk'].includes(name)) return indexes.slice(1);
+  if (['use', 'archive', 'status', 'rename'].includes(name)) return indexes.slice(0, 1);
+  // `set <status> <file>`, or `set <file> --next-step …`.
+  if (name === 'set') return indexes.length > 1 ? indexes.slice(1) : argv.some(arg => arg === '--next-step' || arg === '--current-state') ? indexes : [];
+  return ['show', 'touch'].includes(name) ? indexes : [];
 }
 
 // Help selects a form without requiring the arguments needed to execute it.
