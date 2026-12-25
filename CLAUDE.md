@@ -77,7 +77,11 @@ that worktree, so a new worktree at an old path is another one) and `branch:`; n
 `worktree:` means the main checkout. Anything that counts, replaces or picks a
 waiting handoff compares origins with `savedHere`. A save that cannot write the main
 checkout refuses: never fall back to the worktree, which is where handoffs get
-deleted. Hooks read `cwd` from their input, because Desktop runs them in the main
+deleted. The one exception is a first save, with no config anywhere, where a checkout
+has plans: it sets up its own worktree (`firstSaveWorktree`), because a handoffs-only
+config in the main checkout turns planning off for everyone. Which arguments of a
+command name files is `FILE_ARGS` in `src/commands.mjs`; a path means the file in
+this worktree, never another handoff of that name in the main checkout. Hooks read `cwd` from their input, because Desktop runs them in the main
 checkout.
 
 The rules that keep it safe, and where each one lives:

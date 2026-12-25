@@ -67,11 +67,22 @@ export function keptInWorktreeLine(config, cwd) {
   return 'Kept in this worktree: deleting the worktree deletes it. Pick it up or copy it elsewhere first.';
 }
 
-/** The worktree a first save with no config anywhere shares from, or null. */
+/**
+ * The worktree a first save with no config anywhere shares from, or null. A
+ * handoffs-only config in the main checkout turns planning off there and in
+ * every worktree without its own, so where anyone has plans the save sets up
+ * its own worktree only.
+ */
 export function firstSaveWorktree(cwd) {
   const linked = linkedWorktree(cwd);
-  return linked && !locateConfig(cwd).configPath && !locateConfig(linked.main).configPath ? linked : null;
+  if (!linked || locateConfig(cwd).configPath || locateConfig(linked.main).configPath) return null;
+  return [linked.main, linked.worktree, ...worktreeFolders(linked.main)].some(holdsPlans) ? null : linked;
 }
+
+const holdsPlans = top => ['plans', 'docs/plans'].some(name => {
+  const folder = path.join(top, ...name.split('/'));
+  return promptFiles(folder, null).some(file => asString(parseSimpleFrontmatter(extractFrontmatter(read(path.join(folder, file)) ?? '').frontmatter ?? '').type) === 'plan');
+});
 
 export function withCheckout(config, linked) {
   if (linked) config.checkout = { main: linked.main, worktree: linked.worktree, gitDir: linked.gitDir, id: readId(linked.gitDir), branch: currentBranch(linked.gitDir) };
@@ -174,6 +185,11 @@ function worktreeGitDir(main, id) {
   return name ? path.join(list, name) : null;
 }
 
+function worktreeFolders(main) {
+  const list = path.join(main, '.git', 'worktrees');
+  try { return readdirSync(list).map(name => folderOf(path.join(list, name))).filter(Boolean); } catch { return []; }
+}
+
 const worktreeFolder = (main, id) => folderOf(worktreeGitDir(main, id));
 
 function folderOf(gitDir) {
@@ -224,19 +240,20 @@ function promptFiles(folder, archiveDir, prefix = '') {
 function promptKey(source) {
   const { frontmatter, body } = extractFrontmatter(source);
   const created = asString(parseSimpleFrontmatter(frontmatter ?? '').created) ?? '';
-  // Its history is not the handoff: archiving one adds to it.
-  const text = body.replace(/\r\n/g, '\n').replace(/^## Version History[ \t]*$[\s\S]*?(?=^## |(?![\s\S]))/m, '');
+  // Its history is not the handoff: archiving one adds a dated line to it.
+  const text = body.replace(/\r\n/g, '\n').replace(/^## Version History[ \t]*$[\s\S]*?(?=^## |(?![\s\S]))/m,
+    section => section.replace(/^## .*$/m, '').replace(/^- \*\*\d{4}-\d\d-\d\d[^*\n]*\*\* .*$/gm, ''));
   return `${created}\0${text.replace(/\s+/g, ' ').trim()}`;
 }
 
 /**
  * The prompts inside this worktree's own folders, which the shared folder does
- * not hold: `left`, saved here by an older runlist, and `committed`, pending
- * on this branch. One the main checkout has too, waiting or archived, is a
- * copy and is neither.
+ * not hold: `left`, saved here by an older runlist, and `tracked`, committed on
+ * this branch, with `committed` the pending ones among those. One the main
+ * checkout has too, waiting or archived, is a copy and is none of them.
  */
 function promptsInWorktree(config, promptFolder) {
-  const nothing = { left: [], committed: [] };
+  const nothing = { left: [], tracked: [], committed: [] };
   if (!config.checkout) return nothing;
   const { main, worktree } = config.checkout;
   const folders = [path.join(worktree, path.relative(main, promptFolder))];
@@ -255,9 +272,10 @@ function promptsInWorktree(config, promptFolder) {
   const listed = spawnSync('git', ['ls-files', '-z', '--full-name', '--', ...own.map(item => item.file)], { cwd: worktree, encoding: 'utf8' });
   // Without an answer from Git, none is known to be safe to move.
   if (listed.status !== 0) return nothing;
-  const tracked = new Set(listed.stdout.split('\0').filter(Boolean));
-  const isTracked = item => tracked.has(path.relative(worktree, item.file).split(path.sep).join('/'));
-  return { left: own.filter(item => !isTracked(item)), committed: own.filter(item => isTracked(item) && item.status === 'pending') };
+  const known = new Set(listed.stdout.split('\0').filter(Boolean));
+  const isTracked = item => known.has(path.relative(worktree, item.file).split(path.sep).join('/'));
+  const tracked = own.filter(isTracked);
+  return { left: own.filter(item => !isTracked(item)), tracked, committed: tracked.filter(item => item.status === 'pending') };
 }
 
 /** Pending prompts committed on this worktree's branch. */
@@ -296,6 +314,31 @@ export function otherSavedLines(config, promptFolder, cwd) {
   return lines;
 }
 
+/** Whether `arg`, typed in a worktree, is the path of `file` there, with or without `.md`. */
+export function namesPath(arg, file, worktree) {
+  return [process.cwd(), worktree].some(base => [arg, `${arg}.md`].some(name => path.resolve(base, name) === file));
+}
+
+// A path whose file this branch archived, renamed or removed, or that moved to
+// the main checkout under another name, leads to the handoff there that has
+// this name, which is another one.
+function assertStillHere(config, promptFolder, arg) {
+  if (path.isAbsolute(arg) || path.basename(arg) === arg) return;
+  const { main, worktree } = config.checkout;
+  const folder = path.join(worktree, path.relative(main, promptFolder));
+  const name = promptFiles(promptFolder, config.archiveDir).find(entry => namesPath(arg, path.join(folder, entry), worktree));
+  if (!name || existsSync(path.join(folder, name))) return;
+  const other = path.join(promptFolder, name);
+  const origin = promptOrigin(read(other) ?? '');
+  if (savedHere(origin, config)) return;
+  const inGit = path.relative(worktree, path.join(folder, name)).split(path.sep).join('/');
+  const moved = entry => entry.startsWith(`${name.slice(0, -'.md'.length)}-`) && /^\d+\.md$/.test(entry.slice(name.length - 2));
+  const wasHere = [promptFolder, path.join(promptFolder, config.archiveDir)].some(at => promptFiles(at, config.archiveDir).some(entry => moved(entry) && savedHere(promptOrigin(read(path.join(at, entry)) ?? ''), config)))
+    || existsSync(path.join(folder, config.archiveDir, name))
+    || spawnSync('git', ['cat-file', '-e', `HEAD:${inGit}`], { cwd: worktree, stdio: 'ignore' }).status === 0;
+  if (wasHere) die(`File not found: ${arg}. This worktree's own handoff of that name is no longer there.\nThe one in the project's main folder is another handoff (${originLabel(origin, config)}). To use that one, name it by its full path:\n  ${other}`);
+}
+
 /**
  * A command that names, or with no name should take, a prompt committed on
  * this branch works on the branch's own copy: `{ config, args, file }`, or
@@ -303,14 +346,18 @@ export function otherSavedLines(config, promptFolder, cwd) {
  * that takes the next one by itself.
  */
 export async function committedPromptCommand(config, promptFolder, argv, { files, picks = false }) {
-  const { committed } = promptsInWorktree(config, promptFolder);
-  if (!committed.length) return null;
+  const { left, tracked, committed } = promptsInWorktree(config, promptFolder);
+  for (const at of files) assertStillHere(config, promptFolder, argv[at]);
+  // A path means the file there. One an older runlist left has moved by now,
+  // unless the command changes nothing.
+  const here = [...tracked, ...left];
+  if (!here.length) return null;
   const args = [...argv];
   let file = null;
   const others = [];
   for (const at of files) {
     const arg = argv[at];
-    let item = committed.find(entry => [process.cwd(), config.checkout.worktree].some(base => path.resolve(base, arg) === entry.file));
+    let item = here.find(entry => namesPath(arg, entry.file, config.checkout.worktree));
     if (!item && path.basename(arg) === arg) {
       const stem = path.basename(arg, '.md');
       item = committed.find(entry => stemOf(entry) === stem) ?? committed.find(entry => stemOf(entry) === `resume-${stem}`);
@@ -320,7 +367,7 @@ export async function committedPromptCommand(config, promptFolder, argv, { files
     if (item) args[at] = file = item.file;
     else others.push(arg);
   }
-  if (file && others.length) die(`${path.basename(file, '.md')} is committed on this branch, and ${others.join(', ')} ${others.length === 1 ? 'is' : 'are'} not. Name them in separate commands.`);
+  if (file && others.length) die(`${path.basename(file, '.md')} is ${left.some(item => item.file === file) ? 'saved in this worktree' : 'committed on this branch'}, and ${others.join(', ')} ${others.length === 1 ? 'is' : 'are'} not. Name them in separate commands.`);
   if (!files.length && picks) {
     const own = promptFiles(promptFolder, config.archiveDir).some(name => {
       const source = read(path.join(promptFolder, name)) ?? '';

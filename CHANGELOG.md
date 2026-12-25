@@ -8,6 +8,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
   - Each worktree keeps its own waiting handoff. Saving in one never replaces another's; before, it could when the config was not committed.
   - Picking up takes this worktree's own handoff first, then the only other one. With several it lists them with their branches, and you choose.
   - A handoff saved elsewhere starts with the branch and folder its work is in, or says that the worktree is gone.
+  - In a project that has plans but no settings file yet, a first handoff saved in a worktree sets up that worktree only, and says that it is kept there. Planning stays on everywhere else.
   - Handoffs already saved in a worktree move to the main folder with the next save or pickup there. `runlist doctor` lists them.
   - A handoff committed on a branch stays with it: that branch's worktree lists it and picks it up.
   - `runlist setup` in a worktree without its own config no longer turns planning on in the main folder.

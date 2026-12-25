@@ -2701,27 +2701,29 @@ async function main() {
   // Sharing handoffs with the main checkout: say so before anything changes if
   // it cannot be written, and bring along what an older runlist saved here.
   if (config.checkout && !effectiveDryRun && (changesDocuments(command, restArgs) || savesPrompts(command, restArgs))) {
-    const { assertMainWritable, bringLeftPrompts } = await import('../src/worktree-handoffs.mjs');
+    const { assertMainWritable, bringLeftPrompts, namesPath } = await import('../src/worktree-handoffs.mjs');
     assertMainWritable(config.checkout);
     const moved = await bringLeftPrompts(config);
     // A name or path given for one of them means that one, also when it had to
     // take another name beside a handoff already there.
-    if (!savesPrompts(command, restArgs)) restArgs = restArgs.map(arg => {
+    for (const at of moved.length ? fileArgIndexes(command, restArgs) : []) {
+      const arg = restArgs[at];
       const stem = path.basename(arg, '.md');
-      const named = moved.find(item => path.resolve(arg) === item.source)
+      const named = moved.find(item => namesPath(arg, item.source, config.checkout.worktree))
         ?? (path.basename(arg) === arg ? moved.find(item => [stem, `resume-${stem}`].includes(path.basename(item.source, '.md'))) : null);
-      return named ? named.target : arg;
-    });
+      if (named) restArgs[at] = named.target;
+    }
   }
 
   // A prompt committed on this worktree's branch is used where it is.
   let committedNext = null;
   if (config.checkout) {
-    const verb = command === 'prompts' ? restArgs[0] : command;
-    if (['use', 'next', 'resume', 'show', 'peek', 'archive', 'set', 'status', 'touch', 'rename'].includes(verb) || (command === 'bulk' && restArgs[0] === 'archive')) {
+    const files = fileArgIndexes(command, restArgs);
+    const picks = ['use', 'next', 'resume'].includes(command === 'prompts' ? restArgs[0] : command);
+    if (files.length || picks) {
       const { committedPromptCommand } = await import('../src/worktree-handoffs.mjs');
       const { promptDirectory } = await import('../src/new.mjs');
-      const own = await committedPromptCommand(config, promptDirectory(config), restArgs, { files: fileArgIndexes(command, restArgs), picks: ['use', 'next', 'resume'].includes(verb) });
+      const own = await committedPromptCommand(config, promptDirectory(config), restArgs, { files, picks });
       if (own) {
         Object.defineProperty(own.config, '_execution', { value: config._execution, enumerable: false });
         _resolvedConfig = config = own.config;
