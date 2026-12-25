@@ -27,7 +27,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
   - `runlist hud --json`, `runlist prompts --json` and `runlist baton --json` say where a handoff was saved.
 - `/runlist:pickup` takes this worktree's own handoff first too, and `runlist prompts` names the branch of each one saved elsewhere.
 - The first save in a project works inside Codex's sandbox. It said that it could not run Git.
-- Session start answers for the worktree in Claude Desktop, where hooks run in the main folder.
+- Session start answers for the folder Claude names in the hook's input. Before, a worktree session whose hooks run in the main folder was told about the main folder.
 - `runlist doctor --claims --apply` releases a claim taken before the project's folder moved, or on a plan that is already `active`. It used to say "Released" and leave the claim. It also no longer takes a plan from the session working on it now to release an older claim.
 
 ## 0.124.0 — 2026-12-24

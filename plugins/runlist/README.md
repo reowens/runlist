@@ -68,7 +68,8 @@ a cloud session:
 
 - Notes in `docs/prompts/` and a small `runlist.config.mjs`, in your project. Saving
   a note never commits it. In a Git worktree, notes go to the project's main folder,
-  so they outlast the worktree. A cloud session's copy of the project is temporary, so
+  so they outlast the worktree. In a project that uses plans or commits its notes,
+  they stay in the worktree and are deleted with it unless you commit them. A cloud session's copy of the project is temporary, so
   commit and push the note there if you want to keep it.
 - Local working state in `.runlist/`, in your project, which Git ignores.
 - Two logs in `~/.claude/logs/`, for finding problems: commands that failed, and

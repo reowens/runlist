@@ -1703,8 +1703,9 @@ Such a project keeps one saved handoff: the next baton archives the last and
 names it, and refuses without --replace when another open session saved it.
 \`runlist config set handoffs list\` keeps each one, as a project whose handoffs
 were already waiting does. In a Git worktree the handoff is kept in the project's
-main checkout, one for each worktree, so it outlasts the worktree. Outside Git, \`runlist setup --handoffs --yes\` sets
-up the folder first.
+main checkout, one for each worktree, so it outlasts the worktree. Where the
+project has plans it stays in the worktree, and is deleted with it unless committed.
+Outside Git, \`runlist setup --handoffs --yes\` sets up the folder first.
 Prompts an older runlist saved in a root prompts/ move to docs/prompts/ first,
 in one line of output (--dry-run lists the moves); a name collision there
 refuses the save and writes no config. Other files in prompts/ stay put.
