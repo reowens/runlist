@@ -2753,7 +2753,18 @@ async function main() {
     if (files.length || picks) {
       const { committedPromptCommand } = await import('../src/worktree-handoffs.mjs');
       const { promptDirectory } = await import('../src/new.mjs');
-      const own = await committedPromptCommand(config, promptDirectory(config), restArgs, { files, picks, changes: !effectiveDryRun && changesDocuments(command, restArgs) });
+      const own = await committedPromptCommand(config, promptDirectory(config), restArgs, { files, picks, changes: changesDocuments(command, restArgs), dryRun: effectiveDryRun });
+      if (own?.moves?.length) {
+        const shared = file => toRepoPath(file, config.repoRoot);
+        process.stderr.write(`[dry-run] Would move ${own.moves.length === 1 ? 'a handoff' : `${own.moves.length} handoffs`} saved in this worktree to the project's main folder, ${config.repoRoot}:\n${own.moves.map(move => `  ${toRepoPath(move.source, config.checkout.worktree)} → ${shared(move.target)}\n`).join('')}`);
+        if (!picks) {
+          process.stderr.write(`[dry-run] \`runlist ${command}\` then runs there; nothing else is previewed until ${own.moves.length === 1 ? 'it has' : 'they have'} moved.\n`);
+          return;
+        }
+        const { promptArchiveTarget } = await import('../src/lifecycle.mjs');
+        const { target } = own.moves.find(move => move.source === own.file);
+        own.config.archivesAfterMove = { from: shared(target), to: shared(promptArchiveTarget(target, config)) };
+      }
       if (own) {
         Object.defineProperty(own.config, '_execution', { value: config._execution, enumerable: false });
         _resolvedConfig = config = own.config;

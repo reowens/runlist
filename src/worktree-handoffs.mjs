@@ -403,9 +403,10 @@ function promptAtPath(config, promptFolder, arg, waitingHere) {
  * null. `files` are the places in `argv` that name files, and `picks` is a verb
  * that takes the next one by itself.
  * `changes` is a command that writes: one committed in the root prompts/ an
- * older runlist used, where nothing is written any more, moves first.
+ * older runlist used, where nothing is written any more, moves first. With
+ * `dryRun` nothing moves, and `moves` says what would.
  */
-export async function committedPromptCommand(config, promptFolder, argv, { files, picks = false, changes = false }) {
+export async function committedPromptCommand(config, promptFolder, argv, { files, picks = false, changes = false, dryRun = false }) {
   // One an older runlist left has moved by now, unless the command changes nothing.
   const { left, committed } = promptsInWorktree(config, promptFolder);
   const args = [...argv];
@@ -435,16 +436,35 @@ export async function committedPromptCommand(config, promptFolder, argv, { files
   // One committed in the root prompts/ is read there.
   const legacy = path.join(worktree, LEGACY_PROMPT_DIR);
   const inLegacy = file.startsWith(legacy + path.sep) && !samePath(legacy, path.join(worktree, path.relative(config.checkout.main, promptFolder)));
-  if (inLegacy && changes) {
-    const wanted = new Set([...args, file]);
-    const moved = new Map((await bringPrompts(config, () => promptsInWorktree(config, promptFolder).committed.filter(item => wanted.has(item.file) && item.file.startsWith(legacy + path.sep)))).map(item => [item.source, item.target]));
+  const wanted = new Set([...args, file]);
+  const toMove = items => items.filter(item => wanted.has(item.file) && item.file.startsWith(legacy + path.sep));
+  if (inLegacy && changes && !dryRun) {
+    const moved = new Map((await bringPrompts(config, () => toMove(promptsInWorktree(config, promptFolder).committed))).map(item => [item.source, item.target]));
     return moved.has(file) ? { config, args: args.map(arg => moved.get(arg) ?? arg), file: moved.get(file) } : null;
   }
   const branch = inLegacy
     ? await resolveConfig(process.cwd(), path.join(worktree, CONFIG_FILENAMES[0]), { anchor: worktree, exports: { mode: 'handoffs', root: LEGACY_PROMPT_DIR, promptTracking: 'untracked' } })
     : await resolveConfig(process.cwd(), config.configPath && existsSync(config.configPath) ? config.configPath : undefined, { anchor: worktree });
   branch.onOwnBranch = true;
-  return { config: branch, args, file };
+  // Everything an older runlist left here moves before the one that is named.
+  return { config: branch, args, file, moves: inLegacy && changes ? plannedMoves([...left, ...toMove(committed)], promptFolder) : [] };
+}
+
+// Where a prompt named `name` can go in the shared folder without replacing another.
+function freeTarget(promptFolder, name, taken = new Set()) {
+  const wanted = path.join(promptFolder, name);
+  let target = wanted;
+  for (let n = 2; existsSync(target) || taken.has(target); n++) target = `${wanted.slice(0, -'.md'.length)}-${n}.md`;
+  return target;
+}
+
+function plannedMoves(items, promptFolder) {
+  const taken = new Set();
+  return items.map(({ name, file }) => {
+    const target = freeTarget(promptFolder, name, taken);
+    taken.add(target);
+    return { source: file, target };
+  });
 }
 
 /** Move the prompts `list` names to the main checkout, marked as this worktree's. Returns `{ name, source, target }` for each. */
@@ -454,9 +474,7 @@ function movePrompts(config, promptFolder, stamp, list) {
   return withPathLocks([path.join(config.repoRoot, STATE_DIR, 'left-prompts')], { repoRoot: config.repoRoot }, () => {
     const folders = new Set();
     const moved = list().map(({ name, file, source }) => {
-      const wanted = path.join(promptFolder, name);
-      let target = wanted;
-      for (let n = 2; existsSync(target); n++) target = `${wanted.slice(0, -'.md'.length)}-${n}.md`;
+      const target = freeTarget(promptFolder, name);
       mkdirSync(path.dirname(target), { recursive: true });
       createFileExclusive(target, stamp(source), { repoRoot: config.checkout.main });
       // Written there first; removed here only if nothing changed it meanwhile.

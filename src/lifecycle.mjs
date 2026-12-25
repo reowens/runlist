@@ -439,6 +439,11 @@ function uniqueArchiveTarget(targetDir, basename) {
   return target;
 }
 
+/** Where archiving the prompt `file` puts it. */
+export function promptArchiveTarget(file, config) {
+  return uniqueArchiveTarget(path.join(archiveBaseFor(file, config.docsRoot, 'prompt', config), config.archiveDir), path.basename(file));
+}
+
 export async function runStatus(argv, config, opts = {}) {
   const { dryRun } = opts;
   const noIndex = argv.includes('--no-index') || opts.noIndex;

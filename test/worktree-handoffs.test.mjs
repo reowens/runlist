@@ -628,6 +628,32 @@ test('a handoff committed in the old prompts folder is read there and moved when
   assert.match(ok(runlist(two, ['use'])).stdout, /Work on fresh\./);
 });
 
+for (const committed of [true, false]) test(`--dry-run of a ${committed ? 'committed' : 'left'} handoff in the old prompts folder previews the move and changes nothing`, () => {
+  const { main, two } = project({ commit: false });
+  for (const name of ['old', 'older']) put(two, `prompts/resume-${name}.md`, PROMPT('2026-01-01T00:00:00Z', `Work ${name}.`));
+  if (committed) git(two, 'add', 'prompts');
+  put(main, 'docs/prompts/resume-older.md', PROMPT('2026-02-01T00:00:00Z', 'Another.', 'worktree: w0123456789ab\nbranch: gone\n'));
+  const state = () => [git(two, 'status', '--porcelain'), git(main, 'status', '--porcelain', '-uall'), listed(path.join(two, 'prompts')), prompts(main), archived(main)];
+  const before = state();
+  const used = ok(runlist(two, ['use', 'resume-old', '--dry-run']));
+  // A pickup brings everything an older runlist left; one that is committed moves alone.
+  const planned = [...used.stderr.matchAll(/^ {2}(prompts\/.*) → docs\/prompts\/(.*)$/gm)].map(([, from, to]) => [from, to]).sort();
+  assert.deepEqual(planned, [['prompts/resume-old.md', 'resume-old.md'], ...(committed ? [] : [['prompts/resume-older.md', 'resume-older-2.md']])]);
+  assert.match(used.stderr, committed ? /Would move a handoff saved in this worktree to the project's main folder/ : /Would move 2 handoffs saved in this worktree/);
+  assert.match(used.stderr, /Work old\.\n[^\n]*\n\[dry-run\] Would move: docs\/prompts\/resume-old\.md → docs\/prompts\/archived\/resume-old\.md\n$/);
+  // The name the move will give it beside a handoff that has it already.
+  assert.match(ok(runlist(two, ['use', path.join(two, 'prompts/resume-older.md'), '--dry-run'])).stderr, /→ docs\/prompts\/resume-older-2\.md\n/);
+  for (const args of [['archive', 'resume-old'], ['prompts', 'archive', 'resume-old'], ['prompts', 'hold', 'resume-old'], ['touch', 'resume-old']]) {
+    assert.match(ok(runlist(two, [...args, '--dry-run'])).stderr, /then runs there; nothing else is previewed until (?:it has|they have) moved\./, args.join(' '));
+  }
+  assert.match(ok(runlist(two, ['bulk', 'archive', 'prompts/resume-old.md', path.join(two, 'prompts/resume-older.md'), '--dry-run'])).stderr, /Would move 2 handoffs/);
+  assert.deepEqual(state(), before);
+  ok(runlist(two, ['use', 'resume-old']));
+  assert.deepEqual(archived(main), ['resume-old.md'], 'where the preview said');
+  assert.deepEqual(listed(path.join(two, 'prompts')), committed ? ['resume-older.md'] : [], 'what the preview said');
+  assert.deepEqual(prompts(main), committed ? ['resume-older.md'] : ['resume-older-2.md', 'resume-older.md']);
+});
+
 for (const folder of ['prompts', 'docs/prompts']) test(`a save does not archive a handoff an older runlist left unread in ${folder}`, () => {
   const { main, two } = project({ commit: false });
   put(two, `${folder}/resume-old.md`, PROMPT('2026-01-01T00:00:00Z', 'Older work.'));

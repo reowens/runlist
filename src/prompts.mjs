@@ -577,7 +577,9 @@ export async function consumePrompt(filePath, config, opts) {
     process.stderr.write(previewBody);
     if (!previewBody.endsWith('\n')) process.stderr.write('\n');
     process.stderr.write(`${dim('--->8---')}\n`);
-    runArchive([filePath], config, { dryRun: true, noIndex, out: process.stderr, skipInboundRefs: true });
+    // One in the root prompts/ is archived from the shared folder it moves to.
+    if (config.archivesAfterMove) process.stderr.write(`${prefix} Would move: ${config.archivesAfterMove.from} → ${config.archivesAfterMove.to}\n`);
+    else runArchive([filePath], config, { dryRun: true, noIndex, out: process.stderr, skipInboundRefs: true });
     return;
   }
 
