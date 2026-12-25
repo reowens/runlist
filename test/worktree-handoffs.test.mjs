@@ -638,6 +638,21 @@ for (const folder of ['prompts', 'docs/prompts']) test(`a save does not archive 
   assert.match(ok(runlist(two, ['use'])).stdout, /Work on fresh\./);
 });
 
+for (const [how, name, extra] of [['name', 'resume-foo', ''], ['plan link', 'resume-other', 'plan: ../plans/foo.md\n']]) test(`handing off a plan does not replace another worktree's handoff (same ${how})`, () => {
+  const { main } = project({ config: "export const root = 'docs';\n" });
+  put(main, 'docs/plans/foo.md', '---\ntype: plan\nstatus: active\ncreated: 2026-01-01T00:00:00Z\nupdated: 2026-01-01T00:00:00Z\n---\n\n# Foo\n');
+  const file = `docs/prompts/${name}.md`;
+  put(main, file, PROMPT('2026-01-01T00:00:00Z', 'From a worktree.', `${extra}worktree: w0123456789ab\nbranch: two\n`));
+  const before = readFileSync(path.join(main, file), 'utf8');
+  ok(runlist(main, ['use', 'docs/plans/foo.md']));
+  for (const flags of [['--replace'], []]) {
+    const result = runlist(main, ['baton', draft('Plan work.'), ...flags]);
+    assert.equal(readFileSync(path.join(main, file), 'utf8'), before, result.text);
+    if (how === 'name') assert.match(result.stderr, /waiting from another checkout of this project \(branch two/);
+  }
+  assert.deepEqual(prompts(main), how === 'name' ? ['resume-foo.md'] : ['resume-foo.md', 'resume-other.md']);
+});
+
 test('several handoffs committed in the old prompts folder are archived together', () => {
   const { main, two } = project({ commit: false });
   for (const name of ['a', 'b']) put(two, `prompts/resume-${name}.md`, PROMPT('2026-01-01T00:00:00Z', `Work ${name}.`));

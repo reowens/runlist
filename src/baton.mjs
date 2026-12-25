@@ -68,8 +68,12 @@ function pendingHandoffs(promptPath, planPath, config) {
       if (doc.type !== 'prompt' || doc.status === 'archived' || isArchivedPath(doc.path, config)) continue;
       const abs = path.resolve(config.repoRoot, doc.path);
       let planRef;
-      try { planRef = asString(parseSimpleFrontmatter(extractFrontmatter(readFileSync(abs, 'utf8')).frontmatter).plan); }
-      catch { continue; }
+      try {
+        const source = readFileSync(abs, 'utf8');
+        // One from another checkout is that checkout's, whatever plan it is about.
+        if (!savedHere(promptOrigin(source), config)) continue;
+        planRef = asString(parseSimpleFrontmatter(extractFrontmatter(source).frontmatter).plan);
+      } catch { continue; }
       const linked = planRef ? resolveRefPath(planRef, path.dirname(abs), config.repoRoot) : null;
       try { if (linked && realpathSync(linked) === planReal) found.add(doc.path); }
       catch { /* stale plan link is not evidence this prompt belongs to the plan */ }
@@ -409,7 +413,9 @@ export async function runBaton(argv, config, opts = {}) {
     // Another worktree's handoff is never this one's to replace, whatever its name.
     for (const candidate of carriedHere ? [] : pending) {
       const origin = promptOrigin(readFileSync(path.resolve(config.repoRoot, candidate), 'utf8'));
-      if (!planPath && !savedHere(origin, config)) die(`Nothing saved: a handoff named ${path.basename(candidate, '.md')} is waiting from another checkout of this project (${originLabel(origin, config)}). Choose another name.`);
+      if (savedHere(origin, config)) continue;
+      die(`Nothing saved: a handoff named ${path.basename(candidate, '.md')} is waiting from another checkout of this project (${originLabel(origin, config)}). ${planPath
+        ? `Do not replace it. Read it with \`runlist prompts show ${candidate}\`, and ask the user whether to pick it up or archive it first.` : 'Choose another name.'}`);
     }
     // Nothing by that name or link: is one waiting that says it is about this plan?
     if (!pending.length && !separate && !subagent && !projection && config.configFound && !isHandoffsMode(config)) {
