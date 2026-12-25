@@ -630,7 +630,7 @@ export async function runBaton(argv, config, opts = {}) {
     const saved = saveSingleHandoff({ name: slugBase, body, parentPrompt, sameContent: old => {
       const fm = parseSimpleFrontmatter(extractFrontmatter(old.source).frontmatter);
       return old.body.trim() === draft.body.trim() && Object.entries(draftFm).every(([key, value]) => JSON.stringify(fm[key]) === JSON.stringify(value));
-    } }, config, { replace, dryRun, testHooks: opts.testHooks });
+    } }, config, { replace, separate, dryRun, testHooks: opts.testHooks });
     promptRepoPath = saved.path;
     createdSlug = path.basename(promptRepoPath, '.md');
     singleSave = saved;

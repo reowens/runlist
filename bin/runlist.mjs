@@ -1701,6 +1701,7 @@ prompt also creates a handoffs-only runlist.config.mjs at the project's top,
 with prompts in docs/prompts/ (planning stays off until \`runlist setup\`).
 Such a project keeps one saved handoff: the next baton archives the last and
 names it, and refuses without --replace when another open session saved it.
+--separate refuses there while one is waiting.
 \`runlist config set handoffs list\` keeps each one, as a project whose handoffs
 were already waiting does. In a Git worktree the handoff is kept in the project's
 main checkout, one for each worktree, so it outlasts the worktree. Where the

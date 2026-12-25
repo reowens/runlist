@@ -145,12 +145,15 @@ function freeArchivePath(file, config) {
  * archived and the new one created under one lock that every such save takes,
  * so two sessions saving at once leave one pending and the other archived.
  */
-export function saveSingleHandoff({ name, body, parentPrompt = null, sameContent = () => false }, config, { replace = false, dryRun = false, testHooks } = {}) {
+export function saveSingleHandoff({ name, body, parentPrompt = null, sameContent = () => false }, config, { replace = false, separate = false, dryRun = false, testHooks } = {}) {
   const save = () => {
     const waiting = pendingSingleHandoffs(config);
     const pending = waiting.filter(item => item.own);
     if (pending.length > 1) die(severalHandoffsMessage(pending));
     const old = pending[0] ?? null;
+    if (old && separate) {
+      die(`Nothing saved: \`--separate\` saves a second handoff beside ${old.name}, which is waiting, and this project keeps one.\nTo keep both, run \`runlist config set handoffs list\`, then save again. To archive ${old.name} and save this one, rerun without \`--separate\`.`);
+    }
     const target = preparePromptDocument(name, body, config, { parentPrompt, dryRun: true });
     const samePath = old && path.resolve(old.file) === path.resolve(target.filePath);
     if (!samePath && existsSync(target.filePath)) {

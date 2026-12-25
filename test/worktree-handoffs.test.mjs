@@ -674,6 +674,19 @@ for (const mode of ['single', 'list']) test(`a save about the same plan leaves a
   ok(runlist(two, ['prompts', 'show', 'resume-second']));
 });
 
+test('--separate counts only this worktree\'s own waiting handoff, and the command it names works there', () => {
+  const { main, one, two } = project();
+  ok(save(one, 'login'));
+  ok(save(two, 'exporter', 'Export.', '--separate'));
+  const refused = save(two, 'totals', 'Totals.', '--separate');
+  assert.equal(refused.status, 1, refused.text);
+  assert.match(refused.stderr, /beside resume-exporter, which is waiting/);
+  assert.deepEqual([prompts(main), archived(main)], [['resume-exporter.md', 'resume-login.md'], []]);
+  ok(runlist(two, ['config', 'set', 'handoffs', 'list']));
+  ok(save(two, 'totals', 'Totals.', '--separate'));
+  assert.deepEqual([prompts(main), archived(main)], [['resume-exporter.md', 'resume-login.md', 'resume-totals.md'], []]);
+});
+
 test('a full path is that file, also when the same handoff is in both places', () => {
   const { main, two } = project();
   put(main, 'docs/prompts/resume-x.md', PROMPT('2026-01-01T00:00:00Z', 'Both.'));

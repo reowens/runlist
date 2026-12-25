@@ -139,6 +139,21 @@ describe("handoffs: 'single' keeps one saved handoff", () => {
     assert.deepEqual(files(), ['resume-footer.md']);
   });
 
+  it('--separate refuses while one waits, changing nothing, and the command it names lets both wait', () => {
+    ok(['baton', 'header', draft('Next: header'), '--separate']);
+    const before = read('docs/prompts/resume-header.md');
+    for (const [name, text, ...flags] of [['footer', 'Next: footer'], ['footer', 'Next: footer', '--dry-run'], ['header', 'Next: header'], ['header', 'Next: other']]) {
+      const refused = cli(['baton', name, draft(text), '--separate', ...flags]);
+      assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+      assert.match(refused.stderr, /Nothing saved: `--separate`[^\n]*resume-header[^\n]*this project keeps one\.\nTo keep both, run `runlist config set handoffs list`/);
+      assert.deepEqual([files(), files('docs/prompts/archived')], [['resume-header.md'], []]);
+      assert.equal(read('docs/prompts/resume-header.md'), before);
+    }
+    ok(['config', 'set', 'handoffs', 'list']);
+    ok(['baton', 'footer', draft('Next: footer'), '--separate']);
+    assert.deepEqual([files(), files('docs/prompts/archived')], [['resume-footer.md', 'resume-header.md'], []]);
+  });
+
   it('runlist new prompt saves the first one and refuses a second', () => {
     ok(['new', 'prompt', 'header', 'Next: header']);
     const result = cli(['new', 'prompt', 'footer', 'Next: footer']);
