@@ -11,7 +11,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 - `runlist prompts show <name>` shows the newest archived handoff saved under that name, and names the earlier ones. When nothing is waiting, `runlist use` says how to read the last one again.
 - `runlist setup` and `runlist init` run in a subfolder of a Git project set up the project, not the subfolder. Setup used to fail there and leave files behind.
 - Saving through Claude asks for fewer approvals.
-- The README opens with handoffs, and installs the plugin from Claude Desktop's Code tab first.
+- The README opens with handoffs, and says how to install the plugin from Claude Desktop's Code tab as well as from a terminal.
 - `runlist update` shows what it is doing. In a terminal, everything it will update is listed from the start, and the line being worked on names the step and counts the seconds.
 - `runlist update` moves the short name `rl` along with a pinned `runlist`. It stayed on the old version.
 - When npm is set to wait before installing new versions (`min-release-age`), `runlist update` says so and how to skip the wait once, instead of showing npm's "no matching version" error.

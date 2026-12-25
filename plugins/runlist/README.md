@@ -22,11 +22,11 @@ ask for it: "Set up Runlist planning in this project."
 
 ## Install
 
+In Claude Code in a terminal: `/plugin install runlist --marketplace reowens/runlist`
+
 In Claude Desktop's **Code** tab: click **+** next to the prompt box, then **Add
 plugins** (or **Plugins**, then **Browse plugins**). Choose **Add marketplace**, enter
 `reowens/runlist`, and install **runlist** from the list.
-
-In Claude Code in a terminal: `/plugin install runlist --marketplace reowens/runlist`
 
 ## What you need
 

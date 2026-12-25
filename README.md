@@ -22,16 +22,16 @@ There is no setup step.
 
 1. **Install the plugin** (once).
 
-   In Claude Desktop's **Code** tab: click **+** next to the prompt box, then **Add
-   plugins** (or **Plugins**, then **Browse plugins**). Choose **Add marketplace**,
-   enter `reowens/runlist`, and install **runlist** from the list.
-
-   Or in a terminal:
+   In a terminal:
 
    ```bash
    claude plugin marketplace add reowens/runlist
    claude plugin install runlist@runlist
    ```
+
+   Or in Claude Desktop's **Code** tab: click **+** next to the prompt box, then **Add
+   plugins** (or **Plugins**, then **Browse plugins**). Choose **Add marketplace**,
+   enter `reowens/runlist`, and install **runlist** from the list.
 
    Then start a new session. The plugin brings its own copy of `runlist`; it needs
    [Node.js](https://nodejs.org) 22 or newer, and says so when a session starts

@@ -86,7 +86,7 @@ test('README quick path is install, baton, /pickup — no setup step, planning o
   assert.match(path3, /your saved handoffs stay where they are/);
   // Claude Desktop needs no terminal: its plugin browser adds the marketplace itself.
   assert.match(steps, /\*\*Add marketplace\*\*,\s+enter `reowens\/runlist`/);
-  assert.ok(steps.indexOf('**Add marketplace**') < steps.indexOf('claude plugin marketplace add'), 'the Code tab comes before the terminal');
+  assert.ok(steps.indexOf('claude plugin marketplace add') < steps.indexOf('**Add marketplace**'), 'the terminal comes before the Code tab');
   assert.doesNotMatch(path3, /untested|has no shell|have no shell|restart it from a terminal|Restart Claude Desktop/);
   // The PATH diagnosis is one possibility, and doctor --session is not a PATH check.
   assert.match(path3, /either\s+runlist is not installed yet or the app is searching a different PATH/);
