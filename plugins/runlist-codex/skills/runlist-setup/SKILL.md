@@ -34,9 +34,8 @@ require a new user decision.
 With no suitable shell or checkout access, supply concrete terminal instructions
 and leave execution outstanding. Bootstrap the CLI with `npm install -g runlist@latest`
 or the user's chosen project scope (`npm install -D runlist@latest`, then
-`npx runlist setup`); `npx runlist@latest setup` is also an ephemeral bootstrap. Host
-hooks still need a persistent CLI on their `PATH`. Execute installations only
-within the authorized scope. A plugin skill is unavailable before that
+`./node_modules/.bin/runlist setup`). Host hooks still need a persistent CLI on their
+`PATH`. Execute installations only within the authorized scope. A plugin skill is unavailable before that
 plugin is installed and loaded; do not claim an unavailable skill was invoked.
 
 Claude Desktop Chat, Cowork, and Claude Code are different execution surfaces.

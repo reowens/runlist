@@ -37,9 +37,9 @@ With no suitable shell or checkout access, supply concrete terminal instructions
 and leave execution outstanding. This plugin carries its own `runlist`, which
 needs only Node.js 22 or newer, so nothing else has to be installed to run setup
 here. For the user's own terminal, or for Codex and OpenCode hooks, install the
-CLI with `npm install -g runlist@latest`; `npm install -D runlist@latest` with
-`npx runlist setup` keeps it to one project. Execute installations only
-within the authorized scope. A plugin skill is unavailable before that
+CLI with `npm install -g runlist@latest`. To keep it to one project, use
+`npm install -D runlist@latest`, then `./node_modules/.bin/runlist setup`. Execute
+installations only within the authorized scope. A plugin skill is unavailable before that
 plugin is installed and loaded; do not claim an unavailable skill was invoked.
 
 Claude Desktop Chat, Cowork, and Claude Code are different execution surfaces.
