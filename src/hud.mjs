@@ -15,7 +15,7 @@ import { handoffNotDoneLine, pendingHandoffsForSession } from './handoff-record.
 import { actionablePromptStatuses, comparePromptDocs } from './status-metadata.mjs';
 import { isWaitingHandoff, keepsOneHandoff } from './handoffs-scope.mjs';
 import { handoffsAnchor, isHandoffsMode } from './handoffs-mode.mjs';
-import { originDetails, originLabel, otherSavedLines, promptOrigin, promptsLeftInWorktree, savedHere } from './worktree-handoffs.mjs';
+import { originDetails, originLabel, otherSavedLines, promptOrigin, promptsLeftInWorktree, promptsOnBranch, savedHere } from './worktree-handoffs.mjs';
 
 export { actionablePromptStatuses } from './status-metadata.mjs';
 
@@ -618,6 +618,7 @@ export function runHud(argv, config) {
         try { source = readFileSync(path.resolve(config.repoRoot, prompt), 'utf8'); } catch { /* gone since it was listed */ }
         return { path: prompt, ...originDetails(source, config) };
       }),
+      committedOnBranch: promptsOnBranch(config, promptDirectory(config)).map(item => item.file),
       leftInWorktree: promptsLeftInWorktree(config, promptDirectory(config)).map(item => item.file),
     };
     process.stdout.write(JSON.stringify({ ...hud, ...handoffs, drift: drift ?? null }, null, 2) + '\n');

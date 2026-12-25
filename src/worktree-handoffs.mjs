@@ -42,7 +42,7 @@ const shares = config => config.configFound && config.mode === 'handoffs' && con
  * at the main checkout. A planning or tracked config on either side, or a
  * config that is not at the top of its checkout, changes nothing.
  */
-export async function shareHandoffs(config, cwd, { picksUp = false } = {}) {
+export async function shareHandoffs(config, cwd, { picksUp = () => false } = {}) {
   const linked = linkedWorktree(cwd);
   if (!linked || (config.configFound && !shares(config))) return config;
   // `.claude/worktrees/` is inside the main checkout, whose config the lookup
@@ -55,14 +55,13 @@ export async function shareHandoffs(config, cwd, { picksUp = false } = {}) {
   }
   if (!config.configFound) {
     // No config in either, but another worktree, which has one, keeps its
-    // handoffs in the main checkout: picking up sees them. Saving goes through
-    // the first save.
-    if (!picksUp || !promptFiles(path.join(linked.main, ...PROMPT_DIR.split('/')), config.archiveDir).length) return config;
-    for (const folder of worktreeFolders(linked.main)) {
-      const file = CONFIG_FILENAMES.map(name => path.join(folder, name)).find(name => existsSync(name));
-      const sibling = file && await resolveConfig(folder, file, { anchor: linked.main });
-      if (sibling && shares(sibling)) return withCheckout(sibling, linked);
-    }
+    // handoffs in the main checkout: picking one up sees them. Saving goes
+    // through the first save, and everything else stays in this checkout.
+    const folder = path.join(linked.main, ...PROMPT_DIR.split('/'));
+    const names = promptFiles(folder, config.archiveDir).map(name => path.basename(name, '.md'));
+    if (!names.length || !picksUp(name => names.includes(name) || names.includes(`resume-${name}`))) return config;
+    const exports = worktreeFolders(linked.main).map(handoffSettings).find(Boolean);
+    if (exports) return withCheckout(await resolveConfig(linked.main, path.join(linked.main, CONFIG_FILENAMES[0]), { exports }), linked);
     return withCheckout(await resolveConfig(linked.main), linked);
   }
   return withCheckout(await resolveConfig(cwd, config.configPath, { anchor: linked.main }), linked);
@@ -76,6 +75,15 @@ export async function shareHandoffs(config, cwd, { picksUp = false } = {}) {
 export function keptInWorktreeLine(config, cwd) {
   if (config.checkout || !shares(config) || !inLinkedWorktree(cwd)) return null;
   return 'Kept in this worktree: deleting the worktree deletes it. Pick it up or copy it elsewhere first.';
+}
+
+// The settings a first save wrote in another worktree, read as text: another
+// branch's code is not run for this, and a broken file there breaks nothing here.
+function handoffSettings(folder) {
+  const source = CONFIG_FILENAMES.map(name => read(path.join(folder, name))).find(text => text !== null) ?? '';
+  const value = name => new RegExp(`^export const ${name} = (['"])([\\w/-]+)\\1;?[ \\t]*\\r?$`, 'm').exec(source)?.[2];
+  if (value('mode') !== 'handoffs' || value('root') !== PROMPT_DIR || value('promptTracking') === 'tracked') return null;
+  return Object.fromEntries(['mode', 'root', 'promptTracking', 'handoffs'].map(name => [name, value(name)]).filter(([, found]) => found));
 }
 
 /** The worktree a first save with no config anywhere shares from, or null. */
@@ -194,8 +202,10 @@ const worktreeFolder = (main, id) => folderOf(worktreeGitDir(main, id));
 
 function folderOf(gitDir) {
   const link = gitDir && read(path.join(gitDir, 'gitdir'))?.trim();
-  const folder = link && path.dirname(path.resolve(gitDir, link));
-  return folder && existsSync(folder) ? folder : null;
+  const file = link && path.resolve(gitDir, link);
+  // Another folder made where a deleted worktree was does not point back.
+  const target = file && /^gitdir:[ \t]*(.+?)[ \t]*\r?$/m.exec(read(file) ?? '')?.[1];
+  return target && samePath(path.resolve(path.dirname(file), target), gitDir) ? path.dirname(file) : null;
 }
 
 function hasBranch(main, branch) {
@@ -207,13 +217,16 @@ function hasBranch(main, branch) {
  * Saving in the worktree instead would put the handoff where it gets deleted,
  * so the command stops before anything changes.
  */
-export function assertMainWritable(main) {
+export function assertMainWritable({ main, gitDir }) {
   const state = path.join(main, STATE_DIR);
-  const probe = path.join(state, `.write-${process.pid}-${randomBytes(4).toString('hex')}.tmp`);
   try {
     mkdirStateSync(state, { recursive: true });
-    closeSync(openSync(probe, 'wx'));
-    unlinkSync(probe);
+    // The folder Git keeps for the worktree is in the main checkout too, and holds its id.
+    for (const folder of [state, gitDir]) {
+      const probe = path.join(folder, `.runlist-write-${process.pid}-${randomBytes(4).toString('hex')}.tmp`);
+      closeSync(openSync(probe, 'wx'));
+      unlinkSync(probe);
+    }
   } catch (err) {
     die(`Nothing changed: handoffs from this worktree are kept in the project's main folder, ${main}, and this command cannot write there (${err.code ?? err.message}).\nIf this session runs in a sandbox, request approval to run this same command outside the sandbox, telling the user why; do not save the handoff anywhere else.`);
   }
@@ -235,7 +248,9 @@ function promptFiles(folder, archiveDir, prefix = '') {
 function promptKey(source) {
   const { frontmatter, body } = extractFrontmatter(source);
   const created = asString(parseSimpleFrontmatter(frontmatter ?? '').created) ?? '';
-  return `${created}\0${created ? body.trim().slice(0, 400) : body.trim()}`;
+  // Archiving adds a line to a `## Version History` the prompt has.
+  const text = body.replace(/\r\n/g, '\n').replace(/^- \*\*[^*\n]+\*\* Archived\.[ \t]*\n?/gm, '');
+  return `${created}\0${text.replace(/\s+/g, ' ').trim()}`;
 }
 
 /**
@@ -269,6 +284,9 @@ function promptsInWorktree(config, promptFolder) {
   return { left: own.filter(item => !isTracked(item)), committed: own.filter(item => isTracked(item) && item.status === 'pending') };
 }
 
+/** Pending prompts committed on this worktree's branch. */
+export const promptsOnBranch = (config, promptFolder) => promptsInWorktree(config, promptFolder).committed;
+
 /** Prompts an older runlist saved inside this worktree. A committed one belongs to the branch and stays. */
 export const promptsLeftInWorktree = (config, promptFolder) => promptsInWorktree(config, promptFolder).left;
 
@@ -298,25 +316,34 @@ export function otherSavedLines(config, promptFolder, cwd) {
   return lines;
 }
 
+const VALUE_FLAGS = new Set(['--note', '--next-step', '--current-state', '--limit', '--message', '-m', '--section', '--status', '--older-than', '--parent']);
+
 /**
  * A command that names, or with no name should take, a prompt committed on
- * this branch works on the branch's own copy: `{ config, args }`, or null.
- * `rest` is what follows the verb.
+ * this branch works on the branch's own copy: `{ config, args, file }`, or
+ * null. `rest` is what follows the verb; `picks` is a verb that takes the next
+ * one by itself, and `only` one whose every argument is a file.
  */
-export async function committedPromptCommand(config, promptFolder, rest, { picks = false } = {}) {
+export async function committedPromptCommand(config, promptFolder, rest, { picks = false, only = false } = {}) {
   const { committed } = promptsInWorktree(config, promptFolder);
   if (!committed.length) return null;
-  const given = rest.find(arg => !arg.startsWith('-'));
-  let item;
-  if (given) {
-    item = committed.find(entry => [process.cwd(), config.checkout.worktree].some(base => path.resolve(base, given) === entry.file));
-    if (!item && path.basename(given) === given) {
-      const stem = path.basename(given, '.md');
-      item = committed.find(entry => [stem, `resume-${stem}`].includes(stemOf(entry)));
+  const given = rest.map((arg, at) => ({ arg, at })).filter(({ arg, at }) => !arg.startsWith('-') && !VALUE_FLAGS.has(rest[at - 1]));
+  const args = [...rest];
+  let file = null;
+  const others = [];
+  for (const { arg, at } of given) {
+    let item = committed.find(entry => [process.cwd(), config.checkout.worktree].some(base => path.resolve(base, arg) === entry.file));
+    if (!item && path.basename(arg) === arg) {
+      const stem = path.basename(arg, '.md');
+      item = committed.find(entry => stemOf(entry) === stem) ?? committed.find(entry => stemOf(entry) === `resume-${stem}`);
       const other = item && path.join(promptFolder, item.name);
       if (other && existsSync(other)) die(`Two handoffs are named ${stemOf(item)}. Name the one you mean:\n  ${path.relative(process.cwd(), item.file)}  (committed on this branch)\n  ${other}  (${originLabel(promptOrigin(read(other) ?? ''), config)})`);
     }
-  } else if (picks) {
+    if (item) args[at] = file = item.file;
+    else others.push(arg);
+  }
+  if (file && only && others.length) die(`${path.basename(file, '.md')} is committed on this branch, and ${others.join(', ')} ${others.length === 1 ? 'is' : 'are'} not. Name them in separate commands.`);
+  if (!given.length && picks) {
     const own = promptFiles(promptFolder, config.archiveDir).some(name => {
       const source = read(path.join(promptFolder, name)) ?? '';
       return isWaitingHandoff(path.basename(name), source) && savedHere(promptOrigin(source), config);
@@ -324,12 +351,13 @@ export async function committedPromptCommand(config, promptFolder, rest, { picks
     const waiting = committed.filter(entry => isWaitingHandoff(path.basename(entry.name), entry.source));
     if (own || !waiting.length) return null;
     if (waiting.length > 1) die(`Nothing resumed: ${waiting.length} handoffs are committed on this branch:\n${waiting.map(entry => `  ${stemOf(entry)}`).join('\n')}\nAsk the user which one to resume, then run \`runlist use <name>\`.`);
-    item = waiting[0];
+    file = waiting[0].file;
+    args.unshift(file);
   }
-  if (!item) return null;
-  const branch = await resolveConfig(process.cwd(), config.configPath ?? undefined, { anchor: config.checkout.worktree });
+  if (!file) return null;
+  const branch = await resolveConfig(process.cwd(), config.configPath && existsSync(config.configPath) ? config.configPath : undefined, { anchor: config.checkout.worktree });
   branch.onOwnBranch = true;
-  return { config: branch, args: given ? rest.map(arg => (arg === given ? item.file : arg)) : [item.file, ...rest] };
+  return { config: branch, args, file };
 }
 
 /** Move those an older runlist left to the main checkout, marked as this worktree's. Returns `{ name, source, target }` for each. */
@@ -365,11 +393,11 @@ export async function bringLeftPrompts(config) {
 }
 
 /**
- * Setup in a worktree without a config of its own would change the main
- * checkout's, which the lookup finds above `.claude/worktrees/`.
+ * Setup in a worktree without a config of its own would turn planning on in the
+ * main checkout, whose handoffs-only config the lookup finds above `.claude/worktrees/`.
  */
 export function assertOwnSetup(config, cwd) {
   const linked = linkedWorktree(cwd);
-  if (!linked || !config.configFound || !samePath(config.configDir, linked.main)) return;
+  if (!linked || !config.configFound || config.mode !== 'handoffs' || !samePath(config.configDir, linked.main)) return;
   die(`Nothing changed: this worktree has no runlist config of its own, and setup would change the one in the project's main folder, ${linked.main}. Run setup there, or commit runlist.config.mjs and bring it to this branch first.`);
 }

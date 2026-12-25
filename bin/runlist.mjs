@@ -2611,7 +2611,11 @@ async function main() {
     // handoffs. Setup and init change the checkout they run in.
     if (!explicitConfig) {
       const { assertOwnSetup, shareHandoffs } = await import('../src/worktree-handoffs.mjs');
-      if (!['setup', 'init'].includes(command)) config = await shareHandoffs(config, process.cwd(), { picksUp: ['use', 'next', 'prompts', 'hud', 'doctor'].includes(command) && restArgs[0] !== 'new' });
+      if (!['setup', 'init'].includes(command)) config = await shareHandoffs(config, process.cwd(), { picksUp: isHandoff => {
+        const named = restArgs.find(arg => !arg.startsWith('-'));
+        if (command === 'prompts') return named !== 'new';
+        return command === 'hud' || command === 'next' || (command === 'use' && (!named || isHandoff(path.basename(named, '.md'))));
+      } });
       else if (!restArgs.includes('--handoffs')) assertOwnSetup(config, process.cwd());
     }
   } catch (err) {
@@ -2701,7 +2705,7 @@ async function main() {
   // it cannot be written, and bring along what an older runlist saved here.
   if (config.checkout && !effectiveDryRun && (changesDocuments(command, restArgs) || savesPrompts(command, restArgs))) {
     const { assertMainWritable, bringLeftPrompts } = await import('../src/worktree-handoffs.mjs');
-    assertMainWritable(config.checkout.main);
+    assertMainWritable(config.checkout);
     const moved = await bringLeftPrompts(config);
     // A name or path given for one of them means that one, also when it had to
     // take another name beside a handoff already there.
@@ -2717,17 +2721,18 @@ async function main() {
   let committedNext = null;
   if (config.checkout) {
     const verb = command === 'prompts' ? restArgs[0] : command;
-    if (['use', 'next', 'resume', 'show', 'peek', 'archive'].includes(verb)) {
+    const files = command === 'bulk' ? restArgs[0] === 'archive' : ['use', 'resume', 'show', 'peek', 'archive'].includes(verb);
+    if (files || ['next', 'set', 'status', 'touch', 'rename', 'tick', 'bulk-tag'].includes(verb)) {
       const { committedPromptCommand } = await import('../src/worktree-handoffs.mjs');
       const { promptDirectory } = await import('../src/new.mjs');
-      const at = command === 'prompts' ? 1 : 0;
-      const own = await committedPromptCommand(config, promptDirectory(config), restArgs.slice(at), { picks: ['use', 'next', 'resume'].includes(verb) });
+      const at = ['prompts', 'bulk'].includes(command) ? 1 : 0;
+      const own = await committedPromptCommand(config, promptDirectory(config), restArgs.slice(at), { picks: ['use', 'next', 'resume'].includes(verb), only: files });
       if (own) {
         Object.defineProperty(own.config, '_execution', { value: config._execution, enumerable: false });
         _resolvedConfig = config = own.config;
         // `prompts next` takes no name; `use` with the file does the same.
-        restArgs = at ? [verb === 'next' ? 'use' : verb, ...own.args] : own.args;
-        if (command === 'next') committedNext = own.args.find(arg => !arg.startsWith('-'));
+        restArgs = at ? [command === 'prompts' && verb === 'next' ? 'use' : restArgs[0], ...own.args] : own.args;
+        if (command === 'next') committedNext = own.file;
       }
     }
   }

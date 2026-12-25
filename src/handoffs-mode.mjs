@@ -249,7 +249,7 @@ export async function planHandoffsConfig(cwd, config, { home, dryRun = false, ou
   if (linked) {
     const here = verifyGitWorktree(cwd, linked.worktree);
     if (here.refusal) die(here.refusal);
-    if (!dryRun) assertMainWritable(linked.main);
+    if (!dryRun) assertMainWritable(linked);
     return planHandoffsConfig(linked.main, await resolveConfig(linked.main), { home, dryRun, out, promptTracking, checkout: linked });
   }
   const anchor = folder ? { top: folder } : handoffsAnchor(cwd, { home });

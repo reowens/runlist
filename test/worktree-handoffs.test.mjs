@@ -464,6 +464,73 @@ test('the guard keeps to its project when Claude works in a folder outside it', 
   assert.match(ok(runlist(main, ['guard'], { input })).stdout, /"permissionDecision":"deny"/);
 });
 
+test('with no config, a worktree\'s own plans and commands stay its own', () => {
+  const { base, main } = project({ config: null });
+  put(main, 'docs/plans/x.md', '---\ntype: plan\nstatus: active\ncreated: 2026-01-01T00:00:00Z\nupdated: 2026-01-01T00:00:00Z\n---\n\n# X\n');
+  git(main, 'add', 'docs/plans/x.md');
+  git(main, 'commit', '-qm', 'plan');
+  put(main, 'docs/prompts/resume-m.md', PROMPT('2026-01-01T00:00:00Z', 'Main work.'));
+  const three = path.join(base, 'three');
+  git(main, 'worktree', 'add', '-q', three, '-b', 'three');
+  ok(runlist(three, ['use', 'docs/plans/x.md']));
+  assert.match(readFileSync(path.join(three, 'docs/plans/x.md'), 'utf8'), /^status: in-session/m);
+  assert.match(readFileSync(path.join(main, 'docs/plans/x.md'), 'utf8'), /^status: active/m);
+  assert.match(ok(runlist(three, ['use', 'resume-m'])).stdout, /Main work\./);
+});
+
+test('a broken config in another worktree breaks nothing here', () => {
+  const { main, one, two } = project({ config: null });
+  put(main, 'docs/prompts/resume-m.md', PROMPT('2026-01-01T00:00:00Z', 'Main work.'));
+  writeFileSync(path.join(two, 'runlist.config.mjs'), 'export const = 1;\n');
+  for (const args of [['hud'], ['prompts'], ['doctor'], ['use']]) ok(runlist(one, args));
+});
+
+for (const verb of [['set', 'archived'], ['touch'], ['archive'], ['bulk', 'archive']]) test(`${verb.join(' ')} changes the handoff committed on this branch, not its namesake`, () => {
+  const { main, two } = project();
+  put(two, 'docs/prompts/resume-cloud.md', PROMPT('2026-01-01T00:00:00Z', 'From the cloud.'));
+  git(two, 'add', 'docs/prompts/resume-cloud.md');
+  put(main, 'docs/prompts/resume-cloud.md', PROMPT('2026-02-02T00:00:00Z', 'Other work.'));
+  const before = readFileSync(path.join(main, 'docs/prompts/resume-cloud.md'), 'utf8');
+  ok(runlist(two, [...verb, 'docs/prompts/resume-cloud.md']));
+  assert.equal(readFileSync(path.join(main, 'docs/prompts/resume-cloud.md'), 'utf8'), before);
+  assert.deepEqual([prompts(two), archived(two)], verb[0] === 'touch' ? [['resume-cloud.md'], []] : [[], ['resume-cloud.md']]);
+});
+
+test('a flag\'s value is not taken for a file, and files from two places are refused', () => {
+  const { main, two } = project();
+  ok(save(two, 'mine'));
+  put(two, 'docs/prompts/resume-cloud.md', PROMPT('2026-01-01T00:00:00Z', 'From the cloud.'));
+  git(two, 'add', 'docs/prompts/resume-cloud.md');
+  assert.match(runlist(two, ['prompts', 'show', 'resume-mine', 'resume-cloud']).stderr, /resume-cloud is committed on this branch, and resume-mine is not\. Name them in separate commands\./);
+  ok(runlist(two, ['archive', '--note', 'cloud', 'docs/prompts/resume-mine.md']));
+  assert.deepEqual(archived(main), ['resume-mine.md']);
+  ok(runlist(two, ['archive', '--note', 'why', 'resume-cloud']));
+  assert.deepEqual(archived(two), ['resume-cloud.md']);
+});
+
+test('an edited copy is a handoff of its own', () => {
+  const { main, two } = project();
+  const long = 'Same start. '.repeat(60);
+  put(main, 'docs/prompts/resume-long.md', PROMPT('2026-01-01T00:00:00Z', `${long}First end.`));
+  put(two, 'docs/prompts/resume-long.md', PROMPT('2026-01-01T00:00:00Z', `${long}Second end.`));
+  assert.match(ok(runlist(two, ['prompts'])).stdout, /Saved in this worktree by an older runlist: resume-long\./);
+  assert.match(ok(runlist(two, ['use'])).stdout, /Second end\./);
+  assert.deepEqual(prompts(main), ['resume-long.md']);
+});
+
+test('setup in a worktree of a planning project works as it did', () => {
+  const { one } = project({ config: "export const root = 'docs';\n", commit: false });
+  ok(runlist(one, ['setup', '--dry-run']));
+});
+
+test('another folder where a deleted worktree was is not that worktree', () => {
+  const { main, two } = project();
+  ok(save(two, 'exporter'));
+  rmSync(two, { recursive: true });
+  mkdirSync(two);
+  assert.match(ok(runlist(main, ['prompts'])).stdout, /branch two, worktree deleted/);
+});
+
 test('config set from a worktree changes the config that applies, and names it', () => {
   const shared = project();
   const changed = ok(runlist(shared.two, ['config', 'set', 'handoffs', 'list']));
