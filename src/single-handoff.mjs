@@ -67,7 +67,7 @@ export function pendingSingleHandoffs(config) {
     const own = savedHere(origin, config);
     const savedAt = promptSavedAt({ created: asString(fm.created), updated: asString(fm.updated) });
     const about = [own ? null : originLabel(origin, config), savedAt ? `saved ${relTime(savedAt)}` : null, plan ? planNote(plan, config) : null].filter(Boolean).join('; ');
-    found.push({ file, repoPath, name: path.basename(file, '.md'), line: `  ${repoPath}${about ? `  (${about})` : ''}`, source, body, origin, own, created: asString(fm.created) || null });
+    found.push({ file, repoPath, name: path.basename(file, '.md'), line: `  ${repoPath}${about ? `  (${about})` : ''}`, source, body, origin, own, savedAt, created: asString(fm.created) || null });
   }
   return found.sort((a, b) => a.repoPath.localeCompare(b.repoPath));
 }
@@ -82,6 +82,11 @@ export function severalFromOneCheckout(pending) {
 /** Nothing of this checkout's waits, and several others do: the user says which. */
 export function severalElsewhereMessage(pending, nothing = 'Nothing resumed') {
   return `${nothing}: ${pending.length} handoffs are waiting, saved in other checkouts of this project:\n${pending.map(item => item.line).join('\n')}\nAsk the user which one to resume, then run \`runlist use <name>\`.`;
+}
+
+/** This folder's own waits, and a newer one from a worktree does too: the user says which. */
+export function newerElsewhereMessage(own, other, config) {
+  return `Nothing resumed: ${own.name} was saved here, and ${other.name} (${originLabel(other.origin, config)}) is newer.\nAsk the user which one to resume, then run \`runlist use <name>\`.`;
 }
 
 const SETTLE = 'read them with `runlist prompts show <name>`, ask the user which one to keep, and archive the others with `runlist prompts archive <name>`.';

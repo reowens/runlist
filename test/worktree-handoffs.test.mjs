@@ -236,6 +236,33 @@ test('a subagent in its own worktree saves a child handoff beside its parent', (
   assert.match(ok(runlist(main, ['use'])).stdout, /Work on parent\./);
 });
 
+test('in the main folder a newer handoff from a worktree makes the user choose', () => {
+  const { main, one } = project();
+  ok(save(main, 'cart'));
+  ok(save(one, 'login'));
+  const file = name => path.join(main, 'docs/prompts', `resume-${name}.md`);
+  const savedAt = (name, at) => writeFileSync(file(name), readFileSync(file(name), 'utf8').replace(/^created: .*$/m, `created: ${at}`).replace(/^updated: .*$/m, `updated: ${at}`));
+  const ask = cwd => ok(runlist(main, ['hud', '--prompt-submit'], { input: JSON.stringify({ cwd, prompt: 'pick up where we left off' }) })).stdout;
+  savedAt('cart', '2026-01-02T10:00:00Z'); savedAt('login', '2026-01-02T11:00:00Z');
+  const both = /resume-cart was saved (?:here|in this folder), and resume-login \(branch fix\/one\) is newer/;
+  assert.match(ask(main), both);
+  assert.match(ok(runlist(main, ['hud'])).stdout, both);
+  assert.match(ok(runlist(main, ['prompts'])).stdout, both);
+  const refused = runlist(main, ['use']);
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, both);
+  assert.deepEqual(prompts(main), ['resume-cart.md', 'resume-login.md']);
+  // A worktree takes its own, whichever is newer.
+  savedAt('cart', '2026-01-02T12:00:00Z');
+  assert.match(ask(one), /runlist use resume-login/);
+  assert.doesNotMatch(ask(one) + ask(main) + ok(runlist(main, ['prompts'])).stdout, /is newer/);
+  // Two dates on one day do not say which came first.
+  savedAt('cart', '2026-01-02'); savedAt('login', '2026-01-02');
+  assert.match(ask(main), both);
+  savedAt('login', '2026-01-01');
+  assert.match(ok(runlist(main, ['use'])).stdout, /Work on cart\./);
+});
+
 test('hooks answer for the folder in their input', () => {
   const { main, one, two } = project();
   ok(save(one, 'login'));

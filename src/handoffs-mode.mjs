@@ -212,7 +212,9 @@ function setupLine(created, dryRun, checkout = null) {
   }
   return dryRun
     ? `[dry-run] Would set up runlist for handoffs here (${where}). Planning stays off; \`runlist setup\` turns it on.`
-    : `Set up runlist for handoffs here (${where}). Planning is off; \`runlist setup\` turns it on.\nCommit runlist.config.mjs to share this with everyone on the project. The saved notes can stay out of commits.`;
+    : `Set up runlist for handoffs here (${where}). Planning is off; \`runlist setup\` turns it on.\n${process.env.CLAUDE_CODE_REMOTE === 'true'
+      ? 'This cloud session works on a temporary copy: commit and push runlist.config.mjs and the saved note, or both are lost with it.'
+      : 'Commit runlist.config.mjs to share this with everyone on the project. The saved notes can stay out of commits.'}`;
 }
 
 /**

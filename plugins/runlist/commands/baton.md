@@ -31,7 +31,7 @@ Save a resume prompt for the work in flight (and, in a project that uses plans, 
    - `--status paused|awaiting|partial|blocked` — when the plan's reality changed; default `active` is right for plain "work continues".
    - `--note "why"` — records the reason in `## Version History` in the same call.
 
-   A save also refuses when a handoff for the same plan is waiting under another name. For the same work, carry over what is still open and save with `--replace`, as the refusal shows; for other work on that plan, add `--separate`. If the waiting one (`runlist prompts show <name>`) is already current, keep it and save nothing. Never consume a prompt merely to replace it.
+   A save also refuses when a handoff for the same plan is waiting under another name. For the same work, carry over what is still open and save with `--replace`, as the refusal shows; for other work on that plan, add `--separate` (a project that keeps one saved handoff refuses it). If the waiting one (`runlist prompts show <name>`) is already current, keep it and save nothing. Never consume a prompt merely to replace it.
 
 4. **Finish the handoff only if baton asks** (plan handoffs only). Read baton's output. If it says `Handoff not done yet` (it released an in-session plan that has a `next_step`), update that plan's body, then run:
 
@@ -43,14 +43,14 @@ Save a resume prompt for the work in flight (and, in a project that uses plans, 
 
    Any other plan this session touched is a separate, ordinary update: edit its body and change its status with `runlist set <status> <plan-file>` (`--note "why"` records the reason). `--done` applies only to the plan baton just released.
 
-5. **Commit and report.** If baton printed a commit command, run it once the plans are updated, with the other plans you updated named too. Tell the user the prompt name baton printed; it is the last line of the output. Do not pipe baton through `tail`, `head` or `grep`.
+5. **Commit and report.** If baton printed a commit command, run it once the plans are updated, with the other plans you updated named too. Tell the user the prompt name baton printed; it is the last line of the output. To come back, they say "pick up where we left off" in a new session. Tell the user what to say, never a `runlist` command to run: with only the plugin they have no such command, and in a terminal `runlist use` only prints the handoff. Do not pipe baton through `tail`, `head` or `grep`.
 
    **In a cloud session** (`CLAUDE_CODE_REMOTE` is `true`) the project is a temporary copy, so a handoff that is not both committed and pushed is lost with it. Tell the user that and offer to do both: commit `runlist.config.mjs` and the saved prompt by name, on a branch, and push that branch. Do it once they agree, or if they already asked you to push. Then tell them which branch the next session has to start from. This is the exception to leaving `untracked` prompts out of commits. If `promptTracking` is `local`, the commit is refused: say so, and let the user choose whether to change it.
 
 **Do NOT:**
 - run `runlist use` (that *consumes* prompts / *starts* plans — the wrong direction during a handoff; running it on your own freshly saved prompt destroys the handoff),
 - add the generated index to the baton commit; follow `runlist config get promptTracking` for prompt Git operations (the printed hint covers the plan only),
-- paste the resume text into chat for copy-paste; the next session's `runlist hud` surfaces the saved prompt automatically.
+- paste the resume text into chat for copy-paste; the next session's `runlist hud` tells it about the saved prompt.
 
 ## Subagents (only when you are a delegated agent)
 

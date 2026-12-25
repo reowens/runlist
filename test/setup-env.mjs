@@ -59,3 +59,6 @@ if (!process.env[OWNER_FLAG]) {
     try { rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
   });
 }
+
+// A cloud session changes what the first save says; its test sets this itself.
+delete process.env.CLAUDE_CODE_REMOTE;

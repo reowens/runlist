@@ -155,6 +155,25 @@ export function originLabel(origin, config) {
   return `${origin.branch ? `branch ${origin.branch}` : 'a worktree without a branch'}${gone}`;
 }
 
+/**
+ * In the main folder, the newest handoff saved in a worktree when it is newer
+ * than the folder's own: work often moves to a worktree and comes back here, so
+ * the user says which is meant. Null when this checkout's own is the one to
+ * take, which it always is in a worktree. `items` carry `origin` and `savedAt`.
+ */
+export function newerElsewhere(items, config) {
+  if (config.checkout || config.onOwnBranch) return null;
+  const newest = list => list.reduce((best, item) => (!best || savedAfter(item.savedAt, best.savedAt) ? item : best), null);
+  const own = newest(items.filter(item => savedHere(item.origin, config)));
+  const other = newest(items.filter(item => item.savedAt && !savedHere(item.origin, config)));
+  if (!own || !other) return null;
+  // A date without a time cannot say which of two on one day came first.
+  const sameDay = [own, other].some(item => String(item.savedAt ?? '').length <= 10) && String(own.savedAt ?? '').slice(0, 10) === other.savedAt.slice(0, 10);
+  return sameDay || savedAfter(other.savedAt, own.savedAt) ? other : null;
+}
+
+const savedAfter = (a, b) => (Date.parse(a ?? '') || 0) > (Date.parse(b ?? '') || 0);
+
 /** For JSON output: where a prompt was saved, and whether that is this checkout. */
 export function originDetails(source, config) {
   const origin = promptOrigin(source);

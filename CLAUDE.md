@@ -75,7 +75,9 @@ through `shareHandoffs`, which roots it at the main checkout, so prompts, locks 
 prompt saved in a worktree carries `worktree:` (an id in the folder Git keeps for
 that worktree, so a new worktree at an old path is another one) and `branch:`; no
 `worktree:` means the main checkout. Anything that counts, replaces or picks a
-waiting handoff compares origins with `savedHere`. A save that cannot write the main
+waiting handoff compares origins with `savedHere`. In the main checkout a newer handoff
+from a worktree makes the user choose (`newerElsewhere`); a worktree always takes its
+own. A save that cannot write the main
 checkout refuses: never fall back to the worktree, which is where handoffs get
 deleted. The one exception is a first save, with no config anywhere, where a checkout
 has plans: it sets up its own worktree (`firstSaveWorktree`), because a handoffs-only

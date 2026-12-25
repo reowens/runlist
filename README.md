@@ -68,10 +68,11 @@ There is no setup step.
    `npx runlist@latest install claude` prints these same commands and where to get it.
    The plugin browser is not available in cloud or WSL sessions; for those, see
    [Where Runlist works](#where-runlist-works).
-2. **Stop with a handoff.** In a Claude Code session in your project's Git
-   repository (terminal or Desktop's Code tab), say "baton" or "save where we
-   are", or type `/runlist:baton`. Claude may ask before it uses Runlist or saves the
-   note; allow it. The first handoff in a project also writes a small
+2. **Stop with a handoff.** In a Claude Code session in your project's folder
+   (terminal or Desktop's Code tab), say "baton" or "save where we
+   are", or type `/runlist:baton`. Claude may ask before it uses Runlist, or before
+   it writes a draft in a temporary folder; allow it. The folder does not have to use
+   Git: without it, Claude asks once whether to save there. The first handoff in a project also writes a small
    `runlist.config.mjs`. Runlist keeps one saved place in `docs/prompts/`: saving
    again replaces it and archives the old one.
 3. **Pick it up next time.** In a new session, type `/runlist:pickup` or say "pick up

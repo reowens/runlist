@@ -26,7 +26,7 @@ import { LEGACY_STATE_DIR, STATE_DIR } from './naming.mjs';
 import { formatPlanChanges, planChangesSince, summarizePlanChanges } from './plan-changes.mjs';
 import { groupPrompts, parentPromptName } from './prompt-handoff.mjs';
 import { mutateFileSet } from './atomic-mutation.mjs';
-import { originLabel, otherSavedLines, promptOrigin, savedHere, whereWorkIs } from './worktree-handoffs.mjs';
+import { newerElsewhere, originLabel, otherSavedLines, promptOrigin, savedHere, whereWorkIs } from './worktree-handoffs.mjs';
 
 // `resume` is an alias for `use` — agents reach for "resume" when continuing a
 // session; `use` reads as internal mechanics. Both names stay valid; the
@@ -277,7 +277,14 @@ function renderPromptQueueList(index, config) {
   if (entries.length) process.stdout.write('\n');
   for (const line of promptListLines(entries, { columns: process.stdout.columns })) process.stdout.write(`${line}\n`);
   if (standalone.length) process.stdout.write(`\n  ${childCount(standalone.length)} with no parent waiting\n`);
-  if (visible.length) process.stdout.write(dim('\nPick one up: runlist use <name>\n'));
+  const waiting = visible.filter(({ doc }) => doc.status === 'pending').map(({ doc }) => ({ name: path.basename(doc.path, '.md'), origin: doc.origin, savedAt: promptSavedAt(doc) }));
+  const own = waiting.filter(item => savedHere(item.origin, config));
+  const newer = own.length === 1 ? newerElsewhere(waiting, config) : null;
+  if (newer) process.stdout.write(`\n${own[0].name} was saved here, and ${newer.name} (${originLabel(newer.origin, config)}) is newer. Ask the user which one to resume.\n`);
+  // A person whose Runlist is only the plugin has no `runlist` command to run.
+  if (visible.length) process.stdout.write(dim(agentSessionSource()
+    ? '\nWhen the user asks to resume one, run `runlist use <name>`. Do not tell the user to run it: they can say "pick up <name>".\n'
+    : '\nPick one up: runlist use <name>\n'));
   if (standalone.length || visible.some(group => group.children.length)) {
     process.stdout.write(dim('Use `rl prompts --verbose` to expand subagent prompts.\n'));
   }
@@ -422,7 +429,7 @@ export function pendingPromptsOldestFirst(config, index = null) {
 
 /** What `use` and `next` resume with no name: the oldest pending prompt, or the one saved handoff. */
 export async function nextPromptPath(config, hint = '') {
-  const { keepsOneHandoff, pendingSingleHandoffs, severalElsewhereMessage, severalHandoffsMessage } = await import('./single-handoff.mjs');
+  const { keepsOneHandoff, newerElsewhereMessage, pendingSingleHandoffs, severalElsewhereMessage, severalHandoffsMessage } = await import('./single-handoff.mjs');
   if (keepsOneHandoff(config)) {
     // Never a subagent's that happens to be older.
     const waiting = pendingSingleHandoffs(config);
@@ -435,6 +442,8 @@ export async function nextPromptPath(config, hint = '') {
     }
     if (own.length > 1) die(severalHandoffsMessage(own, 'Nothing resumed'));
     if (!own.length && waiting.length > 1) die(severalElsewhereMessage(waiting));
+    const newer = newerElsewhere(waiting, config);
+    if (newer) die(newerElsewhereMessage(own[0], newer, config));
     return (own[0] ?? waiting[0]).file;
   }
   const queue = ownPromptsFirst(pendingPromptsOldestFirst(config), config, severalElsewhereMessage);

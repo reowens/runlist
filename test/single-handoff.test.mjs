@@ -191,8 +191,18 @@ describe('a new project keeps one handoff', () => {
     fresh();
     const first = ok(['baton', 'checkout-totals', draft('Next: totals')]).stderr;
     assert.match(first, /Saved your place: checkout-totals\nNext time, say "pick up where we left off" in this folder\.\nRunlist keeps one saved place here\. Saving again replaces it, and the old one moves to docs\/prompts\/archived\/\.\n\nSet up runlist[\s\S]*\nSaved prompt: resume-checkout-totals\n$/);
-    assert.doesNotMatch(ok(['baton', 'footer', draft('Next: footer')]).stderr, /Saved your place|Set up runlist/);
+    // Each later save says how to come back too, and not how the project works again.
+    const second = ok(['baton', 'footer', draft('Next: footer')]).stderr;
+    assert.match(second, /^\nSaved your place: footer\nNext time, say "pick up where we left off" in this folder\.\nPrevious handoff preserved: docs\/prompts\/archived\/resume-checkout-totals\.md\nSaved prompt: resume-footer\n$/);
+    assert.doesNotMatch(ok(['baton', 'header', draft('Next: header'), '--dry-run']).stderr, /Saved your place|pick up where/);
     assert.deepEqual(files(), ['resume-footer.md']);
+  });
+
+  it('says in a cloud session that the note has to be pushed', () => {
+    fresh();
+    const saved = ok(['baton', 'totals', draft('Next: totals')], { extra: { CLAUDE_CODE_REMOTE: 'true' } }).stderr;
+    assert.match(saved, /commit and push runlist\.config\.mjs and the saved note/);
+    assert.doesNotMatch(saved, /can stay out of commits/);
   });
 
   it('keeps the list when a handoff was already waiting, so none is archived unasked', () => {
@@ -258,7 +268,8 @@ export const promptTracking = 'untracked';
 `);
     ok(['baton', 'header', draft('Next: header')]);
     const second = ok(['baton', 'footer', draft('Next: footer')]).stderr;
-    assert.doesNotMatch(second, /Saved your place|preserved/);
+    assert.match(second, /Saved your place: footer/);
+    assert.doesNotMatch(second, /keeps one saved place|preserved/);
     assert.deepEqual(files(), ['resume-footer.md', 'resume-header.md']);
     assert.match(ok(['hud']).stdout, /2 pending prompts: resume one only when the user asks/);
     assert.match(ok(['hud', '--prompt-submit'], { input: JSON.stringify({ prompt: 'pick up where we left off' }) }).stdout, /2 pending prompts \([^)]*\)[^\n]*Ask which one/);

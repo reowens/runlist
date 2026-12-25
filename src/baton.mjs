@@ -764,11 +764,12 @@ export async function runBaton(argv, config, opts = {}) {
   const verdict = replacement?.alreadyCurrent ? '✓ Handoff kept' : pendingHandoff ? '✓ Prompt saved' : replacement ? '✓ Baton replaced' : '✓ Baton passed';
   if (!handoffsLine && !dryRun && (planPath || replacement)) process.stderr.write(unconfiguredPromptHint(config));
   if (subagent && handoffsLine) process.stderr.write(`${handoffsLine}\n`);
-  // The first save here is somebody's first look at runlist: say what happened
-  // and how to come back, before the notes for the agent.
-  if (!dryRun && !subagent && (handoffsLine || singleSave?.first)) {
-    process.stderr.write(`\n${green('Saved your place')}: ${createdSlug.replace(/^resume-/, '')}${config.checkout ? ` (${config.checkout.branch ? `branch ${config.checkout.branch}` : 'this worktree'})` : ''}\nNext time, say "pick up where we left off" in this ${config.checkout ? 'project' : 'folder'}.\n${single ? `Runlist keeps one saved place ${config.checkout ? 'for each worktree' : 'here'}. Saving again replaces it, and the old one moves to ${toRepoPath(path.join(promptDirectory(config), config.archiveDir), config.repoRoot)}/.\n` : ''}${handoffsLine ? `\n${handoffsLine}\n` : ''}`);
-  } else process.stderr.write(`\n${prefix}${green(verdict)}: ${createdSlug} (the next session's hud surfaces it — nothing to paste into chat)\n`);
+  // Where handoffs are all there is, say what happened and how to come back,
+  // before the notes for the agent. The first save also says how it works here.
+  const first = handoffsLine || singleSave?.first;
+  if (!dryRun && !subagent && !pendingHandoff && !replacement?.alreadyCurrent && (first || isHandoffsMode(config))) {
+    process.stderr.write(`\n${green('Saved your place')}: ${createdSlug.replace(/^resume-/, '')}${config.checkout ? ` (${config.checkout.branch ? `branch ${config.checkout.branch}` : 'this worktree'})` : ''}\nNext time, say "pick up where we left off" in this ${config.checkout ? 'project' : 'folder'}.\n${single && first ? `Runlist keeps one saved place ${config.checkout ? 'for each worktree' : 'here'}. Saving again replaces it, and the old one moves to ${toRepoPath(path.join(promptDirectory(config), config.archiveDir), config.repoRoot)}/.\n` : ''}${handoffsLine ? `\n${handoffsLine}\n` : ''}`);
+  } else process.stderr.write(`\n${prefix}${green(verdict)}: ${createdSlug}${dryRun || subagent ? '' : ' (say "pick up where we left off" in a new session to resume it)'}\n`);
   if (archivedPromptRepoPath) process.stderr.write(dim(`${prefix}Previous handoff preserved: ${archivedPromptRepoPath}\n`));
   if (config.checkout) process.stderr.write(dim(`${prefix}Kept in the project's main folder, ${config.checkout.main}, so deleting this worktree does not delete it.\n`));
   const kept = keptInWorktreeLine(config, process.cwd());

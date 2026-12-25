@@ -15,11 +15,11 @@ Resume saved work. The user's `/runlist:pickup` is the request to consume a hand
   Only `[PENDING]` prompts are candidates. A row that names a branch, `a worktree
   without a branch` or `main folder` was saved in another checkout of the project;
   the others are this checkout's own.
-  - One of its own pending: consume it with `runlist use <name>`, whatever waits
-    in other checkouts.
+  - One of its own pending: consume it with `runlist use <name>`. In the
+    project's main folder, `runlist prompts` says so when one saved in a worktree
+    is newer: name both, with the branch, and ask which one.
   - None of its own, and one saved elsewhere: consume that one the same way.
-- Where the project keeps one saved handoff (the startup hint says "1 saved
-  handoff"), `runlist use <that name>` is all it takes; leave `subagent-*`
+- Where the startup hint says "1 saved handoff" and nothing of a newer one, `runlist use <that name>` is all it takes; leave `subagent-*`
   handoffs to the session that reads them.
 - With several of its own, or none of its own and several elsewhere: list their
   names from the survey, with the branch each names. Ask which one to resume; never consume the oldest by default.

@@ -9,9 +9,10 @@ your project. The next session sees that a note is waiting and carries on from i
 ## Try it
 
 - "Save where we are." Claude writes the note and saves it. It may ask before it uses
-  Runlist or writes the note; allow it, or nothing is saved.
+  Runlist, or before it writes a draft in a temporary folder; allow it, or nothing is
+  saved.
 - "Pick up where we left off." In a new session, Claude loads the note and continues.
-- "What handoffs are waiting?" Claude lists them without opening one.
+- "What handoffs are waiting?" Claude lists them, and they stay waiting.
 
 The same things have commands: `/runlist:baton` saves, `/runlist:pickup` resumes and
 `/runlist:prompts` lists.
@@ -22,6 +23,9 @@ ask for it: "Set up Runlist planning in this project."
 
 ## Install
 
+You need [Node.js](https://nodejs.org) 22 or newer. Your project does not have to use
+Git: without it, Claude asks once whether to save in that folder.
+
 In Claude Code in a terminal: `/plugin install runlist --marketplace reowens/runlist`
 
 In Claude Desktop's **Code** tab: click **+** next to the prompt box, then **Add
@@ -29,7 +33,7 @@ plugins** (or **Plugins**, then **Browse plugins**). Choose **Add marketplace**,
 `reowens/runlist`, and install **runlist** from the list.
 
 Start a new session, then type `/runlist:`. If the menu shows Runlist's commands,
-such as `/runlist:baton`, it is installed. After your first save, the output says
+such as `/runlist:baton`, it is installed. After a save, the output says
 "Saved your place" and the note is in `docs/prompts/`. Runlist shows you nothing when
 a session starts: it tells Claude about a waiting note, not you.
 

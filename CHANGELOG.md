@@ -8,6 +8,9 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 - The check on committing saved notes works from a folder below the top of the project. It missed them there.
 - Install instructions say `runlist@latest`. With Node.js 18 or 20, npm could quietly install an old or empty Runlist.
 - The README says when Claude's own resume and memory are enough, how to see that Runlist is working, where it works, and how to remove it.
+- Asking Claude to save or pick up no longer brings an approval request for each step. Claude uses the plugin's save and pickup skills, so it asks once.
+- "Pick up where we left off" in the main folder asks which note you mean when one saved in a worktree is newer. It took the older one.
+- Every save says "Saved your place" and how to come back, not only the first. Claude no longer tells you to run a `runlist` command you may not have.
 - In a cloud session, Claude tells you that a handoff must be committed and pushed, and offers to do it.
 - The plugin's description says what you get. Its README says that `runlist.config.mjs` runs as code, what the check can stop, what is stored and what goes online.
 - The plugin's commands allow only the `runlist` commands they use to run without asking. `/runlist:baton` can edit its draft and `docs/plans/` without asking, not every file.

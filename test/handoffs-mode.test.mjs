@@ -243,6 +243,7 @@ describe('handoffs-only hints and wording', () => {
       const text = hint(prompt);
       assert.match(text, /^\[runlist\] Baton: /, prompt);
       assert.match(text, /`runlist baton --start <slug>`, choosing a short slug that names the work/);
+      assert.match(text, /Load the `runlist:baton` skill first/);
       assert.match(text, /no runlist config here yet: baton also sets one up for handoffs \(runlist\.config\.mjs, prompts in docs\/prompts\/\)/);
       assert.doesNotMatch(text, PLAN_TALK);
     }
