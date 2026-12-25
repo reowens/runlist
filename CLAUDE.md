@@ -81,7 +81,7 @@ deleted. The one exception is a first save, with no config anywhere, where a che
 has plans: it sets up its own worktree (`firstSaveWorktree`), because a handoffs-only
 config in the main checkout turns planning off for everyone. Which arguments of a
 command name files is `FILE_ARGS` in `src/commands.mjs`; a path means the file in
-this worktree, never another handoff of that name in the main checkout. Hooks read `cwd` from their input, because Desktop runs them in the main
+this worktree when there is one, and otherwise the shared handoff (`promptAtPath`). Hooks read `cwd` from their input, because Desktop runs them in the main
 checkout.
 
 The rules that keep it safe, and where each one lives:

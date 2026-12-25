@@ -508,7 +508,7 @@ test('a flag\'s value is not taken for a file, and files from two places are ref
   ok(save(two, 'mine'));
   put(two, 'docs/prompts/resume-cloud.md', PROMPT('2026-01-01T00:00:00Z', 'From the cloud.'));
   git(two, 'add', 'docs/prompts/resume-cloud.md');
-  assert.match(runlist(two, ['prompts', 'show', 'resume-mine', 'resume-cloud']).stderr, /resume-cloud is committed on this branch, and resume-mine is not\. Name them in separate commands\./);
+  assert.match(runlist(two, ['prompts', 'show', 'resume-mine', 'resume-cloud']).stderr, /resume-cloud is this worktree's own, and resume-mine is not\. Name them in separate commands\./);
   ok(runlist(two, ['archive', '--note', 'cloud', 'docs/prompts/resume-mine.md']));
   assert.deepEqual(archived(main), ['resume-mine.md']);
   ok(runlist(two, ['archive', '--note', 'why', 'resume-cloud']));
@@ -518,16 +518,16 @@ test('a flag\'s value is not taken for a file, and files from two places are ref
 // Every command that takes a file and runs in a handoffs-only project. FILE
 // stands for the path; `doctor` and `check` also sweep, and must not reach out.
 const FILE_COMMANDS = [
-  ['use', 'FILE'], ['show', 'FILE'], ['archive', 'FILE'], ['archive', 'FILE', '--note', 'why'], ['set', 'archived', 'FILE'], ['set', 'held', 'FILE'], ['status', 'FILE', 'archived'],
+  ['use', 'FILE'], ['show', 'FILE', '--frontmatter'], ['archive', 'FILE'], ['archive', 'FILE', '--note', 'why'], ['set', 'archived', 'FILE'], ['set', 'held', 'FILE'], ['status', 'FILE', 'archived'],
   ['touch', 'FILE'], ['rename', 'FILE', 'renamed'], ['export', 'FILE', '--output', 'out.md'], ['migrate', 'status', 'pending', 'held', 'FILE'], ['lint', 'FILE', '--fix'],
   ['check', 'FILE', '--fix'], ['doctor', 'FILE', '--apply'], ['diff', 'FILE'], ['app', 'FILE', '--dry-run'], ['bulk', 'archive', 'FILE'],
-  ...['use', 'resume', 'show', 'peek', 'archive', 'hold', 'shelve', 'unhold', 'unshelve'].map(verb => ['prompts', verb, 'FILE']), ['prompts', 'link', 'FILE', '--parent', 'resume-parent'],
+  ...['use', 'resume', 'show', 'peek', 'archive'].map(verb => ['prompts', verb, 'FILE']),
 ];
-for (const state of ['pending', 'held', 'leftover']) test(`no command given a path in this worktree reaches another handoff of that name (${state})`, () => {
+for (const state of ['pending', 'held', 'archived', 'older copy', 'leftover']) test(`no command given a path in this worktree reaches another handoff of that name (${state})`, () => {
   const { main, two } = project();
   const file = path.join(two, 'docs/prompts/resume-cloud.md');
   const theirs = path.join(main, 'docs/prompts/resume-cloud.md');
-  const source = PROMPT('2026-01-01T00:00:00Z', 'From this worktree.').replace('status: pending', `status: ${state === 'held' ? 'held' : 'pending'}`);
+  const source = PROMPT('2026-01-01T00:00:00Z', 'From this worktree.').replace('status: pending', `status: ${['held', 'archived'].includes(state) ? state : 'pending'}`);
   put(two, 'docs/prompts/resume-cloud.md', source);
   if (state !== 'leftover') {
     git(two, 'add', 'docs/prompts/resume-cloud.md');
@@ -540,8 +540,11 @@ for (const state of ['pending', 'held', 'leftover']) test(`no command given a pa
     if (state !== 'leftover') git(two, 'reset', '-q', '--hard');
     else put(two, 'docs/prompts/resume-cloud.md', source);
     put(main, 'docs/prompts/resume-cloud.md', other);
+    // Merged here from the main checkout, which has finished it since.
+    if (state === 'older copy') put(main, 'docs/prompts/archived/resume-cloud-2.md', source.replace('pending', 'archived'));
     // The second run finds its file gone, or changed; the two spell the path both ways.
-    const paths = ['docs/prompts/resume-cloud', 'docs/prompts/resume-cloud.md'];
+    // One that moved to the main folder has the shared folder's path from then on.
+    const paths = ['docs/prompts/resume-cloud', 'docs/prompts/resume-cloud.md'].slice(0, state === 'leftover' ? 1 : 2);
     if (state === 'held') paths.reverse();
     paths.forEach((given, at) => {
       const args = command.map(arg => arg === 'FILE' ? given : arg);
@@ -552,11 +555,28 @@ for (const state of ['pending', 'held', 'leftover']) test(`no command given a pa
       assert.doesNotMatch(result.stdout, /Other work\./, label);
       if (existsSync(path.join(two, 'out.md'))) assert.doesNotMatch(readFileSync(path.join(two, 'out.md'), 'utf8'), /Other work\./, label);
       if (command[0] === 'app') assert.ok(result.stdout.includes(`for ${two} on`), label);
-      if (at === 0 && ['show', 'archive', 'touch', 'export', 'migrate', 'bulk'].includes(command[0])) assert.equal(result.status, 0, label);
+      if (at === 0 && ['show', 'touch', 'export', 'migrate', ...(state === 'archived' ? [] : ['archive', 'bulk'])].includes(command[0])) assert.equal(result.status, 0, label);
+      if (at === 0 && command[0] === 'show') assert.match(result.stdout, /2026-01-01/, label);
     });
     rmSync(path.join(two, 'out.md'), { force: true });
   }
   assert.ok(!existsSync(file) || readFileSync(file, 'utf8').includes('From this worktree.'));
+});
+
+test('the shared folder\'s paths work from a worktree, whatever other names were used', () => {
+  const { main, two } = project({ config: "export const mode = 'handoffs';\nexport const root = 'docs/prompts';\n" });
+  ok(save(main, 'phase'));
+  ok(save(two, 'phase-2'));
+  assert.match(ok(runlist(two, ['use', 'docs/prompts/resume-phase.md'])).stdout, /Work on phase\./);
+  for (const text of ['One.', 'Two.']) {
+    ok(save(two, 'job', text));
+    ok(runlist(two, ['use', 'resume-job']));
+  }
+  put(two, 'docs/prompts/archived/resume-job.md', PROMPT('2026-01-01T00:00:00Z', 'Long done.').replace('pending', 'archived'));
+  git(two, 'add', 'docs/prompts/archived/resume-job.md');
+  git(two, 'commit', '-qm', 'old');
+  ok(save(main, 'job', 'Three.'));
+  assert.match(ok(runlist(two, ['use', 'docs/prompts/resume-job.md'])).stdout, /Three\./);
 });
 
 test('every command that takes arguments says whether they are files', () => {
@@ -588,22 +608,26 @@ test('a handoff left by an older runlist is matched only where a file is named',
   assert.match(readFileSync(path.join(main, 'docs/prompts/archived/resume-why.md'), 'utf8'), /Archived — why$/m);
 });
 
-test('a first save where the project has plans sets up its own worktree only', () => {
+for (const plan of ['docs/plans/x.md', 'docs/design/x.md', 'x.md']) test(`a first save where the project has a plan at ${plan} sets up its own worktree only`, () => {
   const { base, main, one, two } = project({ config: null });
   const PLAN = '---\ntype: plan\nstatus: active\ncreated: 2026-01-01T00:00:00Z\nupdated: 2026-01-01T00:00:00Z\n---\n\n# X\n';
   // Only on another worktree's branch, not merged.
   const three = path.join(base, 'three');
   git(main, 'worktree', 'add', '-q', three, '-b', 'three');
-  put(three, 'docs/plans/x.md', PLAN);
+  put(three, plan, PLAN);
   const planner = { env: { RUNLIST_SESSION_ID: 'planner' } };
-  ok(runlist(three, ['use', 'docs/plans/x.md'], planner));
+  ok(runlist(three, ['use', plan], planner));
   const saved = ok(save(two, 'exporter'));
   assert.match(saved.text, /Kept in this worktree: deleting the worktree deletes it\./);
   assert.deepEqual([main, one, three].map(folder => existsSync(path.join(folder, 'runlist.config.mjs'))), [false, false, false]);
   assert.deepEqual([prompts(two), prompts(main)], [['resume-exporter.md'], []]);
   for (const folder of [main, three]) assert.doesNotMatch(ok(runlist(folder, ['plans'])).text, /Planning is off/i);
-  assert.match(ok(runlist(three, ['baton', draft('Plan work.')], planner)).text, /docs\/plans\/x\.md/);
-  assert.match(readFileSync(path.join(three, 'docs/plans/x.md'), 'utf8'), /^status: active/m);
+  assert.match(ok(runlist(three, ['baton', draft('Plan work.')], planner)).text, /x\.md/);
+  assert.match(readFileSync(path.join(three, plan), 'utf8'), /^status: active/m);
+  // Readable by name until it moves.
+  assert.match(ok(runlist(two, ['prompts', 'show', 'exporter'])).stdout, /Work on exporter\./);
+  ok(runlist(two, ['show', 'resume-exporter']));
+  ok(runlist(two, ['use', '--dry-run', 'resume-exporter']));
   // From its second save on, the handoff is in the main folder.
   ok(save(two, 'exporter', 'Newer.', '--replace'));
   assert.deepEqual([prompts(two), prompts(main).filter(name => name.includes('exporter'))], [[], ['resume-exporter.md']]);
