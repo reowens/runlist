@@ -46,8 +46,9 @@ Claude Desktop Chat, Cowork, and Claude Code are different execution surfaces.
 Inspect the actual tools: Cowork may use a cloud sandbox or a local VM; Claude
 Code and Codex may run locally or remotely. Local-folder access alone does not
 prove the shell runs on the user's computer. A remote npm success affects that
-environment, not a local CLI, host, or GUI. Runlist is not supported in Desktop
-Chat or Cowork. If local setup is needed, give commands for a local terminal.
+environment, not a local CLI, host, or GUI. Runlist does not work in Desktop
+Chat and has not been tested in Cowork. If local setup is needed, give commands for
+a local terminal.
 In a cloud session the project is a temporary copy: commit **and** push what setup
 wrote, and any saved handoff, or it is lost. Offer that before you finish.
 

@@ -28,17 +28,18 @@ In Claude Desktop's **Code** tab: click **+** next to the prompt box, then **Add
 plugins** (or **Plugins**, then **Browse plugins**). Choose **Add marketplace**, enter
 `reowens/runlist`, and install **runlist** from the list.
 
-Start a new session, then type `/runlist:`. If the menu lists `/runlist:baton` and
-`/runlist:pickup`, it is installed. After your first save, the output says "Saved
-your place" and the note is in `docs/prompts/`. Runlist shows you nothing when a
-session starts: it tells Claude about a waiting note, not you.
+Start a new session, then type `/runlist:`. If the menu shows Runlist's commands,
+such as `/runlist:baton`, it is installed. After your first save, the output says
+"Saved your place" and the note is in `docs/prompts/`. Runlist shows you nothing when
+a session starts: it tells Claude about a waiting note, not you.
 
 ## Do you need it?
 
 To go back to the same conversation on the same computer, `claude --continue` and
-`claude --resume` are enough. Claude Code's memory keeps preferences and facts that
-Claude decides to save. Runlist is for starting a new conversation from a note you
-asked for: a file in your project that you can read, correct and share.
+`claude --resume` are enough. Claude Code's memory keeps what Claude finds useful, or
+what you ask it to remember, in your home folder. Runlist is for starting a new
+conversation from one note about this piece of work, with the next step in it: a file
+in your project that you can read, correct and share.
 
 ## What you need
 
@@ -50,9 +51,9 @@ plugin's scripts run in its Git Bash. Without it Claude works as usual, but Runl
 does not start by itself.
 
 Runlist works in Claude Code: the terminal, the editor extensions and the desktop
-app's Code tab. It needs a project folder and a way to run commands. It is not
-supported or tested in claude.ai chat or Cowork. For cloud sessions and your phone,
-see [Where Runlist works](https://github.com/reowens/runlist#where-runlist-works).
+app's Code tab. It needs a project folder and a way to run commands, so it does not
+work in claude.ai chat. It has not been tested in Cowork. For cloud sessions and your
+phone, see [Where Runlist works](https://github.com/reowens/runlist#where-runlist-works).
 
 ## What it runs
 
@@ -114,7 +115,9 @@ claude plugin marketplace remove runlist
 ```
 
 In the Code tab: click **+**, then **Plugins**, then **Manage plugins**. If you also
-installed the npm copy, run `npm uninstall -g runlist`.
+installed the npm copy, run `npm uninstall -g runlist`. If you added Runlist to your
+claude.ai account, turn it off at
+[claude.ai/customize/plugins](https://claude.ai/customize/plugins) too.
 
 Your notes in `docs/prompts/`, `runlist.config.mjs` and `.runlist/` stay in each
 project, and the two logs stay in `~/.claude/logs/`, until you delete them. The

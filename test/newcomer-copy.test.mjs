@@ -185,8 +185,8 @@ test('every place that gives cloud advice says to commit and to push', () => {
   for (const [name, text] of Object.entries(places)) {
     const cloud = text.split(/\n\n|\n(?=- )/).filter(part => /cloud session/i.test(part)).join('\n');
     assert.ok(cloud, `${name}: mentions cloud sessions`);
-    assert.match(text, /temporary copy|committed and pushed/, `${name}: says why`);
-    assert.match(text, /commit[\s\S]{0,160}\bpush/i, `${name}: commit and push`);
+    assert.match(cloud, /temporary\s+copy|committed\s+and\s+pushed/, `${name}: says why`);
+    assert.match(cloud, /commit[\s\S]{0,160}\bpush/i, `${name}: commit and push`);
   }
 });
 
@@ -194,7 +194,7 @@ test('both READMEs say how to remove Runlist and what stays', () => {
   for (const [file, heading] of [['README.md', '### Uninstall'], ['plugins/runlist/README.md', '## Uninstall']]) {
     const text = section(read(file), heading);
     assert.match(text, /claude plugin uninstall runlist@runlist\nclaude plugin marketplace remove runlist\n/, file);
-    for (const left of ['npm uninstall -g runlist', 'runlist.config.mjs', 'docs/prompts/', '.runlist/', '~/.claude/logs/']) assert.ok(text.includes(left), `${file}: ${left}`);
+    for (const left of ['npm uninstall -g runlist', 'runlist.config.mjs', 'docs/prompts/', '.runlist/', '~/.claude/logs/', 'claude.ai/customize/plugins']) assert.ok(text.includes(left), `${file}: ${left}`);
   }
   // `runlist install … --remove` needs the command that npm uninstall takes away.
   const full = section(read('README.md'), '### Uninstall');

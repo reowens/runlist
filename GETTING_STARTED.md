@@ -162,8 +162,8 @@ the intended profile rather than guessing a different native executable.
 Claude's [plugin documentation](https://code.claude.com/docs/en/discover-plugins)
 describes installation, trust and reload behavior.
 
-Runlist is not supported in **claude.ai chat** or **Cowork**; use Claude Code on
-your computer. A cloud session works on a temporary copy of your project, so commit
+Runlist does not work in **claude.ai chat**, and has not been tested in **Cowork**;
+use Claude Code on your computer. A cloud session works on a temporary copy of your project, so commit
 what setup writes, and any saved handoff, **and push it**, or it is lost. An npm
 install in a cloud or remote shell changes that machine, not your laptop.
 [Where Runlist works](README.md#where-runlist-works) has the details, including
