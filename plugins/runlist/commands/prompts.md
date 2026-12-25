@@ -1,10 +1,10 @@
 ---
 description: "See saved handoffs and prompts waiting for a later session, load one, or queue a new one"
 when_to_use: "Use when the user asks what handoffs or saved prompts are waiting, wants to look at one without loading it, or wants to queue a reminder for a later session."
-allowed-tools: "Bash(runlist:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\":*), Bash(rl:*), Bash(dotmd:*), Read"
+allowed-tools: "Bash(runlist prompts:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\" prompts:*), Bash(runlist use:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\" use:*), Bash(runlist new prompt:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\" new prompt:*), Bash(runlist config get:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\" config get:*), Bash(runlist config set handoffs list), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\" config set handoffs list)"
 ---
 
-If `runlist` cannot run by name, use `sh "${CLAUDE_PLUGIN_ROOT}/scripts/runlist"` in its place (PowerShell: `& "${CLAUDE_PLUGIN_ROOT}/scripts/runlist.cmd"`).
+If `runlist` cannot run by name, use `sh "${CLAUDE_PLUGIN_ROOT}/scripts/runlist"` in its place (PowerShell: `& "${CLAUDE_PLUGIN_ROOT}/scripts/runlist.cmd"`). With no tool that runs commands, as in claude.ai chat, say that Runlist works in Claude Code and stop.
 
 Run `Bash(runlist prompts list)` to show the saved-prompt queue (pending / archived), then help the user.
 

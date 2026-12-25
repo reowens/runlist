@@ -1,10 +1,10 @@
 ---
 description: "Save where you are so the next session can pick it up (a “baton”). /runlist:pickup is the other half."
 when_to_use: "Use when the user says baton (“baton this”, “baton now”, “baton those items”), save where we are, save a resume, hand off, wrap up, or pick it up next time, or when context is getting tight."
-allowed-tools: "Bash(runlist:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\":*), Bash(rl:*), Bash(dotmd:*), Bash(git commit:*), Read, Write, Edit"
+allowed-tools: "Bash(runlist baton:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\" baton:*), Bash(runlist prompts:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\" prompts:*), Bash(runlist plans:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\" plans:*), Bash(runlist set:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\" set:*), Bash(runlist config get:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\" config get:*), Bash(runlist setup --handoffs:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\" setup --handoffs:*), Bash(git commit:*), Read(//**/runlist-draft-*/handoff.md), Edit(//**/runlist-draft-*/handoff.md), Edit(docs/plans/**)"
 ---
 
-If `runlist` cannot run by name, use `sh "${CLAUDE_PLUGIN_ROOT}/scripts/runlist"` in its place (PowerShell: `& "${CLAUDE_PLUGIN_ROOT}/scripts/runlist.cmd"`).
+If `runlist` cannot run by name, use `sh "${CLAUDE_PLUGIN_ROOT}/scripts/runlist"` in its place (PowerShell: `& "${CLAUDE_PLUGIN_ROOT}/scripts/runlist.cmd"`). With no tool that runs commands, as in claude.ai chat, say that Runlist works in Claude Code and stop.
 
 Save a resume prompt for the work in flight (and, in a project that uses plans, bring the plans up to date). The user's `/runlist:baton` (or "baton", "save where we are", "hand off", "pick it up next time") is the request. The next session loads it with `/runlist:pickup`. If the repo defines baton (`templates.prompt.baton` in its runlist config, printed by the hook when the user asks for a baton), that definition wins wherever it differs from the steps below.
 
@@ -59,8 +59,10 @@ which saves `subagent-<task-slug>`. Under a parent-owned plan, choose a distinct
 task slug that does not resolve to a plan; do not release the parent's claim.
 A child owning a dedicated plan can pass `<plan-file>` with `--subagent`.
 Add `--parent resume-<session-name>` to link the child beneath its parent's
-prompt in `rl prompts`; the parent may be saved later.
+prompt in `runlist prompts`; the parent may be saved later.
 Start its draft with `runlist baton --subagent --template --parent resume-<session-name>`.
+Write it as `handoff.md` in a new temporary folder named `runlist-draft-<task-slug>`:
+this command may write drafts there without asking.
 Fill Task, State, Next, Evidence and Boundaries. The draft carries its parent;
 a launcher may instead pass `RUNLIST_PARENT_PROMPT` into the child environment.
 State completed work as a result for the parent to record, with commits and

@@ -1,10 +1,10 @@
 ---
 description: "Pick up where you left off — load a saved handoff from an earlier session"
 when_to_use: "Use when the user says pick up where we left off, where were we, resume my handoff, load my last handoff, or continue from the last session."
-allowed-tools: "Bash(runlist:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\":*), Bash(rl:*), Bash(dotmd:*)"
+allowed-tools: "Bash(runlist prompts:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\" prompts:*), Bash(runlist use:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\" use:*), Bash(runlist plans:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\" plans:*)"
 ---
 
-If `runlist` cannot run by name, use `sh "${CLAUDE_PLUGIN_ROOT}/scripts/runlist"` in its place (PowerShell: `& "${CLAUDE_PLUGIN_ROOT}/scripts/runlist.cmd"`).
+If `runlist` cannot run by name, use `sh "${CLAUDE_PLUGIN_ROOT}/scripts/runlist"` in its place (PowerShell: `& "${CLAUDE_PLUGIN_ROOT}/scripts/runlist.cmd"`). With no tool that runs commands, as in claude.ai chat, say that Runlist works in Claude Code and stop.
 
 Resume saved work. The user's `/runlist:pickup` is the request to consume a handoff.
 
