@@ -66,14 +66,41 @@ it with Node.js at these moments. If you installed `runlist` separately, that co
   makes the `runlist` command available to Claude for that session.
 - **When you send a message:** only a message that asks to save or resume gets a hint.
   A small shell check drops most other messages before Runlist starts.
-- **Before Claude runs a command, or reads or edits a file:** it checks actions on
-  Runlist's own files. It stops Claude from changing a document's status by hand
-  (`runlist set` does that and keeps links and history right), and from committing
-  notes in a project set to keep them local. It warns when Claude opens a saved note
-  directly, or stops that too if your project turns on `guard.promptReads`. It never
-  stops anything else. In `runlist.config.mjs`,
-  `export const guard = { deny: false }` turns the first stop into a warning, and
-  `export const promptTracking = 'tracked'` lifts the second.
+- **Before Claude runs a command, or reads or edits a file:** it checks whether the
+  action touches this project's Runlist files. Most actions stop at the shell check.
+
+That last check can stop three things, and nothing else:
+
+- **Changing the status at the top of a Runlist document by hand.** `runlist set` does
+  that and keeps links and history right. A command that edits such a file in place
+  and mentions "status" is also stopped when Runlist cannot tell what it would change.
+  To get a warning instead: `export const guard = { deny: false }`.
+- **Adding a waiting note to Git, or committing it,** in a project set to keep notes
+  local, or with an older settings file that does not say. New projects get a warning
+  instead. To allow it: `export const promptTracking = 'tracked'`.
+- **Opening a waiting note directly,** only if the project sets
+  `guard = { promptReads: 'deny' }`. Otherwise it warns.
+
+Those settings go in `runlist.config.mjs`. Setting `RUNLIST_GUARD=0` in your
+environment turns the whole check off. If it warns about or stops the same thing 3
+times in a week in one project, Claude is reminded of the right command when a session
+starts.
+
+While Claude follows one of the plugin's commands, it may run the `runlist` commands
+named there without asking you. Saving also lets it write its draft, edit files in
+`docs/plans/` and run `git commit`.
+
+### Projects you do not trust
+
+`runlist.config.mjs` is a program, not only a list of settings. Runlist looks for it in
+the current folder and every folder above, and runs it with your own access to your
+computer. That happens at the moments above, without asking, and with almost every
+`runlist` command. The same goes for the other names Runlist accepts: `.runlist.config.mjs`,
+`runlist.config.js`, `dotmd.config.mjs`, `.dotmd.config.mjs`, `dotmd.config.js` and
+`.runlist/workspace.mjs`.
+
+So in a project from someone you do not trust, read those files before you start
+Claude there, or turn the plugin off first: `claude plugin disable runlist@runlist`.
 
 ## What it stores, and where
 
@@ -88,11 +115,18 @@ a cloud session:
   `runlist.config.mjs` and `docs/prompts/` **and push the branch** before you leave,
   or the note is lost with the copy. Start the next session from that branch.
 - Local working state in `.runlist/`, in your project, which Git ignores.
+- The draft Claude fills in before a save, in `.runlist/drafts/`, or in your computer's
+  temporary folder before the first save and in some worktrees. Saving removes it. One
+  that is never saved is removed from `.runlist/drafts/` after 14 days, the next time a
+  draft is started. In the temporary folder it stays until your computer clears it.
 - Two logs in `~/.claude/logs/`, for finding problems: commands that failed, and
   actions the check above stopped or warned about. They hold the command, the project
-  folder, the session id and the error. Note text, and anything that looks like a
-  password or key, is removed first. They are never sent anywhere. A log is set
-  aside after 30 days or 5 MB, and deleted 30 days after that.
+  folder, the session id and the error, so file names and search words can be in them.
+  Note text, and anything that looks like a password or key, is removed first. A log is
+  set aside after 30 days, at 5 MB or when Runlist's version changes, and deleted 30
+  days later, the next time that log is used. `RUNLIST_ERROR_LOG_DIR` moves both.
+- Only if you run `runlist install codex` or `runlist install opencode`: a plugin and
+  hooks in that assistant's own settings folders, in your home folder.
 
 ## When it goes online
 
@@ -104,6 +138,24 @@ network. These go online, and only when you ask for them:
 - `runlist desktop install` downloads the optional Mac app from GitHub.
 - Summaries, and repairs that work out a document's missing status, send that document
   to a model server: Ollama on your own computer, unless you name another.
+- `runlist ship`, for people who publish npm packages, commits and runs `npm version`.
+  That goes online if your project's own scripts push or publish.
+
+`runlist app` opens a page for browsing your documents. It runs on your own computer
+and other computers cannot reach it.
+
+## Privacy
+
+The people who make Runlist receive nothing from it. It reads its own files and
+settings in your project, its logs, each message you send, to see if you asked to save
+or resume, and the details of each action it checks. It does not keep your messages,
+and it does not read Claude's memory or saved conversations. If you also use Codex, it
+can look at the names and times of Codex's session files, without opening them.
+
+What it keeps, where and for how long is under
+[What it stores, and where](#what-it-stores-and-where). When it sends anything is under
+[When it goes online](#when-it-goes-online). To delete everything, remove the files
+listed under [Uninstall](#uninstall).
 
 ## Uninstall
 
@@ -125,6 +177,14 @@ project, and the two logs stay in `~/.claude/logs/`, until you delete them. The
 OpenCode.
 
 ## Help
+
+- **Nothing seems to happen.** That is normal until you save. Type `/runlist:` in a new
+  session to see that the commands are there.
+- **Claude says Node.js is missing or too old.** Install version 22 or newer, then quit
+  Claude completely and open it again.
+- **Claude asks for permission.** It asks before using Runlist. If you say no, nothing
+  is saved.
+- **Several notes are waiting.** Ask "What handoffs are waiting?" and say which you want.
 
 Questions, bugs and security reports: [github.com/reowens/runlist/issues](https://github.com/reowens/runlist/issues).
 Full documentation: [the Runlist README](https://github.com/reowens/runlist#readme).
