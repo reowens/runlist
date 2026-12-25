@@ -716,6 +716,63 @@ describe('doctor --frontmatter-fix', () => {
     }
   });
 
+  function claimProject(name) {
+    tmpDir = mkdtempSync(path.join(os.tmpdir(), `dotmd-doctor-claims-${name}-`));
+    spawnSync('git', ['init', '-q'], { cwd: tmpDir });
+    mkdirSync(path.join(tmpDir, 'docs', 'plans'), { recursive: true });
+    writeFileSync(path.join(tmpDir, 'dotmd.config.mjs'), "export const root = 'docs';\n");
+    writeFileSync(path.join(tmpDir, 'docs', 'plans', 'p.md'), '---\ntype: plan\nstatus: active\ntitle: p\nupdated: 2025-01-01T00:00:00Z\ncurrent_state: testing\n---\n# p\n\n## Version History\n\n- **2025-01-01T00:00:00Z** Created.\n');
+  }
+  const useAs = session => spawnSync('node', [path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs'),
+    'use', 'docs/plans/p.md', '--config', path.join(tmpDir, 'dotmd.config.mjs')], {
+    cwd: tmpDir, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', CLAUDE_CODE_SESSION_ID: session, DOTMD_SESSION_PID: '' },
+  });
+  const planStatus = () => /^status: (.*)$/m.exec(readFileSync(path.join(tmpDir, 'docs', 'plans', 'p.md'), 'utf8'))[1];
+  const claimRecords = () => readdirSync(path.join(tmpDir, '.runlist', 'ownership')).filter(f => f.endsWith('.json'))
+    .map(f => JSON.parse(readFileSync(path.join(tmpDir, '.runlist', 'ownership', f), 'utf8')));
+  function moveProject() {
+    const moved = `${tmpDir}-moved`;
+    renameSync(tmpDir, moved);
+    tmpDir = moved;
+  }
+
+  it('releases a claim whose plan already has the released status', () => {
+    claimProject('already-active');
+    strictEqual(useAs('gone').status, 0);
+    const planPath = path.join(tmpDir, 'docs', 'plans', 'p.md');
+    writeFileSync(planPath, readFileSync(planPath, 'utf8').replace('status: in-session', 'status: active'));
+    const applied = run(['doctor', '--claims', '--apply', '--older-than', '0h']);
+    ok(applied.stdout.includes('Released 1 claim'), applied.stdout + applied.stderr);
+    deepStrictEqual(claimRecords().map(r => r.state), ['released']);
+    ok(run(['doctor', '--claims']).stdout.includes('No plans are claimed'));
+  });
+
+  it('releases a claim taken before the project moved, and leaves a newer claim alone', () => {
+    claimProject('moved');
+    strictEqual(useAs('gone').status, 0);
+    moveProject();
+    const first = run(['doctor', '--claims', '--apply', '--older-than', '0h']);
+    ok(first.stdout.includes('Released 1 claim'), first.stdout + first.stderr);
+    strictEqual(planStatus(), 'active');
+    ok(run(['doctor', '--claims']).stdout.includes('No plans are claimed'));
+
+    strictEqual(useAs('gone-again').status, 0);
+    moveProject();
+    const planPath = path.join(tmpDir, 'docs', 'plans', 'p.md');
+    writeFileSync(planPath, readFileSync(planPath, 'utf8').replace('status: in-session', 'status: active'));
+    const recordDir = path.join(tmpDir, '.runlist', 'ownership');
+    for (const f of readdirSync(recordDir).filter(f => f.endsWith('.json'))) {
+      const record = JSON.parse(readFileSync(path.join(recordDir, f), 'utf8'));
+      record.updatedAt = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+      writeFileSync(path.join(recordDir, f), JSON.stringify(record, null, 2) + '\n');
+    }
+    strictEqual(useAs('working').status, 0);
+    const second = run(['doctor', '--claims', '--apply', '--older-than', '24h']);
+    ok(second.stdout.includes('an old record; the plan has a newer claim'), second.stdout + second.stderr);
+    strictEqual(planStatus(), 'in-session', 'the session at work keeps its plan');
+    deepStrictEqual(claimRecords().filter(r => r.state === 'owned').map(r => r.sessionId), ['working']);
+  });
+
   // Found in the field: two of fourteen platform claims pinned plans that had
   // been deleted, so every --apply hit "File not found" from runSet and the
   // records survived. They also poison the path: the key is a hash of it, so a
