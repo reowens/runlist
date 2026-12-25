@@ -2727,16 +2727,18 @@ async function main() {
   // Sharing handoffs with the main checkout: say so before anything changes if
   // it cannot be written, and bring along what an older runlist saved here.
   if (config.checkout && !effectiveDryRun && (changesDocuments(command, restArgs) || savesPrompts(command, restArgs))) {
-    const { assertMainWritable, bringLeftPrompts, namesPath } = await import('../src/worktree-handoffs.mjs');
+    const { assertMainWritable, bringLeftPrompts, namedHere, namesPath } = await import('../src/worktree-handoffs.mjs');
     assertMainWritable(config.checkout);
     const moved = await bringLeftPrompts(config);
     // A name or path given for one of them means that one, also when it had to
     // take another name beside a handoff already there.
+    const { promptDirectory } = await import('../src/new.mjs');
+    const items = moved.map(item => ({ ...item, name: path.basename(item.source) }));
+    const targets = new Set(moved.map(item => item.target));
     for (const at of moved.length ? fileArgIndexes(command, restArgs) : []) {
       const arg = restArgs[at];
-      const stem = path.basename(arg, '.md');
       const named = moved.find(item => namesPath(arg, item.source, config.checkout.worktree))
-        ?? (path.basename(arg) === arg ? moved.find(item => [stem, `resume-${stem}`].includes(path.basename(item.source, '.md'))) : null);
+        ?? (path.basename(arg) === arg ? namedHere(items, promptDirectory(config), config.archiveDir, arg, targets).own : null);
       if (named) restArgs[at] = named.target;
     }
   }
@@ -2749,7 +2751,7 @@ async function main() {
     if (files.length || picks) {
       const { committedPromptCommand } = await import('../src/worktree-handoffs.mjs');
       const { promptDirectory } = await import('../src/new.mjs');
-      const own = await committedPromptCommand(config, promptDirectory(config), restArgs, { files, picks });
+      const own = await committedPromptCommand(config, promptDirectory(config), restArgs, { files, picks, changes: !effectiveDryRun && changesDocuments(command, restArgs) });
       if (own) {
         Object.defineProperty(own.config, '_execution', { value: config._execution, enumerable: false });
         _resolvedConfig = config = own.config;

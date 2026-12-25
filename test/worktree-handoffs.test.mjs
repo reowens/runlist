@@ -610,13 +610,48 @@ test('a path runlist prints never loads something else', () => {
   assert.deepEqual(prompts(main), ['notes.md']);
 });
 
-test('a handoff committed in the old prompts folder is loaded', () => {
+test('a handoff committed in the old prompts folder is read there and moved when used, and a save leaves it', () => {
   const { main, two } = project({ commit: false });
   put(two, 'prompts/resume-old.md', PROMPT('2026-01-01T00:00:00Z', 'Older work.'));
   git(two, 'add', 'prompts/resume-old.md');
   git(two, 'commit', '-qm', 'old');
+  ok(save(two, 'fresh'));
+  assert.equal(git(two, 'status', '--porcelain'), '');
+  assert.deepEqual([prompts(main), archived(main)], [['resume-fresh.md'], []]);
+  for (const args of [['prompts', 'show', 'resume-old'], ['prompts', 'show', 'prompts/resume-old.md']]) assert.match(ok(runlist(two, args)).stdout, /Older work\./);
+  ok(runlist(two, ['show', 'resume-old']));
   assert.match(ok(runlist(two, ['use', 'resume-old'])).stdout, /Older work\./);
-  assert.deepEqual(archived(main), ['resume-old.md']);
+  assert.ok(!existsSync(path.join(two, 'prompts/resume-old.md')));
+  assert.deepEqual([prompts(main), archived(main)], [['resume-fresh.md'], ['resume-old.md']]);
+  assert.match(ok(runlist(two, ['use'])).stdout, /Work on fresh\./);
+});
+
+test('a full path is that file, also when the same handoff is in both places', () => {
+  const { main, two } = project();
+  put(main, 'docs/prompts/resume-x.md', PROMPT('2026-01-01T00:00:00Z', 'Both.'));
+  git(main, 'add', 'docs/prompts/resume-x.md');
+  git(main, 'commit', '-qm', 'x');
+  git(two, 'merge', '-q', 'main');
+  const file = path.join(two, 'docs/prompts/resume-x.md');
+  assert.match(ok(runlist(two, ['prompts', 'show', file])).stdout, /Both\./);
+  for (const args of [['touch', file], ['archive', file]]) ok(runlist(two, args));
+  assert.deepEqual([prompts(two), prompts(main)], [[], ['resume-x.md']]);
+  // Gone here, and the shared one is the same handoff: its path still means it.
+  assert.match(ok(runlist(two, ['use', 'docs/prompts/resume-x.md'])).stdout, /Both\./);
+});
+
+test('an exact name goes before a similar one, in either place', () => {
+  const { main, two } = project();
+  put(main, 'docs/prompts/job.md', PROMPT('2026-01-01T00:00:00Z', 'Shared job.'));
+  put(two, 'docs/prompts/resume-job.md', PROMPT('2026-01-02T00:00:00Z', 'Job here.'));
+  put(main, 'docs/prompts/resume-tax.md', PROMPT('2026-01-03T00:00:00Z', 'Shared tax.'));
+  put(two, 'docs/prompts/tax.md', PROMPT('2026-01-04T00:00:00Z', 'Tax here.'));
+  git(two, 'add', 'docs/prompts/tax.md');
+  assert.match(ok(runlist(two, ['prompts', 'show', 'job'])).stdout, /Shared job\./);
+  assert.match(ok(runlist(two, ['use', 'job'])).stdout, /Shared job\./);
+  assert.match(ok(runlist(two, ['use', 'tax'])).stdout, /Tax here\./);
+  assert.match(ok(runlist(two, ['use', 'resume-tax'])).stdout, /Shared tax\./);
+  assert.match(ok(runlist(two, ['use', 'resume-job'])).stdout, /Job here\./);
 });
 
 test('every command that takes arguments says whether they are files', () => {

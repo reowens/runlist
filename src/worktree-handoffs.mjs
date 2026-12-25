@@ -268,7 +268,7 @@ function promptsInWorktree(config, promptFolder) {
     const file = path.join(folder, name);
     const source = read(file) ?? '';
     const fm = parseSimpleFrontmatter(extractFrontmatter(source).frontmatter ?? '');
-    return { name, folder, file, source, type: asString(fm.type), status: asString(fm.status) };
+    return { name, file, source, type: asString(fm.type), status: asString(fm.status) };
   })).filter(item => item.type === 'prompt' && item.status !== 'archived');
   if (!found.length) return nothing;
   const shared = new Set([promptFolder, path.join(promptFolder, config.archiveDir)].flatMap(folder => promptFiles(folder, config.archiveDir).map(name => promptKey(read(path.join(folder, name)) ?? ''))));
@@ -278,9 +278,7 @@ function promptsInWorktree(config, promptFolder) {
   // Without an answer from Git, none is known to be safe to move.
   if (listed.status !== 0) return nothing;
   const known = new Set(listed.stdout.split('\0').filter(Boolean));
-  // One committed in the old root prompts/, where nothing is used any more,
-  // moves like the rest.
-  const isTracked = item => known.has(path.relative(worktree, item.file).split(path.sep).join('/')) && !samePath(item.folder, path.join(worktree, LEGACY_PROMPT_DIR));
+  const isTracked = item => known.has(path.relative(worktree, item.file).split(path.sep).join('/'));
   return { left: own.filter(item => !isTracked(item)), committed: own.filter(item => isTracked(item) && item.status === 'pending') };
 }
 
@@ -340,6 +338,15 @@ const byStem = (items, arg) => {
   return items.find(item => stemOf(item) === stem) ?? items.find(item => stemOf(item) === `resume-${stem}`);
 };
 
+/** Of a worktree's own `items` and the shared folder's, the ones `arg` names: an exact name goes before `resume-<name>`. `moved` files have only just come to the shared folder. */
+export function namedHere(items, promptFolder, archiveDir, arg, moved = new Set()) {
+  const own = byStem(items, arg);
+  const shared = byStem(promptFiles(promptFolder, archiveDir).filter(name => !moved.has(path.join(promptFolder, name))).map(name => ({ name })), arg);
+  const exact = item => stemOf(item) === path.basename(arg, '.md');
+  if (own && shared && exact(own) !== exact(shared)) return exact(own) ? { own } : { shared };
+  return { own, shared };
+}
+
 /**
  * runlist prints a shared handoff as `docs/prompts/<name>.md`, which in a
  * worktree can also be the path of another file. Neither reading is safe, so a
@@ -351,9 +358,8 @@ export function assertOneMeaning(config, promptFolder, argv, files) {
     let own = ownPaths(config, promptFolder, arg).find(item => existsSync(item.file));
     if (!own && path.basename(arg) === arg) {
       const { left, committed } = promptsInWorktree(config, promptFolder);
-      own = byStem([...committed, ...left], arg);
-      const shared = own && byStem(promptFiles(promptFolder, config.archiveDir).map(name => ({ name })), arg);
-      if (own) own = { file: own.file, shared: shared && path.join(promptFolder, shared.name) };
+      const named = namedHere([...committed, ...left], promptFolder, config.archiveDir, arg);
+      own = named.own && { file: named.own.file, shared: named.shared && path.join(promptFolder, named.shared.name) };
     }
     if (!own?.shared || !existsSync(own.shared) || samePath(own.file, own.shared)) continue;
     const theirs = read(own.shared) ?? '';
@@ -364,12 +370,12 @@ export function assertOneMeaning(config, promptFolder, argv, files) {
 }
 
 // The prompt at a path typed in a worktree, or null when the path means the
-// shared one: nothing is there, or the same handoff is. One this branch has
+// shared one: nothing is there, or, for a relative path, the same handoff is. One this branch has
 // just archived, renamed or removed is refused when the main checkout has a
 // different handoff of that name.
-function promptAtPath(config, promptFolder, arg, left) {
+function promptAtPath(config, promptFolder, arg, waitingHere) {
   const { worktree } = config.checkout;
-  const waiting = left.find(item => namesPath(arg, item.file, worktree));
+  const waiting = waitingHere.find(item => namesPath(arg, item.file, worktree));
   if (waiting) return waiting;
   const paths = ownPaths(config, promptFolder, arg);
   const own = paths.find(item => existsSync(item.file));
@@ -377,11 +383,12 @@ function promptAtPath(config, promptFolder, arg, left) {
     if (samePath(own.file, own.shared)) return null;
     const source = read(own.file) ?? '';
     if (asString(parseSimpleFrontmatter(extractFrontmatter(source).frontmatter ?? '').type) !== 'prompt') return null;
-    return existsSync(own.shared) && promptKey(read(own.shared) ?? '') === promptKey(source) ? null : { ...own, source };
+    return !path.isAbsolute(arg) && existsSync(own.shared) && promptKey(read(own.shared) ?? '') === promptKey(source) ? null : { ...own, source };
   }
   for (const { file, shared } of path.isAbsolute(arg) ? [] : paths) {
     const inGit = path.relative(worktree, file).split(path.sep).join('/');
-    if (!existsSync(shared) || spawnSync('git', ['cat-file', '-e', `HEAD:${inGit}`], { cwd: worktree, stdio: 'ignore' }).status !== 0) continue;
+    const committed = existsSync(shared) && spawnSync('git', ['show', `HEAD:${inGit}`], { cwd: worktree, encoding: 'utf8' });
+    if (!committed || committed.status !== 0 || promptKey(committed.stdout) === promptKey(read(shared) ?? '')) continue;
     const origin = promptOrigin(read(shared) ?? '');
     if (!savedHere(origin, config)) die(`File not found: ${arg}. This branch's own handoff of that name is no longer there.\nThe one in the project's main folder is another handoff (${originLabel(origin, config)}). To use that one, name it by its full path:\n  ${shared}`);
   }
@@ -393,8 +400,10 @@ function promptAtPath(config, promptFolder, arg, left) {
  * this branch works on the branch's own copy: `{ config, args, file }`, or
  * null. `files` are the places in `argv` that name files, and `picks` is a verb
  * that takes the next one by itself.
+ * `changes` is a command that writes: one committed in the root prompts/ an
+ * older runlist used, where nothing is written any more, moves first.
  */
-export async function committedPromptCommand(config, promptFolder, argv, { files, picks = false }) {
+export async function committedPromptCommand(config, promptFolder, argv, { files, picks = false, changes = false }) {
   // One an older runlist left has moved by now, unless the command changes nothing.
   const { left, committed } = promptsInWorktree(config, promptFolder);
   const args = [...argv];
@@ -403,8 +412,8 @@ export async function committedPromptCommand(config, promptFolder, argv, { files
   for (const at of files) {
     const arg = argv[at];
     const byName = path.basename(arg) === arg;
-    let item = byName && !existsSync(path.resolve(arg)) ? null : promptAtPath(config, promptFolder, arg, left);
-    if (!item && byName) item = byStem([...committed, ...left], arg);
+    let item = byName && !existsSync(path.resolve(arg)) ? null : promptAtPath(config, promptFolder, arg, [...left, ...committed]);
+    if (!item && byName) item = namedHere([...committed, ...left], promptFolder, config.archiveDir, arg).own;
     if (item) args[at] = file = item.file;
     else others.push(arg);
   }
@@ -420,18 +429,28 @@ export async function committedPromptCommand(config, promptFolder, argv, { files
     file = waiting[0].file;
   }
   if (!file) return null;
-  const branch = await resolveConfig(process.cwd(), config.configPath && existsSync(config.configPath) ? config.configPath : undefined, { anchor: config.checkout.worktree });
+  const { worktree } = config.checkout;
+  // One committed in the root prompts/ is read there.
+  const legacy = path.join(worktree, LEGACY_PROMPT_DIR);
+  const inLegacy = file.startsWith(legacy + path.sep) && !samePath(legacy, path.join(worktree, path.relative(config.checkout.main, promptFolder)));
+  if (inLegacy && changes) {
+    const [moved] = await bringPrompts(config, () => promptsInWorktree(config, promptFolder).committed.filter(item => item.file === file));
+    return moved ? { config, args: args.map(arg => arg === file ? moved.target : arg), file: moved.target } : null;
+  }
+  const branch = inLegacy
+    ? await resolveConfig(process.cwd(), path.join(worktree, CONFIG_FILENAMES[0]), { anchor: worktree, exports: { mode: 'handoffs', root: LEGACY_PROMPT_DIR, promptTracking: 'untracked' } })
+    : await resolveConfig(process.cwd(), config.configPath && existsSync(config.configPath) ? config.configPath : undefined, { anchor: worktree });
   branch.onOwnBranch = true;
   return { config: branch, args, file };
 }
 
-/** Move those an older runlist left to the main checkout, marked as this worktree's. Returns `{ name, source, target }` for each. */
-export function moveLeftPrompts(config, promptFolder, stamp) {
-  if (!promptsLeftInWorktree(config, promptFolder).length) return [];
+/** Move the prompts `list` names to the main checkout, marked as this worktree's. Returns `{ name, source, target }` for each. */
+function movePrompts(config, promptFolder, stamp, list) {
+  if (!list().length) return [];
   // Listed again under the lock: another command here may have moved them.
   return withPathLocks([path.join(config.repoRoot, STATE_DIR, 'left-prompts')], { repoRoot: config.repoRoot }, () => {
     const folders = new Set();
-    const moved = promptsLeftInWorktree(config, promptFolder).map(({ name, file, source }) => {
+    const moved = list().map(({ name, file, source }) => {
       const wanted = path.join(promptFolder, name);
       let target = wanted;
       for (let n = 2; existsSync(target); n++) target = `${wanted.slice(0, -'.md'.length)}-${n}.md`;
@@ -449,10 +468,16 @@ export function moveLeftPrompts(config, promptFolder, stamp) {
   });
 }
 
-/** The move, with the line that reports it. */
+/** Move those an older runlist left here. */
 export async function bringLeftPrompts(config) {
+  const { promptDirectory } = await import('./new.mjs');
+  return bringPrompts(config, () => promptsLeftInWorktree(config, promptDirectory(config)));
+}
+
+/** The move, with the line that reports it. */
+async function bringPrompts(config, list) {
   const { markOrigin, promptDirectory } = await import('./new.mjs');
-  const moved = moveLeftPrompts(config, promptDirectory(config), source => markOrigin(source, config));
+  const moved = movePrompts(config, promptDirectory(config), source => markOrigin(source, config), list);
   if (moved.length) process.stderr.write(`Moved ${moved.length === 1 ? 'a handoff' : `${moved.length} handoffs`} saved in this worktree to the project's main folder, ${config.checkout.main}: ${moved.map(item => item.name).join(', ')}\n`);
   return moved;
 }
