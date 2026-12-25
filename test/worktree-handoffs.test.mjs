@@ -4,7 +4,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { spawn, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { createCheckoutService } from '../src/app-service.mjs';
 import { COMMAND_SCHEMA, fileArgsEntry } from '../src/commands.mjs';
+import { resolveConfig } from '../src/config.mjs';
 import { verifyGitWorktree } from '../src/handoffs-mode.mjs';
 
 const bin = path.resolve(import.meta.dirname, '..', 'bin', 'runlist.mjs');
@@ -939,4 +942,18 @@ test('a draft started in a worktree stays out of it, and saves as that worktree\
   const taken = runlist(two, ['baton', '--start', 'login']);
   assert.notEqual(taken.status, 0);
   assert.match(taken.stderr, /waiting from another checkout/);
+});
+
+test('the desktop app cannot put a handoff in a worktree: it has no way to create one', async () => {
+  const { main, two } = project();
+  writeFileSync(path.join(main, '.git', 'info', 'exclude'), '.runlist/\n');
+  const app = createCheckoutService({ config: await resolveConfig(two) });
+  try {
+    assert.deepEqual((await app.request({ method: 'GET' }, '/api/create')).templates, []);
+    for (const [template, status, folder] of [['prompt', 'pending', 'docs/prompts'], ['prompt', 'pending', 'docs'], ['doc', 'active', 'docs/prompts']]) {
+      const request = { template, status, folder, title: 'Login', filename: 'resume-login.md', body: 'Next: login.', operationId: randomUUID() };
+      await assert.rejects(async () => app.request({ method: 'POST' }, '/api/create/preview', request), { code: template === 'prompt' ? 'invalid-template' : 'planning-off' });
+    }
+  } finally { await app.close(); }
+  assert.deepEqual([prompts(two), prompts(main)], [[], []]);
 });
