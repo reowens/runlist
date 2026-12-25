@@ -268,12 +268,13 @@ test('the surveys name the branch, and what an older runlist left in the worktre
   for (const args of [['prompts'], ['prompts', 'list', '--status', 'pending', '--all']]) assert.match(ok(runlist(two, args)).stdout, /Saved in this worktree by an older runlist: resume-old\./);
 });
 
-for (const [form, argument] of [['name', () => 'resume-login'], ['short name', () => 'login'], ['path', two => path.join(two, 'docs/prompts/resume-login.md')]]) test(`a leftover handoff asked for by ${form} is the one loaded, though its name is taken`, () => {
+test('a leftover handoff whose name is taken is loaded by its full path, and asked about by name', () => {
   const { main, one, two } = project();
   ok(save(one, 'login'));
-  mkdirSync(path.join(two, 'docs/prompts'), { recursive: true });
-  writeFileSync(path.join(two, 'docs/prompts/resume-login.md'), '---\ntype: prompt\nstatus: pending\ncreated: 2026-01-01T00:00:00Z\n---\n\nOlder work.\n');
-  assert.match(ok(runlist(two, ['use', argument(two)])).stdout, /Older work\./);
+  put(two, 'docs/prompts/resume-login.md', PROMPT('2026-01-01T00:00:00Z', 'Older work.'));
+  for (const name of ['resume-login', 'login', 'docs/prompts/resume-login.md']) assert.match(runlist(two, ['use', name]).stderr, /Nothing changed: .* fits two files/);
+  assert.deepEqual([prompts(two), prompts(main)], [['resume-login.md'], ['resume-login.md']]);
+  assert.match(ok(runlist(two, ['use', path.join(two, 'docs/prompts/resume-login.md')])).stdout, /Older work\./);
   assert.deepEqual(prompts(main), ['resume-login.md'], 'the other worktree\'s still waits');
 });
 
@@ -328,9 +329,13 @@ test('a handoff committed on the branch is announced and used in its worktree, n
   for (const args of [['hud'], ['prompts'], ['doctor']]) assert.match(ok(runlist(two, args)).stdout, /Committed on this branch: resume-cloud\./, args.join(' '));
   assert.match(ok(runlist(two, ['prompts', 'show', 'resume-cloud'])).stdout, /From the cloud\./);
   put(main, 'docs/prompts/resume-cloud.md', PROMPT('2026-02-02T00:00:00Z', 'Other work.'));
-  assert.match(runlist(two, ['use', 'resume-cloud']).stderr, /Two handoffs are named resume-cloud/);
-  const used = ok(runlist(two, ['use', 'docs/prompts/resume-cloud.md']));
-  assert.match(used.stdout, /^\s*From the cloud\./, 'the path means the one there');
+  for (const name of ['resume-cloud', 'cloud', 'docs/prompts/resume-cloud.md']) {
+    const refused = runlist(two, ['use', name]);
+    assert.notEqual(refused.status, 0);
+    for (const folder of [two, main]) assert.ok(refused.stderr.includes(path.join(folder, 'docs/prompts/resume-cloud.md')), refused.text);
+  }
+  const used = ok(runlist(two, ['use', path.join(two, 'docs/prompts/resume-cloud.md')]));
+  assert.match(used.stdout, /^\s*From the cloud\./);
   assert.deepEqual(archived(two), ['resume-cloud.md']);
   assert.deepEqual(prompts(main), ['resume-cloud.md']);
 });
@@ -498,7 +503,7 @@ for (const verb of [['set', 'archived'], ['touch'], ['archive'], ['bulk', 'archi
   git(two, 'add', 'docs/prompts/resume-cloud.md');
   put(main, 'docs/prompts/resume-cloud.md', PROMPT('2026-02-02T00:00:00Z', 'Other work.'));
   const before = readFileSync(path.join(main, 'docs/prompts/resume-cloud.md'), 'utf8');
-  ok(runlist(two, [...verb, 'docs/prompts/resume-cloud.md']));
+  ok(runlist(two, [...verb, path.join(two, 'docs/prompts/resume-cloud.md')]));
   assert.equal(readFileSync(path.join(main, 'docs/prompts/resume-cloud.md'), 'utf8'), before);
   assert.deepEqual([prompts(two), archived(two)], verb[0] === 'touch' ? [['resume-cloud.md'], []] : [[], ['resume-cloud.md']]);
 });
@@ -542,10 +547,10 @@ for (const state of ['pending', 'held', 'archived', 'older copy', 'leftover']) t
     put(main, 'docs/prompts/resume-cloud.md', other);
     // Merged here from the main checkout, which has finished it since.
     if (state === 'older copy') put(main, 'docs/prompts/archived/resume-cloud-2.md', source.replace('pending', 'archived'));
-    // The second run finds its file gone, or changed; the two spell the path both ways.
+    // A relative path fits both, so it is refused; the full path is this
+    // worktree's. After that the file may be gone, and the path is still not theirs.
     // One that moved to the main folder has the shared folder's path from then on.
-    const paths = ['docs/prompts/resume-cloud', 'docs/prompts/resume-cloud.md'].slice(0, state === 'leftover' ? 1 : 2);
-    if (state === 'held') paths.reverse();
+    const paths = ['docs/prompts/resume-cloud', 'docs/prompts/resume-cloud.md', file, ...(state === 'leftover' ? [] : ['docs/prompts/resume-cloud.md'])];
     paths.forEach((given, at) => {
       const args = command.map(arg => arg === 'FILE' ? given : arg);
       const result = runlist(two, args);
@@ -554,9 +559,14 @@ for (const state of ['pending', 'held', 'archived', 'older copy', 'leftover']) t
       assert.equal(readFileSync(theirs, 'utf8'), other, label);
       assert.doesNotMatch(result.stdout, /Other work\./, label);
       if (existsSync(path.join(two, 'out.md'))) assert.doesNotMatch(readFileSync(path.join(two, 'out.md'), 'utf8'), /Other work\./, label);
+      if (at < 2) {
+        assert.match(result.stderr, /Nothing changed: .* fits two files/, label);
+        assert.equal(readFileSync(file, 'utf8'), source, label);
+      }
+      if (at !== 2) return;
       if (command[0] === 'app') assert.ok(result.stdout.includes(`for ${two} on`), label);
-      if (at === 0 && ['show', 'touch', 'export', 'migrate', ...(state === 'archived' ? [] : ['archive', 'bulk'])].includes(command[0])) assert.equal(result.status, 0, label);
-      if (at === 0 && command[0] === 'show') assert.match(result.stdout, /2026-01-01/, label);
+      if (['show', 'touch', 'export', 'migrate', ...(state === 'archived' ? [] : ['archive', 'bulk'])].includes(command[0])) assert.equal(result.status, 0, label);
+      if (command[0] === 'show') assert.match(result.stdout, /2026-01-01/, label);
     });
     rmSync(path.join(two, 'out.md'), { force: true });
   }
@@ -577,6 +587,36 @@ test('the shared folder\'s paths work from a worktree, whatever other names were
   git(two, 'commit', '-qm', 'old');
   ok(save(main, 'job', 'Three.'));
   assert.match(ok(runlist(two, ['use', 'docs/prompts/resume-job.md'])).stdout, /Three\./);
+});
+
+test('a path runlist prints never loads something else', () => {
+  const { main, two } = project();
+  put(main, 'docs/prompts/resume-x.md', PROMPT('2026-01-01T00:00:00Z', 'First.'));
+  git(main, 'add', 'docs/prompts/resume-x.md');
+  git(main, 'commit', '-qm', 'x');
+  git(two, 'merge', '-q', 'main');
+  // The same handoff in both is the shared one, picked up once.
+  assert.match(ok(runlist(two, ['use', 'docs/prompts/resume-x.md'])).stdout, /First\./);
+  assert.notEqual(runlist(two, ['use']).status, 0);
+  ok(save(main, 'x', 'Second.'));
+  assert.match(ok(runlist(two, ['prompts', 'show', path.join(main, 'docs/prompts/resume-x.md')])).stdout, /Second\./);
+  assert.match(runlist(two, ['use', 'docs/prompts/resume-x.md']).stderr, /fits two files/);
+  assert.deepEqual([prompts(two), prompts(main)], [['resume-x.md'], ['resume-x.md']]);
+  assert.match(ok(runlist(two, ['use', path.join(main, 'docs/prompts/resume-x.md')])).stdout, /Second\./);
+  // A file that is no handoff does not lead to one either.
+  put(two, 'docs/prompts/notes.md', '# Notes\n');
+  put(main, 'docs/prompts/notes.md', PROMPT('2026-01-01T00:00:00Z', 'Notes.'));
+  assert.match(runlist(two, ['archive', 'docs/prompts/notes.md']).stderr, /fits two files/);
+  assert.deepEqual(prompts(main), ['notes.md']);
+});
+
+test('a handoff committed in the old prompts folder is loaded', () => {
+  const { main, two } = project({ commit: false });
+  put(two, 'prompts/resume-old.md', PROMPT('2026-01-01T00:00:00Z', 'Older work.'));
+  git(two, 'add', 'prompts/resume-old.md');
+  git(two, 'commit', '-qm', 'old');
+  assert.match(ok(runlist(two, ['use', 'resume-old'])).stdout, /Older work\./);
+  assert.deepEqual(archived(main), ['resume-old.md']);
 });
 
 test('every command that takes arguments says whether they are files', () => {
@@ -615,6 +655,7 @@ for (const plan of ['docs/plans/x.md', 'docs/design/x.md', 'x.md']) test(`a firs
   const three = path.join(base, 'three');
   git(main, 'worktree', 'add', '-q', three, '-b', 'three');
   put(three, plan, PLAN);
+  git(main, 'config', 'color.ui', 'always');
   const planner = { env: { RUNLIST_SESSION_ID: 'planner' } };
   ok(runlist(three, ['use', plan], planner));
   const saved = ok(save(two, 'exporter'));

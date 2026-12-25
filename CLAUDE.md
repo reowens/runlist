@@ -80,8 +80,9 @@ checkout refuses: never fall back to the worktree, which is where handoffs get
 deleted. The one exception is a first save, with no config anywhere, where a checkout
 has plans: it sets up its own worktree (`firstSaveWorktree`), because a handoffs-only
 config in the main checkout turns planning off for everyone. Which arguments of a
-command name files is `FILE_ARGS` in `src/commands.mjs`; a path means the file in
-this worktree when there is one, and otherwise the shared handoff (`promptAtPath`). Hooks read `cwd` from their input, because Desktop runs them in the main
+command name files is `FILE_ARGS` in `src/commands.mjs`; a name or
+relative path that fits both a file in this worktree and another shared handoff is
+refused with both full paths (`assertOneMeaning`), never guessed. Hooks read `cwd` from their input, because Desktop runs them in the main
 checkout.
 
 The rules that keep it safe, and where each one lives:

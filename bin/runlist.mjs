@@ -2718,6 +2718,12 @@ async function main() {
     die(err.message);
   }
 
+  if (config.checkout && fileArgIndexes(command, restArgs).length) {
+    const { assertOneMeaning } = await import('../src/worktree-handoffs.mjs');
+    const { promptDirectory } = await import('../src/new.mjs');
+    assertOneMeaning(config, promptDirectory(config), restArgs, fileArgIndexes(command, restArgs));
+  }
+
   // Sharing handoffs with the main checkout: say so before anything changes if
   // it cannot be written, and bring along what an older runlist saved here.
   if (config.checkout && !effectiveDryRun && (changesDocuments(command, restArgs) || savesPrompts(command, restArgs))) {

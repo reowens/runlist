@@ -19,6 +19,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
   - In a project that has plans but no settings file yet, a first handoff saved in a worktree sets up that worktree only, and says that it is kept there. Planning stays on everywhere else.
   - Handoffs already saved in a worktree move to the main folder with the next save or pickup there. `runlist doctor` lists them.
   - A handoff committed on a branch stays with it: that branch's worktree lists it and picks it up.
+  - When a name or path fits a file in the worktree and another handoff in the main folder, the command changes nothing and names both by their full paths.
   - `runlist setup` in a worktree without its own config no longer turns planning on in the main folder.
   - A session that may not write to the main folder, such as a sandboxed one, is told so instead of saving where the handoff would be lost.
   - Projects that use plans or commit their handoffs are unchanged.

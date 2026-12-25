@@ -85,7 +85,7 @@ function holdsPlans(top) {
   const isPlan = file => asString(parseSimpleFrontmatter(extractFrontmatter(read(file) ?? '').frontmatter ?? '').type) === 'plan';
   const usual = ['plans', 'docs/plans'].map(name => path.join(top, ...name.split('/')));
   if (usual.some(folder => promptFiles(folder, null).some(file => isPlan(path.join(folder, file))))) return true;
-  const found = spawnSync('git', ['grep', '--untracked', '--no-exclude-standard', '-lzE', '^type:.*plan', '--', ':(glob)**/*.md', ':(exclude,glob)**/node_modules/**'], { cwd: top, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const found = spawnSync('git', ['grep', '--no-color', '--untracked', '--no-exclude-standard', '-lzE', '^type:.*plan', '--', ':(glob)**/*.md', ':(exclude,glob)**/node_modules/**'], { cwd: top, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return (found.stdout ?? '').split('\0').filter(Boolean).some(file => isPlan(path.join(top, file)));
 }
 
@@ -268,7 +268,7 @@ function promptsInWorktree(config, promptFolder) {
     const file = path.join(folder, name);
     const source = read(file) ?? '';
     const fm = parseSimpleFrontmatter(extractFrontmatter(source).frontmatter ?? '');
-    return { name, file, source, type: asString(fm.type), status: asString(fm.status) };
+    return { name, folder, file, source, type: asString(fm.type), status: asString(fm.status) };
   })).filter(item => item.type === 'prompt' && item.status !== 'archived');
   if (!found.length) return nothing;
   const shared = new Set([promptFolder, path.join(promptFolder, config.archiveDir)].flatMap(folder => promptFiles(folder, config.archiveDir).map(name => promptKey(read(path.join(folder, name)) ?? ''))));
@@ -278,7 +278,9 @@ function promptsInWorktree(config, promptFolder) {
   // Without an answer from Git, none is known to be safe to move.
   if (listed.status !== 0) return nothing;
   const known = new Set(listed.stdout.split('\0').filter(Boolean));
-  const isTracked = item => known.has(path.relative(worktree, item.file).split(path.sep).join('/'));
+  // One committed in the old root prompts/, where nothing is used any more,
+  // moves like the rest.
+  const isTracked = item => known.has(path.relative(worktree, item.file).split(path.sep).join('/')) && !samePath(item.folder, path.join(worktree, LEGACY_PROMPT_DIR));
   return { left: own.filter(item => !isTracked(item)), committed: own.filter(item => isTracked(item) && item.status === 'pending') };
 }
 
@@ -323,34 +325,65 @@ export function namesPath(arg, file, worktree) {
   return [process.cwd(), worktree].some(base => [arg, `${arg}.md`].some(name => path.resolve(base, name) === file));
 }
 
-// What a path typed in a worktree means there: the prompt at it, or null when
-// it means the shared one. A path is never quietly another handoff than the
-// file it names, so one this branch has just archived, renamed or removed is
-// refused when the main checkout has a different handoff of that name.
-function promptAtPath(config, promptFolder, arg, left) {
+// The files a path typed in a worktree can mean in its own prompt folder.
+function ownPaths(config, promptFolder, arg) {
   const { main, worktree } = config.checkout;
+  const folder = path.join(worktree, path.relative(main, promptFolder));
+  const files = [process.cwd(), worktree].flatMap(base => [arg, `${arg}.md`].map(name => path.resolve(base, name)));
+  return files.map(file => ({ file, name: path.relative(folder, file) }))
+    .filter(({ file, name }) => file.endsWith('.md') && !name.startsWith('..') && !path.isAbsolute(name))
+    .map(item => ({ ...item, shared: path.join(promptFolder, item.name) }));
+}
+
+const byStem = (items, arg) => {
+  const stem = path.basename(arg, '.md');
+  return items.find(item => stemOf(item) === stem) ?? items.find(item => stemOf(item) === `resume-${stem}`);
+};
+
+/**
+ * runlist prints a shared handoff as `docs/prompts/<name>.md`, which in a
+ * worktree can also be the path of another file. Neither reading is safe, so a
+ * name or relative path that fits two different ones stops the command before
+ * anything changes; the full path says which.
+ */
+export function assertOneMeaning(config, promptFolder, argv, files) {
+  for (const arg of files.map(at => argv[at]).filter(entry => !path.isAbsolute(entry))) {
+    let own = ownPaths(config, promptFolder, arg).find(item => existsSync(item.file));
+    if (!own && path.basename(arg) === arg) {
+      const { left, committed } = promptsInWorktree(config, promptFolder);
+      own = byStem([...committed, ...left], arg);
+      const shared = own && byStem(promptFiles(promptFolder, config.archiveDir).map(name => ({ name })), arg);
+      if (own) own = { file: own.file, shared: shared && path.join(promptFolder, shared.name) };
+    }
+    if (!own?.shared || !existsSync(own.shared) || samePath(own.file, own.shared)) continue;
+    const theirs = read(own.shared) ?? '';
+    if (promptKey(read(own.file) ?? '') === promptKey(theirs)) continue;
+    const origin = promptOrigin(theirs);
+    die(`Nothing changed: ${arg} fits two files. Name the one you mean by its full path:\n  ${own.file}  (this worktree's own)\n  ${own.shared}  (shared handoff, ${savedHere(origin, config) ? 'saved from this worktree' : originLabel(origin, config)})`);
+  }
+}
+
+// The prompt at a path typed in a worktree, or null when the path means the
+// shared one: nothing is there, or the same handoff is. One this branch has
+// just archived, renamed or removed is refused when the main checkout has a
+// different handoff of that name.
+function promptAtPath(config, promptFolder, arg, left) {
+  const { worktree } = config.checkout;
   const waiting = left.find(item => namesPath(arg, item.file, worktree));
   if (waiting) return waiting;
-  const folder = path.join(worktree, path.relative(main, promptFolder));
-  const inFolder = file => { const name = path.relative(folder, file); return name && !name.startsWith('..') && !path.isAbsolute(name) ? name : null; };
-  const files = [process.cwd(), worktree].flatMap(base => [arg, `${arg}.md`].map(name => path.resolve(base, name))).filter(file => file.endsWith('.md') && inFolder(file));
-  const inGit = file => path.relative(worktree, file).split(path.sep).join('/');
-  const git = (...args) => spawnSync('git', args, { cwd: worktree, stdio: 'ignore' }).status === 0;
-  const file = files.find(entry => existsSync(entry));
-  if (file) {
-    const shared = path.join(promptFolder, inFolder(file));
-    if (samePath(file, shared)) return null;
-    const source = read(file) ?? '';
+  const paths = ownPaths(config, promptFolder, arg);
+  const own = paths.find(item => existsSync(item.file));
+  if (own) {
+    if (samePath(own.file, own.shared)) return null;
+    const source = read(own.file) ?? '';
     if (asString(parseSimpleFrontmatter(extractFrontmatter(source).frontmatter ?? '').type) !== 'prompt') return null;
-    // A loose copy of a waiting one, as a tool that sets up worktrees makes, is that one.
-    if (existsSync(shared) && promptKey(read(shared) ?? '') === promptKey(source) && !git('ls-files', '--error-unmatch', '--', inGit(file))) return null;
-    return { name: inFolder(file), file, source };
+    return existsSync(own.shared) && promptKey(read(own.shared) ?? '') === promptKey(source) ? null : { ...own, source };
   }
-  for (const gone of files) {
-    const other = path.join(promptFolder, inFolder(gone));
-    if (path.isAbsolute(arg) || !existsSync(other) || !git('cat-file', '-e', `HEAD:${inGit(gone)}`)) continue;
-    const origin = promptOrigin(read(other) ?? '');
-    if (!savedHere(origin, config)) die(`File not found: ${arg}. This branch's own handoff of that name is no longer there.\nThe one in the project's main folder is another handoff (${originLabel(origin, config)}). To use that one, name it by its full path:\n  ${other}`);
+  for (const { file, shared } of path.isAbsolute(arg) ? [] : paths) {
+    const inGit = path.relative(worktree, file).split(path.sep).join('/');
+    if (!existsSync(shared) || spawnSync('git', ['cat-file', '-e', `HEAD:${inGit}`], { cwd: worktree, stdio: 'ignore' }).status !== 0) continue;
+    const origin = promptOrigin(read(shared) ?? '');
+    if (!savedHere(origin, config)) die(`File not found: ${arg}. This branch's own handoff of that name is no longer there.\nThe one in the project's main folder is another handoff (${originLabel(origin, config)}). To use that one, name it by its full path:\n  ${shared}`);
   }
   return null;
 }
@@ -371,13 +404,7 @@ export async function committedPromptCommand(config, promptFolder, argv, { files
     const arg = argv[at];
     const byName = path.basename(arg) === arg;
     let item = byName && !existsSync(path.resolve(arg)) ? null : promptAtPath(config, promptFolder, arg, left);
-    if (!item && byName) {
-      const stem = path.basename(arg, '.md');
-      const here = [...committed, ...left];
-      item = here.find(entry => stemOf(entry) === stem) ?? here.find(entry => stemOf(entry) === `resume-${stem}`);
-      const other = item && path.join(promptFolder, item.name);
-      if (other && existsSync(other)) die(`Two handoffs are named ${stemOf(item)}. Name the one you mean:\n  ${path.relative(process.cwd(), item.file)}  (${left.includes(item) ? 'saved in this worktree' : 'committed on this branch'})\n  ${other}  (${originLabel(promptOrigin(read(other) ?? ''), config)})`);
-    }
+    if (!item && byName) item = byStem([...committed, ...left], arg);
     if (item) args[at] = file = item.file;
     else others.push(arg);
   }
