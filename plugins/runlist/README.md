@@ -87,15 +87,15 @@ times in a week in one project, Claude is reminded of the right command when a s
 starts.
 
 While Claude follows one of the plugin's commands, it may run the `runlist` commands
-named there without asking you. Saving also lets it write its draft, edit files in
+it needs without asking you. Saving also lets it write its draft, edit files in
 `docs/plans/` and run `git commit`.
 
 ### Projects you do not trust
 
 `runlist.config.mjs` is a program, not only a list of settings. Runlist looks for it in
 the current folder and every folder above, and runs it with your own access to your
-computer. That happens at the moments above, without asking, and with almost every
-`runlist` command. The same goes for the other names Runlist accepts: `.runlist.config.mjs`,
+computer. That happens whenever Runlist starts at the moments above, without asking,
+and with almost every `runlist` command. The same goes for the other names Runlist accepts: `.runlist.config.mjs`,
 `runlist.config.js`, `dotmd.config.mjs`, `.dotmd.config.mjs`, `dotmd.config.js` and
 `.runlist/workspace.mjs`.
 
@@ -125,8 +125,13 @@ a cloud session:
   Note text, and anything that looks like a password or key, is removed first. A log is
   set aside after 30 days, at 5 MB or when Runlist's version changes, and deleted 30
   days later, the next time that log is used. `RUNLIST_ERROR_LOG_DIR` moves both.
-- Only if you run `runlist install codex` or `runlist install opencode`: a plugin and
-  hooks in that assistant's own settings folders, in your home folder.
+- Only when you use these, in your home folder. `runlist install codex` writes
+  `plugins/runlist-codex/`, `.agents/plugins/marketplace.json` and hooks in
+  `.codex/hooks.json`. `runlist install opencode` writes one file, `runlist.js`, in
+  OpenCode's settings folder. Settings for summaries are in `.runlist/`, and for search
+  in `runlist app`, in `.config/runlist/`. The Mac app installs like any other app.
+- In a project that uses plans, your plans and docs, in `docs/` unless you chose
+  another folder.
 
 ## When it goes online
 
@@ -154,8 +159,7 @@ can look at the names and times of Codex's session files, without opening them.
 
 What it keeps, where and for how long is under
 [What it stores, and where](#what-it-stores-and-where). When it sends anything is under
-[When it goes online](#when-it-goes-online). To delete everything, remove the files
-listed under [Uninstall](#uninstall).
+[When it goes online](#when-it-goes-online). To delete what it keeps, delete those files.
 
 ## Uninstall
 
