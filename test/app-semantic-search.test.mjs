@@ -1,6 +1,6 @@
 import {test,afterEach} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync,symlinkSync,realpathSync,chmodSync,truncateSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync,symlinkSync,realpathSync,chmodSync,truncateSync,existsSync} from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {createHash} from 'node:crypto';
@@ -97,6 +97,21 @@ test('native gmax refusals: relative, wrong name, wrong header, not executable, 
  const plain=nativeTool(f.root,'gmaxd-abcdef');chmodSync(plain,0o644);const script=nativeTool(f.root,'gmaxd-123456',Buffer.from('#!/bin/sh\necho\n'));const other=nativeTool(f.root,'ls');const huge=nativeTool(f.root,'gmaxd-ffffff');truncateSync(huge,2*1024**3+1);
  for(const body of [{nodePath:'',entryPath:'tool/gmax'},{nodePath:'',entryPath:other},{nodePath:'',entryPath:script},{nodePath:'',entryPath:plain},{nodePath:'',entryPath:dir},{nodePath:'',entryPath:huge},{nodePath:process.execPath,entryPath:good},{nodePath:'',entryPath:good,executablePath:good}])await assert.rejects(f.api('semantic/settings',body),e=>e.code==='invalid-request',JSON.stringify(body));
  assert.equal((await f.api('semantic/settings')).entryPath,f.entryPath);
+});
+test('an npm-installed gmax is found through the script npm links, which is never run',{ skip: process.platform === 'win32' && 'a native gmax is an ELF or Mach-O executable' }, async()=>{
+ const f=await fixture(),pkg=path.join(f.root,'lib/grepmax'),bin=path.join(f.root,'npm-bin'),script=path.join(pkg,'dist/gmax'),real=path.join(pkg,'native/bin/gmaxd'),ran=path.join(f.root,'ran');
+ for(const dir of [bin,path.dirname(script),path.dirname(real)])mkdirSync(dir,{recursive:true});
+ const manifest=name=>writeFileSync(path.join(pkg,'package.json'),JSON.stringify({name,version:'1.0.0'}));manifest('grepmax');
+ writeFileSync(script,`#!/bin/sh\ntouch '${ran}'\n`);chmodSync(script,0o755);writeFileSync(real,elf(70000));chmodSync(real,0o755);symlinkSync(script,path.join(bin,'gmax'));
+ const service=createCheckoutService({config:f.config,actor,semanticOptions:{settingsFile:path.join(f.root,'prefs/none.json')}});services.push(service);const saved=process.env.PATH,found=async()=>(await service.request({method:'GET'},'/api/semantic/settings'));
+ try{
+  process.env.PATH=bin;assert.equal((await found()).entryPath,realpathSync(real));
+  // Chosen by hand in Settings, the script stands for the same program.
+  assert.equal((await f.api('semantic/settings',{nodePath:'',entryPath:path.join(bin,'gmax')})).entryPath,realpathSync(real));
+  manifest('other');await assert.rejects(f.api('semantic/settings',{nodePath:'',entryPath:script}),e=>e.code==='invalid-request');
+  manifest('grepmax');rmSync(path.join(pkg,'native'),{recursive:true});await assert.rejects(f.api('semantic/settings',{nodePath:'',entryPath:script}),e=>e.code==='invalid-request');
+  assert.equal(existsSync(ran),false);
+ }finally{process.env.PATH=saved;}
 });
 test('discovery prefers a native gmax found first on PATH and keeps the Node entry shape',{ skip: process.platform === 'win32' && 'a native gmax is an ELF or Mach-O executable' }, async()=>{
  const f=await fixture(),native=path.join(f.root,'native'),node=path.join(f.root,'node');mkdirSync(native);mkdirSync(node);nativeTool(f.root);symlinkSync(path.join(f.root,'tool/gmax'),path.join(native,'gmax'));symlinkSync(process.execPath,path.join(node,'node'));symlinkSync(f.entryPath,path.join(node,'gmax'));

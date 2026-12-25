@@ -16,6 +16,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 - The plugin's commands allow only the `runlist` commands they use to run without asking. `/runlist:baton` can edit its draft and `docs/plans/` without asking, not every file.
 - `runlist baton --separate` no longer archives the waiting handoff in a project that keeps one. It refuses and names the setting that keeps several.
 - `runlist use --dry-run` of a handoff in a worktree's old `prompts/` folder shows where it will move, and no longer ends in an error.
+- The desktop app finds a gmax installed with npm for its experimental search by meaning. It said gmax was not installed.
 - In Codex's sandbox, plan commands no longer treat an answer from Git as a failure when Node adds a permission error to it.
 
 ## 0.125.0 — 2026-12-25

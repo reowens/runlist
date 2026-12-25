@@ -17,9 +17,19 @@ const failure=state=>{state=Object.hasOwn(messages,state)?state:'search_unavaila
 // A native gmax (the Rust gmaxd, which also runs as gmax) is recognized without running it: its resolved name, an executable ELF or Mach-O header and a size bound.
 // That is no stronger than the node name check; the initialize handshake (serverInfo gmax-document-search, contract v1) stays the real gate.
 const nativeName=/^gmaxd?(?:-[0-9a-f]{4,64})?$/,nativeMagic=['7f454c46','cffaedfe','cefaedfe','cafebabe'];
+// npm links `gmax` to a shell script in the grepmax package, which runs the native executable beside it. The script is never run here.
+function packagedNative(file){
+ const root=path.dirname(path.dirname(file));
+ if(path.basename(file)!=='gmax'||path.basename(path.dirname(file))!=='dist')return file;
+ try{
+  const manifest=path.join(root,'package.json'),payload=path.join(root,'native');
+  if(statSync(manifest).size>65536||JSON.parse(readFileSync(manifest,'utf8')).name!=='grepmax'||lstatSync(payload).isSymbolicLink())return file;
+  return realpathSync(path.join(payload,'bin/gmaxd'));
+ }catch{return file;}
+}
 function validateNative(value){
  if(value.nodePath!==undefined||value.entryPath!==undefined||typeof value.executablePath!=='string'||!path.isAbsolute(value.executablePath)||value.executablePath.length>4096)throw new SourceEditError('invalid-request','Use an absolute path for the native gmax executable.');
- const executablePath=realpathSync(value.executablePath),fd=openSync(executablePath,constants.O_RDONLY|(constants.O_NONBLOCK??0));
+ const executablePath=packagedNative(realpathSync(value.executablePath)),fd=openSync(executablePath,constants.O_RDONLY|(constants.O_NONBLOCK??0));
  try{
   const file=fstatSync(fd),head=Buffer.alloc(Math.min(file.size,65536));
   if(!file.isFile()||!(file.mode&0o111)||file.size>2*1024**3||!nativeName.test(path.basename(executablePath))||readSync(fd,head,0,head.length,0)!==head.length||!nativeMagic.includes(head.subarray(0,4).toString('hex')))throw new Error('not native gmax');
@@ -41,10 +51,10 @@ function validateInstallation(value){
 function discover(){
  const candidates=[];
  for(const directory of (process.env.PATH??'').split(path.delimiter).filter(p=>path.isAbsolute(p)))candidates.push({nodePath:path.join(directory,process.platform==='win32'?'node.exe':'node'),entryPath:path.join(directory,'gmax')});
- const nvm=path.join(os.homedir(),'.nvm/versions/node');try{for(const version of readdirSync(nvm).filter(v=>/^v\d+\.\d+\.\d+$/.test(v)).sort((a,b)=>b.localeCompare(a,undefined,{numeric:true})).slice(0,12))candidates.push({nodePath:path.join(nvm,version,'bin/node'),entryPath:path.join(nvm,version,'lib/node_modules/grepmax/dist/bin.js')});}catch{}
+ const nvm=path.join(os.homedir(),'.nvm/versions/node');try{for(const version of readdirSync(nvm).filter(v=>/^v\d+\.\d+\.\d+$/.test(v)).sort((a,b)=>b.localeCompare(a,undefined,{numeric:true})).slice(0,12))candidates.push({nodePath:path.join(nvm,version,'bin/node'),entryPath:path.join(nvm,version,'lib/node_modules/grepmax/dist/bin.js')},{nodePath:path.join(nvm,version,'bin/node'),entryPath:path.join(nvm,version,'bin/gmax')});}catch{}
  if(process.platform==='win32')for(const prefix of [process.env.APPDATA&&path.join(process.env.APPDATA,'npm')].filter(Boolean))for(const candidate of candidates.slice(0,32))candidates.push({nodePath:candidate.nodePath,entryPath:path.join(prefix,'node_modules/grepmax/dist/bin.js')});
  // A PATH gmax is either the native executable or the Node entry beside node.
- for(const candidate of candidates.slice(0,80))for(const shape of path.basename(candidate.entryPath)==='gmax'?[{executablePath:candidate.entryPath},candidate]:[candidate])try{return validateInstallation(shape);}catch{}
+ for(const candidate of candidates.slice(0,92))for(const shape of path.basename(candidate.entryPath)==='gmax'?[{executablePath:candidate.entryPath},candidate]:[candidate])try{return validateInstallation(shape);}catch{}
  return null;
 }
 const defaultSettings=()=>path.join(process.env.XDG_CONFIG_HOME??(process.platform==='win32'?process.env.APPDATA??os.homedir():path.join(os.homedir(),'.config')),'runlist/semantic-search.json');
