@@ -492,7 +492,7 @@ export function markOrigin(content, config) {
   return `---\n${mergeBodyFrontmatter(frontmatter, origin, 'prompt')}\n---\n${body}`;
 }
 
-export function preparePromptDocument(name, bodyInput, config, { plan = null, parentPrompt = null, dryRun = false } = {}) {
+export function preparePromptDocument(name, bodyInput, config, { plan = null, parentPrompt = null, created = null, dryRun = false } = {}) {
   const template = resolveTemplate('prompt', config);
   const typeStatuses = config.typeStatuses?.get('prompt');
   const status = template.defaultStatus && (!typeStatuses || typeStatuses.has(template.defaultStatus))
@@ -523,6 +523,11 @@ export function preparePromptDocument(name, bodyInput, config, { plan = null, pa
     if (split.frontmatter) fm = mergeBodyFrontmatter(fm, split.frontmatter, 'prompt');
     if (plan) fm = mergeBodyFrontmatter(fm, { plan }, 'prompt');
     content = `---\n${fm}\n---\n${template.body(title, ctx)}`;
+  }
+  // A handoff that replaces one keeps the date the work was first handed off.
+  if (created) {
+    const end = content.indexOf('\n---', 4);
+    if (end !== -1) content = content.slice(0, end).replace(/^created:.*$/m, () => `created: ${created}`) + content.slice(end);
   }
   return { slug, filePath, repoPath: toRepoPath(filePath, config.repoRoot), content: markOrigin(bindPromptParent(content, parentPrompt), config) };
 }

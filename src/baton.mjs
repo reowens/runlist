@@ -1,4 +1,4 @@
-import { readFileSync, existsSync, realpathSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { asString, toRepoPath, die, warn, isArchivedPath, resolveRefPath, nowIso, shellQuote } from './util.mjs';
@@ -11,6 +11,8 @@ import { authorizeManagedDestination, authorizeManagedSource } from './managed-p
 import { mutateFileSet } from './atomic-mutation.mjs';
 import { assertPlanMutationAuthorized, authoritativeSessionId, listOwnedPlans, readPlanOwnership } from './pickup.mjs';
 import { builtinHandoffTemplate, parentPromptName } from './prompt-handoff.mjs';
+import { handoffPlan, readDraft, removeDraft, renderResumeTemplate, writeDraft } from './handoff-draft.mjs';
+import { promptSavedAt } from './status-metadata.mjs';
 import { readTemplateStore, templateFile } from './template-store.mjs';
 import { keptInWorktreeLine, originLabel, promptOrigin, savedHere } from './worktree-handoffs.mjs';
 import { isGitIgnored, gitCommitPaths, literalGitPathspec } from './git.mjs';
@@ -42,11 +44,13 @@ export function findOwnedPlan(config, index = null) {
 // prints, and an agent unsure of the shape should be able to act on it without
 // a trip through --help.
 const BODY_USAGE = `Nothing saved: baton needs the resume you wrote, passed as @<file> or - (stdin).
+  runlist baton --start [<plan-file>|<slug>] # write a draft to fill in, and print the command that saves it
   runlist baton @<draft-file>               # hand off the plan this session owns
   runlist baton <plan-file> @<draft-file>   # hand off a named plan
   runlist baton <slug> @<draft-file>        # no plan: save resume-<slug>, change nothing else`;
 // Where planning is off (or there is no config yet) a name is the only form.
 const HANDOFFS_BODY_USAGE = `Nothing saved: baton needs the resume you wrote, passed as @<file> or - (stdin).
+  runlist baton --start <slug>              # write a draft to fill in, and print the command that saves it
   runlist baton <slug> @<draft-file>        # saves resume-<slug>; pick a short slug naming the work`;
 
 // A handoff that lands beside a pending one leaves two prompts for the same
@@ -72,6 +76,51 @@ function pendingHandoffs(promptPath, planPath, config) {
     }
   }
   return [...found];
+}
+
+// A handoff saved by name has no `plan:` field, which would make resuming it
+// claim the plan. It says its plan in its text instead, and that is read here,
+// so a second name for the same work does not leave two handoffs waiting. Only
+// the prompt folder is read: a save by name never builds the index.
+function handoffsAbout(plan, config) {
+  const folder = promptDirectory(config);
+  if (!plan || !existsSync(folder)) return [];
+  const found = [];
+  for (const entry of readdirSync(folder, { withFileTypes: true, recursive: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.md') || /^(?:subagent|agent|session)-/.test(entry.name)) continue;
+    const file = path.join(entry.parentPath ?? entry.path, entry.name);
+    const repoPath = toRepoPath(file, config.repoRoot);
+    if (isArchivedPath(repoPath, config)) continue;
+    let source;
+    let fm;
+    let text;
+    try {
+      source = readFileSync(file, 'utf8');
+      const split = extractFrontmatter(source);
+      fm = parseSimpleFrontmatter(split.frontmatter);
+      text = split.body;
+    } catch { continue; }
+    if (asString(fm.type) !== 'prompt' || asString(fm.status) !== 'pending' || asString(fm.parent_prompt)) continue;
+    if (!savedHere(promptOrigin(source), config)) continue;
+    const linked = asString(fm.plan);
+    if (planAbout(linked, text, path.dirname(file), config) === plan) found.push({ repoPath, linked: Boolean(linked) });
+  }
+  return found.sort((a, b) => a.repoPath.localeCompare(b.repoPath));
+}
+
+function planAbout(linked, text, folder, config) {
+  if (!linked) return handoffPlan(text, folder, config);
+  const file = resolveRefPath(linked, folder, config.repoRoot);
+  return file && existsSync(file) ? toRepoPath(file, config.repoRoot) : null;
+}
+
+function refuseSamePlan(matches, plan) {
+  const [first] = matches;
+  const name = path.basename(first.repoPath, '.md');
+  const target = first.linked ? plan : name.replace(/^resume-/, '');
+  die(`Nothing saved: a handoff for ${plan} is already pending:\n${matches.map(item => `  ${item.repoPath}`).join('\n')}\n`
+    + `Read it with \`runlist prompts show ${name}\`. For the same work, carry over what is still open and refresh it: \`runlist baton ${shellQuote(target)} @<draft-file> --replace\`.\n`
+    + 'For other work on that plan, save under a name of its own with `--separate`.');
 }
 
 function refusePendingHandoff(pending) {
@@ -127,109 +176,7 @@ function looksLikePath(arg) {
   return arg.includes('/') || arg.endsWith('.md');
 }
 
-export async function runBaton(argv, config, opts = {}) {
-  const { dryRun } = opts;
-  const json = argv.includes('--json');
-
-  let status = 'active';
-  let statusFlag = false;
-  let note = null;
-  let bodyFlag = null;
-  let force = false;
-  let replace = false;
-  let done = false;
-  let subagent = false;
-  let parentPrompt = null;
-  let template = false;
-  let nextStep = null;
-  let currentState = null;
-  const positionals = [];
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '--status' && argv[i + 1]) { status = argv[++i]; statusFlag = true; continue; }
-    if (a === '--note' && argv[i + 1]) { note = argv[++i]; continue; }
-    if ((a === '--body' || a === '--message') && argv[i + 1]) { bodyFlag = argv[++i]; continue; }
-    if (a === '--force') { force = true; continue; }
-    if (a === '--replace') { replace = true; continue; }
-    if (a === '--done') { done = true; continue; }
-    if (a === '--next-step' || a === '--current-state') {
-      if (i + 1 >= argv.length) die(`${a} needs a value: runlist baton --done [<plan-file>] ${a} "<text>"`);
-      if (a === '--next-step') nextStep = argv[++i]; else currentState = argv[++i];
-      continue;
-    }
-    if (a === '--subagent') { subagent = true; continue; }
-    if (a === '--template') { template = true; continue; }
-    if (a === '--parent') {
-      const value = argv[++i];
-      try { parentPrompt = parentPromptName(value); }
-      catch { die('--parent requires a resume prompt name, e.g. --parent resume-session-name.'); }
-      continue;
-    }
-    if (a === '--json') continue;
-    if (!a.startsWith('-') || a === '-' || a.startsWith('@')) { positionals.push(a); continue; }
-    die(`Unknown flag for \`runlist baton\`: ${a}`);
-  }
-  if (parentPrompt && !subagent) die('--parent requires --subagent.');
-  for (const [flag, value] of [['--next-step', nextStep], ['--current-state', currentState]]) {
-    if (value !== null && !done) die(`${flag} only goes with --done: save the prompt first, then run \`runlist baton --done [<plan-file>] ${flag} "<text>"\`.`);
-  }
-  if (template) {
-    if (done || replace || force || statusFlag || note !== null || positionals.length || bodyFlag !== null) {
-      die('Use `runlist baton --template` or `runlist baton --subagent --template [--parent resume-name]` to print a draft without saving.');
-    }
-    if (subagent && !parentPrompt && process.env.RUNLIST_PARENT_PROMPT) parentPrompt = parentPromptName(process.env.RUNLIST_PARENT_PROMPT);
-    const name = subagent ? 'subagent' : 'resume';
-    const key = `handoff:${name}`;
-    const override = config ? readTemplateStore(config).data.templates[key]?.source : null;
-    const source = override ?? builtinHandoffTemplate(key, { planning: !readsAsHandoffsOnly(config) });
-    const draft = source.replaceAll('{{parent_prompt}}', parentPrompt ?? '<resume-parent-name>');
-    process.stdout.write(json ? JSON.stringify({ operation: 'baton-template', name, origin: override ? templateFile : 'Built-in', parentPrompt, template: draft }, null, 2) + '\n' : draft);
-    return;
-  }
-
-  let planArg = null;
-  let bodyArg = null;
-  for (const p of positionals) {
-    if (p === '-' || p.startsWith('@')) { bodyArg = p; continue; }
-    if (!planArg) { planArg = p; continue; }
-    if (bodyArg === null) bodyArg = p; // trailing inline body
-  }
-
-  // The second half of a plan handoff: the prompt is already saved, and this
-  // confirms the plan was brought up to date after it (src/handoff-record.mjs).
-  if (done) {
-    if (bodyArg !== null || bodyFlag !== null) die('`runlist baton --done` takes no prompt body; the prompt was saved by the first baton call.');
-    if (isHandoffsMode(config)) die('Nothing to confirm: planning is off in this project, so the prompt baton saved is the whole handoff.');
-    return runBatonDone(planArg, config, { json, dryRun, nextStep, currentState });
-  }
-
-  // Body FIRST — it's the common failure (`new prompt` without a body was the
-  // top real-world baton error), and nothing must mutate before it's secured.
-  let body = null;
-  if (bodyFlag !== null) body = bodyFlag;
-  else if (bodyArg !== null) {
-    refuseFileNameBody(bodyArg, `runlist baton ${planArg}`);
-    body = readBodyInput(bodyArg);
-  }
-  else {
-    // Auto-consume piped/redirected stdin, same probe as `runlist new`.
-    body = readPipedBodyInput();
-  }
-  if (!body || !body.trim()) die(isHandoffsMode(config) || !config.configFound ? HANDOFFS_BODY_USAGE : BODY_USAGE);
-  const draft = extractFrontmatter(body);
-  const draftFm = parseSimpleFrontmatter(draft.frontmatter);
-  if (!subagent && asString(draftFm.parent_prompt)) die('parent_prompt requires --subagent; a resume handoff cannot be its own child.');
-  if (subagent && !parentPrompt) {
-    const draftParent = asString(draftFm.parent_prompt);
-    if (draftParent) parentPrompt = parentPromptName(draftParent);
-  }
-
-  // Resolve what's being handed off. Two modes:
-  //   plan mode — a plan is released alongside the prompt (one status flip).
-  //   slug mode — no plan involved: "save a resume prompt for what I'm doing
-  //   right now". The hallmark use ("update the docs and save a resume prompt
-  //   for this") must work mid-anything, claimed plan or not — baton does
-  //   nothing but save the prompt in this mode.
+function resolveHandoffTarget(planArg, config) {
   let planPath = null;
   let promptSlug = null;
   if (planArg) {
@@ -262,6 +209,172 @@ export async function runBaton(argv, config, opts = {}) {
       die(`No valid in-session plan is owned by this session, so baton needs a name for the resume prompt:\n  runlist baton <slug> @<draft-file>      # saves resume-<slug>, touches nothing else\nHanding off a specific plan? runlist baton <plan-file> @<draft-file>${diagnostics}`);
     }
   }
+  return { planPath, promptSlug };
+}
+
+// `--start`: a draft from the project's template, with the plan filled in and
+// the handoff it refreshes, if one waits, at the end. It changes nothing in the
+// project, so a session that stops here leaves nothing behind.
+function startHandoff(planArg, config, { json }) {
+  const { planPath, promptSlug } = resolveHandoffTarget(planArg, config);
+  let plan = planPath ? toRepoPath(planPath, config.repoRoot) : null;
+  const name = `resume-${slugify(planPath ? path.basename(planPath, '.md') : promptSlug).replace(/^resume-/, '')}`;
+  const same = toRepoPath(path.join(promptDirectory(config), `${name}.md`), config.repoRoot);
+  const waiting = existsSync(path.resolve(config.repoRoot, same)) ? [same] : plan ? handoffsAbout(plan, config).map(item => item.repoPath) : [];
+  let older = null;
+  if (waiting.length === 1) {
+    const file = path.resolve(config.repoRoot, waiting[0]);
+    const source = readFileSync(file, 'utf8');
+    if (!savedHere(promptOrigin(source), config)) die(`A handoff named ${name} is waiting from another checkout of this project (${originLabel(promptOrigin(source), config)}). Choose another name.`);
+    const { frontmatter, body } = extractFrontmatter(source);
+    const fm = parseSimpleFrontmatter(frontmatter);
+    const savedAt = promptSavedAt({ created: asString(fm.created), updated: asString(fm.updated) });
+    // One linked to its plan is refreshed by the plan, never by name.
+    if (asString(fm.plan)) plan ??= planAbout(asString(fm.plan), body, path.dirname(file), config);
+    older = { path: waiting[0], name: path.basename(waiting[0], '.md'), body, saved: savedAt ? `saved ${savedAt.slice(0, 10)}` : 'save date unknown' };
+  }
+  let nextStep = null;
+  if (plan) {
+    try { nextStep = asString(parseSimpleFrontmatter(extractFrontmatter(readFileSync(path.resolve(config.repoRoot, plan), 'utf8')).frontmatter).next_step); }
+    catch { /* the draft asks for the next move either way */ }
+  }
+  const planning = Boolean(plan) || (config.configFound && !readsAsHandoffsOnly(config));
+  const override = readTemplateStore(config).data.templates['handoff:resume']?.source;
+  const template = renderResumeTemplate(override ?? builtinHandoffTemplate('handoff:resume', { planning }), { plan, nextStep });
+  const file = writeDraft(template, config, { older });
+  const save = ['runlist baton', planArg ? shellQuote(plan ?? promptSlug) : null, shellQuote(`@${file}`), older ? '--replace' : null].filter(Boolean).join(' ');
+  if (json) {
+    process.stdout.write(`${JSON.stringify({ operation: 'baton-start', draft: file, plan, refreshes: older?.path ?? null, waiting, save }, null, 2)}\n`);
+    return;
+  }
+  const lines = [`Draft: ${file}`];
+  if (plan) lines.push(`Plan: ${plan}${nextStep ? ', with its next step' : ''}, filled in.`);
+  if (older) lines.push(`This refreshes ${older.name}, ${older.saved}. Its text is at the end of the draft: carry over what still holds, then delete the marked line and everything after it.`);
+  if (waiting.length > 1) lines.push(`${waiting.length} handoffs are waiting for this plan:\n${waiting.map(item => `  ${item}`).join('\n')}\nTo refresh one of them, start again with its name: runlist baton --start <slug>`);
+  lines.push('Fill in every part of the file, then save it (nothing is saved yet):', `  ${save}`);
+  process.stdout.write(`${lines.join('\n')}\n`);
+}
+
+export async function runBaton(argv, config, opts = {}) {
+  const { dryRun } = opts;
+  const json = argv.includes('--json');
+
+  let status = 'active';
+  let statusFlag = false;
+  let note = null;
+  let bodyFlag = null;
+  let force = false;
+  let replace = false;
+  let done = false;
+  let subagent = false;
+  let parentPrompt = null;
+  let template = false;
+  let start = false;
+  let separate = false;
+  let nextStep = null;
+  let currentState = null;
+  const positionals = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--status' && argv[i + 1]) { status = argv[++i]; statusFlag = true; continue; }
+    if (a === '--note' && argv[i + 1]) { note = argv[++i]; continue; }
+    if ((a === '--body' || a === '--message') && argv[i + 1]) { bodyFlag = argv[++i]; continue; }
+    if (a === '--force') { force = true; continue; }
+    if (a === '--replace') { replace = true; continue; }
+    if (a === '--done') { done = true; continue; }
+    if (a === '--next-step' || a === '--current-state') {
+      if (i + 1 >= argv.length) die(`${a} needs a value: runlist baton --done [<plan-file>] ${a} "<text>"`);
+      if (a === '--next-step') nextStep = argv[++i]; else currentState = argv[++i];
+      continue;
+    }
+    if (a === '--subagent') { subagent = true; continue; }
+    if (a === '--template') { template = true; continue; }
+    if (a === '--start') { start = true; continue; }
+    if (a === '--separate') { separate = true; continue; }
+    if (a === '--parent') {
+      const value = argv[++i];
+      try { parentPrompt = parentPromptName(value); }
+      catch { die('--parent requires a resume prompt name, e.g. --parent resume-session-name.'); }
+      continue;
+    }
+    if (a === '--json') continue;
+    if (!a.startsWith('-') || a === '-' || a.startsWith('@')) { positionals.push(a); continue; }
+    die(`Unknown flag for \`runlist baton\`: ${a}`);
+  }
+  if (parentPrompt && !subagent) die('--parent requires --subagent.');
+  for (const [flag, value] of [['--next-step', nextStep], ['--current-state', currentState]]) {
+    if (value !== null && !done) die(`${flag} only goes with --done: save the prompt first, then run \`runlist baton --done [<plan-file>] ${flag} "<text>"\`.`);
+  }
+  if (separate && replace) die('--separate saves other work beside a waiting handoff and --replace refreshes one; pass one of them.');
+  if (template) {
+    if (start || separate || done || replace || force || statusFlag || note !== null || positionals.length || bodyFlag !== null) {
+      die('Use `runlist baton --template` or `runlist baton --subagent --template [--parent resume-name]` to print a draft without saving.');
+    }
+    if (subagent && !parentPrompt && process.env.RUNLIST_PARENT_PROMPT) parentPrompt = parentPromptName(process.env.RUNLIST_PARENT_PROMPT);
+    const name = subagent ? 'subagent' : 'resume';
+    const key = `handoff:${name}`;
+    const override = config ? readTemplateStore(config).data.templates[key]?.source : null;
+    const source = override ?? builtinHandoffTemplate(key, { planning: !readsAsHandoffsOnly(config) });
+    const draft = subagent ? source.replaceAll('{{parent_prompt}}', parentPrompt ?? '<resume-parent-name>') : renderResumeTemplate(source);
+    process.stdout.write(json ? JSON.stringify({ operation: 'baton-template', name, origin: override ? templateFile : 'Built-in', parentPrompt, template: draft }, null, 2) + '\n' : draft);
+    return;
+  }
+
+  let planArg = null;
+  let bodyArg = null;
+  for (const p of positionals) {
+    if (p === '-' || p.startsWith('@')) { bodyArg = p; continue; }
+    if (!planArg) { planArg = p; continue; }
+    if (bodyArg === null) bodyArg = p; // trailing inline body
+  }
+
+  if (start) {
+    if (subagent) die('--start writes a parent handoff. For a child: `runlist baton --subagent --template --parent resume-<name>`.');
+    if (done || replace || separate || force || statusFlag || note !== null || bodyArg !== null || bodyFlag !== null) {
+      die('Use `runlist baton --start [<plan-file>|<slug>]` alone: it writes a draft and prints the command that saves it.');
+    }
+    return startHandoff(planArg, config, { json });
+  }
+
+  // The second half of a plan handoff: the prompt is already saved, and this
+  // confirms the plan was brought up to date after it (src/handoff-record.mjs).
+  if (done) {
+    if (bodyArg !== null || bodyFlag !== null) die('`runlist baton --done` takes no prompt body; the prompt was saved by the first baton call.');
+    if (isHandoffsMode(config)) die('Nothing to confirm: planning is off in this project, so the prompt baton saved is the whole handoff.');
+    return runBatonDone(planArg, config, { json, dryRun, nextStep, currentState });
+  }
+
+  // Body FIRST — it's the common failure (`new prompt` without a body was the
+  // top real-world baton error), and nothing must mutate before it's secured.
+  let body = null;
+  if (bodyFlag !== null) body = bodyFlag;
+  else if (bodyArg !== null) {
+    refuseFileNameBody(bodyArg, `runlist baton ${planArg}`);
+    body = readBodyInput(bodyArg);
+  }
+  else {
+    // Auto-consume piped/redirected stdin, same probe as `runlist new`.
+    body = readPipedBodyInput();
+  }
+  if (!body || !body.trim()) die(isHandoffsMode(config) || !config.configFound ? HANDOFFS_BODY_USAGE : BODY_USAGE);
+  const started = readDraft(bodyArg, body);
+  if (started?.problem) die(`Nothing saved: ${started.problem}. Then run the same command.`);
+  if (started) body = started.text;
+  const draft = extractFrontmatter(body);
+  const draftFm = parseSimpleFrontmatter(draft.frontmatter);
+  if (!subagent && asString(draftFm.parent_prompt)) die('parent_prompt requires --subagent; a resume handoff cannot be its own child.');
+  if (subagent && !parentPrompt) {
+    const draftParent = asString(draftFm.parent_prompt);
+    if (draftParent) parentPrompt = parentPromptName(draftParent);
+  }
+
+  // Resolve what's being handed off. Two modes:
+  //   plan mode — a plan is released alongside the prompt (one status flip).
+  //   slug mode — no plan involved: "save a resume prompt for what I'm doing
+  //   right now". The hallmark use ("update the docs and save a resume prompt
+  //   for this") must work mid-anything, claimed plan or not — baton does
+  //   nothing but save the prompt in this mode.
+  let { planPath, promptSlug } = resolveHandoffTarget(planArg, config);
 
   const nameBase = slugify(planPath ? path.basename(planPath, '.md') : promptSlug);
   const handoffPrefix = subagent ? 'subagent-' : 'resume-';
@@ -282,7 +395,7 @@ export async function runBaton(argv, config, opts = {}) {
   const resolvePending = (projection = null) => {
     const target = projection ? { filePath: path.join(projection.promptDir, `${slugBase}.md`) } : preparePromptDocument(slugBase, body, config, { dryRun: true });
     const carriedHere = projection ? carriedOnto(projection, target.filePath) : null;
-    const pending = !projection ? pendingHandoffs(target.filePath, planPath, config)
+    const pending = !projection ? pendingHandoffs(target.filePath, separate ? null : planPath, config)
       : carriedHere ? [carriedHere.from] : existsSync(target.filePath) ? [toRepoPath(target.filePath, config.repoRoot)] : [];
     if (planPath) {
       const alternateSlug = `${subagent ? 'resume-' : 'subagent-'}${unprefixed}`;
@@ -296,6 +409,13 @@ export async function runBaton(argv, config, opts = {}) {
     for (const candidate of carriedHere ? [] : pending) {
       const origin = promptOrigin(readFileSync(path.resolve(config.repoRoot, candidate), 'utf8'));
       if (!planPath && !savedHere(origin, config)) die(`Nothing saved: a handoff named ${path.basename(candidate, '.md')} is waiting from another checkout of this project (${originLabel(origin, config)}). Choose another name.`);
+    }
+    // Nothing by that name or link: is one waiting that says it is about this plan?
+    if (!pending.length && !separate && !subagent && !projection && config.configFound && !isHandoffsMode(config)) {
+      const about = repoPath ?? planAbout(asString(draftFm.plan), draft.body, path.dirname(target.filePath), config);
+      const matches = handoffsAbout(about, config);
+      if (matches.length && (!replace || matches.length > 1)) refuseSamePlan(matches, about);
+      pending.push(...matches.map(item => item.repoPath));
     }
     if (!replace) {
       if (pending.length) refusePendingHandoff(pending);
@@ -330,6 +450,7 @@ export async function runBaton(argv, config, opts = {}) {
         && Object.entries(draftFm).every(([key, value]) => key === 'parent_prompt' || JSON.stringify(fm[key]) === JSON.stringify(value))
         && (priorParent ?? null) === parentPrompt
         && (!planPath || (priorPlanPath && path.resolve(priorPlanPath) === path.resolve(planPath))),
+      created: asString(fm.created) ?? null,
       canonicalPath: target.filePath,
     };
   };
@@ -513,7 +634,7 @@ export async function runBaton(argv, config, opts = {}) {
     newResult = { sessionFiles: [promptRepoPath, ...(saved.replaced ? [saved.replaced.to] : [])] };
   } else if (!planPath) {
     const promptName = replacement ? path.basename(replacement.oldPath, '.md') : slugBase;
-    const prepared = preparePromptDocument(promptName, body, config, { parentPrompt, dryRun });
+    const prepared = preparePromptDocument(promptName, body, config, { parentPrompt, created: replacement?.created, dryRun });
     if (replacement) {
       const mutation = preparedReplacement(prepared);
       if (!dryRun && !replacement.alreadyCurrent) mutateFileSet(mutation, { repoRoot: config.repoRoot, testHooks: opts.testHooks });
@@ -531,7 +652,7 @@ export async function runBaton(argv, config, opts = {}) {
     createdSlug = path.basename(promptRepoPath, '.md');
   } else {
     const promptName = replacement ? path.basename(replacement.oldPath, '.md') : slugBase;
-    const prepared = preparePromptDocument(promptName, body, config, { plan: repoPath, parentPrompt, dryRun });
+    const prepared = preparePromptDocument(promptName, body, config, { plan: repoPath, parentPrompt, created: replacement?.created, dryRun });
     const mutation = preparedReplacement(prepared);
     const setArgs = [status, planPath];
     if (force) setArgs.push('--force');
@@ -597,6 +718,7 @@ export async function runBaton(argv, config, opts = {}) {
       pendingHandoff = recordPendingHandoff(config, { planRepoPath: normalizeRepoPath(archiveResult?.newRepoPath) ?? repoPath, promptRepoPath, promptName: createdSlug });
     } catch (err) { warn(`Could not record the pending plan update (${err.message}); bring the plan up to date anyway.`); }
   }
+  if (started && !dryRun) removeDraft(started.file);
   const operationResult = {
     operation: 'baton',
     // What the paths below are relative to: from a worktree, the main checkout.

@@ -7,7 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { resolveConfig } from '../src/config.mjs';
-import { promptRowLines, readPromptHeader, runPrompts } from '../src/prompts.mjs';
+import { readPromptHeader, runPrompts } from '../src/prompts.mjs';
 import { SESSION_ID_VARIABLES } from '../src/util.mjs';
 
 const bin = path.resolve(import.meta.dirname, '..', 'bin', 'dotmd.mjs');
@@ -77,7 +77,7 @@ describe('runlist prompts list', () => {
     ok(r.stdout.includes('foo-prompt'), `expected listing to include foo-prompt:\n${r.stdout}`);
   });
 
-  it('`prompts list` keeps age order without suggesting a prompt to consume', () => {
+  it('`prompts list` puts the newest first without suggesting a prompt to consume', () => {
     writePrompt('newer', { created: '2025-06-01' });
     writePrompt('older', { created: '2025-01-01' });
     const r = run(['prompts', 'list']);
@@ -85,9 +85,10 @@ describe('runlist prompts list', () => {
     const olderIdx = r.stdout.indexOf('older');
     const newerIdx = r.stdout.indexOf('newer');
     ok(olderIdx > -1 && newerIdx > -1, `expected both prompts:\n${r.stdout}`);
-    ok(olderIdx < newerIdx, `oldest pending should be first:\n${r.stdout}`);
+    ok(newerIdx < olderIdx, `the newest should be first:\n${r.stdout}`);
     ok(!r.stdout.includes('[NEXT]'), r.stdout);
-    match(r.stdout, /older[^\n]*\d+d old\n/);
+    match(r.stdout, /OLDER THAN A WEEK\n/);
+    match(r.stdout, /older\n {4}saved Jan 1, 2025\n/);
   });
 
   it('shows explicit children on their parent line without changing the next consumed prompt', () => {
@@ -96,8 +97,7 @@ describe('runlist prompts list', () => {
     writePrompt('resume-session', { created: '2025-03-01' });
     const r = run(['prompts']);
     strictEqual(r.status, 0, r.stderr);
-    match(r.stdout, /resume-session[^\n]*\[PENDING\] \[\+1 subagent\]/);
-    match(r.stdout, /children: \d+-\d+d old\n/);
+    match(r.stdout, /resume-session {2}\[\+1 subagent\]\n/);
     ok(!r.stdout.includes('subagent-review'), r.stdout);
     ok(r.stdout.indexOf('[+1 subagent]') < r.stdout.indexOf('unrelated'), r.stdout);
     const json = run(['prompts', '--json']);
@@ -116,7 +116,7 @@ describe('runlist prompts list', () => {
     for (const prefix of ['subagent', 'agent', 'session']) writePrompt(`${prefix}-session-api-review`);
     const r = run(['prompts']);
     strictEqual(r.status, 0, r.stderr);
-    match(r.stdout, /resume-session-api[^\n]*\[PENDING\](?: \[NEXT\])? \[\+3 subagent\]/);
+    match(r.stdout, /resume-session-api {2}\[\+3 subagent\]/);
     for (const prefix of ['subagent', 'agent', 'session']) ok(!r.stdout.includes(`${prefix}-session-api-review`), r.stdout);
   });
 
@@ -137,11 +137,11 @@ describe('runlist prompts list', () => {
     ok(!expanded.stdout.includes('- subagent-session-review'), 'missing explicit parent must not attach to a different one');
   });
 
-  it('shows compact freshness when only subagent prompts are pending', () => {
+  it('shows 1 count when only subagent prompts are pending', () => {
     for (let i = 0; i < 5; i++) writePrompt(`subagent-review-${i}`);
     const r = run(['prompts']);
     strictEqual(r.status, 0, r.stderr);
-    match(r.stdout, /\[\+5 subagent\] · \d+-\d+d old\n/);
+    match(r.stdout, /0 handoffs waiting\n\n {2}\[\+5 subagent\] with no parent waiting\n/);
     ok(!r.stdout.includes('[NEXT]'), r.stdout);
     ok(!r.stdout.includes('subagent-review-'), r.stdout);
     match(r.stdout, /rl prompts --verbose/);
@@ -203,7 +203,7 @@ describe('runlist prompts list', () => {
       writeFileSync(file, body);
       return [file, body];
     });
-    const result = run(['prompts']);
+    const result = run(['prompts', '--verbose']);
     strictEqual(result.status, 0, result.stderr);
     match(result.stdout, /resume-widget[^\n]*docs\/plans\/widget.md: no edits since save \(file clock\)/);
     match(result.stdout, /missing[^\n]*docs\/plans\/missing.md: unknown/);
@@ -246,7 +246,7 @@ describe('runlist prompts list', () => {
       process.stdout.write = originalWrite;
       syncBuiltinESMExports();
     }
-    match(output, /resume-widget[^\n]*\d+d old\n/);
+    match(output, /resume-widget\n {4}saved Jan 1, 2025\n/);
     strictEqual(bytes.get(file), 16 * 1024);
     strictEqual(bytes.get(path.join(promptsDir, 'oversized.md')), 16 * 1024);
   });
@@ -262,14 +262,13 @@ describe('runlist prompts list', () => {
     writeFileSync(child, readFileSync(child, 'utf8').replace('related_plans: []', 'plan: ../plans/widget.md'));
     const listed = run(['prompts']);
     strictEqual(listed.status, 0, listed.stderr);
-    match(listed.stdout, /children: \d+-\d+d old; targets: 1 changed since save/);
+    match(listed.stdout, /resume-widget {2}\[\+1 subagent\]/);
     ok(!listed.stdout.includes('subagent-widget'), listed.stdout);
     ok(!listed.stdout.includes('[NEXT]'), listed.stdout);
     const verbose = run(['prompts', '--verbose']);
     strictEqual(verbose.status, 0, verbose.stderr);
     match(verbose.stdout, /subagent-widget[^\n]*docs\/plans\/widget.md: changed since save/);
     ok(existsSync(child), 'listing leaves the child pending');
-    ok(listed.stdout.split('\n').length <= 9, 'grouped freshness stays bounded to 1 extra line per prompt');
   });
 });
 
@@ -1017,42 +1016,5 @@ describe('readPromptHeader', () => {
     const head = '---\ntitle: caf\u00e9 \u2014 \u{1F600}\n---\n';
     const body = 'a'.repeat(16 * 1024 - Buffer.byteLength(head) - 1) + '\u00e9\u00e9\n';
     strictEqual(header('utf8.md', head + body), head);
-  });
-});
-
-describe('promptRowLines', () => {
-  const rows = [
-    { slug: 'resume-widget-factory', label: '[PENDING] · 7d old', target: 'docs/plans/nested/widget-factory.md', change: 'changed since save', note: null },
-    { slug: 'resume-lamp', label: '[PENDING] \x1b[2m[+1 subagent]\x1b[22m · 2d old', target: undefined, change: 'unknown', note: '    children: 2-2d old' },
-  ];
-  const maxSlug = 21;
-
-  it('keeps one line per prompt when piped or when every row fits', () => {
-    const wide = [
-      '  resume-widget-factory [PENDING] · 7d old · docs/plans/nested/widget-factory.md: changed since save',
-      `  resume-lamp           ${rows[1].label}`,
-      '    children: 2-2d old',
-    ];
-    strictEqual(promptRowLines(rows, { maxSlug }).join('\n'), wide.join('\n'));
-    strictEqual(promptRowLines(rows, { maxSlug, columns: wide[0].length }).join('\n'), wide.join('\n'));
-  });
-
-  it('moves the plan to its own line on a narrow terminal', () => {
-    strictEqual(promptRowLines(rows, { maxSlug, columns: 4 + rows[0].target.length + 2 + rows[0].change.length }).join('\n'), [
-      '  resume-widget-factory [PENDING] · 7d old',
-      '    docs/plans/nested/widget-factory.md: changed since save',
-      `  resume-lamp           ${rows[1].label}`,
-      '    children: 2-2d old',
-    ].join('\n'));
-  });
-
-  it('shortens the path from the left and never exceeds the width', () => {
-    for (const columns of [60, 50, 46, 42, 36]) {
-      const lines = promptRowLines(rows, { maxSlug, columns });
-      match(lines.find(line => line.includes('.md')), /widget-factory\.md: changed since save$|…[^/]*\.md: changed since save$/);
-      for (const line of lines) ok(line.replace(/\x1b\[\d+m/g, '').length <= columns, `${columns}: ${line}`);
-    }
-    strictEqual(promptRowLines(rows, { maxSlug, columns: 36 }).slice(0, 2).join('\n'), '  resume-widget-factory\n    [PENDING] · 7d old');
-    match(promptRowLines(rows, { maxSlug, columns: 50 })[1], /^ {4}…\/widget-factory\.md: changed since save$/);
   });
 });

@@ -4,6 +4,14 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 
 ## Unreleased
 
+- `runlist baton --start [<plan>|<name>]` writes a draft to fill in, from the project's template, and prints the command that saves it. The plan and its next step are filled in. Nothing in the project changes until you save.
+  - If a handoff for that work is waiting, its text is at the end of the draft, and the save refuses until it has been dealt with.
+  - The save refuses while a part of the template is blank, and names it. Change the parts in `runlist.templates.json` or the desktop app's Templates editor; the next draft follows, with nothing to reinstall.
+  - The built-in template puts the next move at the top. A template can use `{{plan}}` and `{{next_step}}`; an older Runlist refuses a template file that has them.
+- A save finds a handoff waiting for the same plan under another name, and refuses. `--replace` refreshes that one; `--separate` saves other work on the plan beside it. Before, a save by name checked only that name.
+- A refreshed handoff keeps the date it was started. `created` was reset to the day of the refresh; `updated` holds that now, and ages count from it.
+- `runlist prompts` groups the waiting handoffs by age, newest first, with the plan, what is next and when each was started and updated. What changed in the plan since the save is in `--verbose` and shown on pickup.
+- Asking to baton now points the agent at `--start`.
 - Handoffs work across Git worktrees, in projects that use Runlist for handoffs only. A handoff saved in a worktree is kept in the project's main folder, so any other worktree can pick it up, and deleting the worktree no longer deletes it.
   - Each worktree keeps its own waiting handoff. Saving in one never replaces another's; before, it could when the config was not committed.
   - Picking up takes this worktree's own handoff first, then the only other one. With several it lists them with their branches, and you choose.

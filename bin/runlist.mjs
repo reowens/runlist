@@ -1686,7 +1686,9 @@ Examples:
 
   baton: `runlist baton — save a resume prompt for whatever you're doing (and release the plan, if there is one)
 
-Usage (write the resume to a file first, then pick the form that matches):
+Usage (start a draft, fill it in, run the save command it prints):
+  runlist baton --start [<plan-file>|<slug>]
+or save a file you wrote yourself, with the form that matches:
   runlist baton @<draft-file>               # a plan is in-session: save resume-<plan-slug>, release the plan
   runlist baton <plan-file> @<draft-file>   # hand off a named plan
   runlist baton <slug> @<draft-file>        # no plan: save resume-<slug>, change nothing else
@@ -1713,6 +1715,21 @@ baton refuses. Plans and prompts saved before any config elsewhere in the
 repository stay where they are; the planning-off line counts the ones
 \`runlist setup\` brings in.
 
+--start writes a draft under .runlist/drafts/ (or the temporary folder before
+setup) and changes no document, plan or claim.
+The draft comes from the project's template with the plan and its next step
+filled in. If a handoff for that work is waiting, its text is at the end: carry
+over what still holds, then delete the marked line and everything after it.
+Saving that file refuses while a part of the template is blank or missing; write
+None where there is nothing to say. Change the parts in runlist.templates.json
+("handoff:resume") or the desktop app's Templates editor.
+
+1 handoff for 1 piece of work: a save refuses when one is waiting under the same
+name, or for the same plan. A plan is read from the \`plan:\` field, or from a
+\`Plan: <path>\` or "Owning plan: <path>" line near the top. --replace refreshes
+the waiting one and keeps the date it was started; --separate saves other work
+on that plan under a name of its own.
+
 The resume (10–20 lines): the next concrete decision plus any gotchas, and the
 paths of the plans/docs it concerns — not a recap of the plan body.
 
@@ -1723,8 +1740,10 @@ Options:
   --force                Recover another session's plan (explicit path required)
   --subagent             Save subagent-<name> instead of the parent default resume-<name>
   --parent <resume-name>  Group this --subagent handoff under its parent in prompts listings
+  --start                Write a draft to fill in, and print the command that saves it
   --template             Print a resume draft (or --subagent draft), using saved Markdown settings
   --replace              Replace exactly one pending handoff; archive its prior text
+  --separate             Save beside a waiting handoff for the same plan (other work, its own name)
   --done                 Report a plan handoff done once next_step changed after the prompt was saved
   --next-step "..."      With --done: write the plan's next_step (one line; must differ from the saved one)
   --current-state "..."  With --done: also write current_state (never counts as done on its own)
@@ -1738,7 +1757,8 @@ Repo-specific commit hint (runlist.config.mjs):
 The function returns argv; baton shell-quotes each argument before printing.
 
 Examples:
-  runlist baton --template > <draft-file>
+  runlist baton --start checkout-fixes
+  runlist baton --start docs/plans/auth.md
   runlist baton @<draft-file>
   runlist baton checkout-fixes @<draft-file>
   runlist baton --subagent totals-review @<draft-file>

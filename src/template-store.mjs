@@ -10,7 +10,7 @@ export const templateFile = 'runlist.templates.json';
 export const templateNames = ['doc','plan','prompt',...Object.keys(HANDOFF_TEMPLATES)];
 const tokens = new Set(['title','status','date','body','version']);
 // The placeholders each handoff outline may hold; an outline may leave them out.
-const HANDOFF_PLACEHOLDERS = { 'handoff:subagent': ['parent_prompt'], 'handoff:brief': ['paths', 'section'] };
+const HANDOFF_PLACEHOLDERS = { 'handoff:resume': ['plan', 'next_step'], 'handoff:subagent': ['parent_prompt'], 'handoff:brief': ['paths', 'section'] };
 const revision = text => createHash('sha256').update(text).digest('hex');
 function fail(code, message) { const error = new Error(message); error.code = code; throw error; }
 export function validateTemplate(name, source) {

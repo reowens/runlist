@@ -584,7 +584,7 @@ describe('runlist hud --prompt-submit', () => {
     const r = runCli(['hud', '--prompt-submit'], { input: ask('baton this and we will pick it up next time') });
     strictEqual(r.status, 0, r.stderr);
     ok(r.stdout.includes('this session owns docs/mine.md'), r.stdout);
-    ok(r.stdout.includes('`runlist baton @<file>`'), r.stdout);
+    ok(r.stdout.includes('`runlist baton --start`'), r.stdout);
   });
 
   it('gives the slug form when this session owns no plan', () => {
@@ -593,7 +593,7 @@ describe('runlist hud --prompt-submit', () => {
     const r = runCli(['hud', '--prompt-submit'], { input: ask('Hand-off now please') });
     strictEqual(r.status, 0, r.stderr);
     ok(r.stdout.includes('this session owns no plan'), r.stdout);
-    ok(r.stdout.includes('`runlist baton <slug> @<file>`'), r.stdout);
+    ok(r.stdout.includes('`runlist baton --start <slug>`'), r.stdout);
     ok(!r.stdout.includes('theirs.md'), 'another session’s in-session plan is not offered');
   });
 
@@ -606,16 +606,16 @@ describe('runlist hud --prompt-submit', () => {
     strictEqual(r.status, 0, r.stderr);
     ok(r.stdout.includes('This repo defines baton'), r.stdout);
     ok(r.stdout.includes('2. Bring the owning plan up to date.'), r.stdout);
-    ok(r.stdout.includes('`runlist baton @<file>`'), r.stdout);
+    ok(r.stdout.includes('`runlist baton --start`'), r.stdout);
     ok(r.stdout.includes('`runlist baton --done --next-step "<next move>"`'), r.stdout);
-    ok(!r.stdout.includes('Write the resume first'), `the tool's own steps give way to the repo's: ${r.stdout}`);
+    ok(!r.stdout.includes('Bring the plan up to date after saving'), `the tool's own steps give way to the repo's: ${r.stdout}`);
   });
 
   it('keeps the tool steps for a repo without a definition', () => {
     setupProject();
     const r = runCli(['hud', '--prompt-submit'], { input: ask('baton now') });
     strictEqual(r.status, 0, r.stderr);
-    ok(r.stdout.includes('Write the resume first'), r.stdout);
+    ok(r.stdout.includes('writes a draft from the project\'s template'), r.stdout);
     ok(!r.stdout.includes('This repo defines baton'), r.stdout);
   });
 

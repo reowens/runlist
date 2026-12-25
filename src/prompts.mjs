@@ -19,7 +19,9 @@ import {
   readPlanOwnership,
   unclaimedAdoptionNotice,
 } from './pickup.mjs';
-import { actionablePromptStatuses, comparePromptDocs } from './status-metadata.mjs';
+import { actionablePromptStatuses, comparePromptDocs, promptSavedAt } from './status-metadata.mjs';
+import { handoffNext, handoffPlan } from './handoff-draft.mjs';
+import { promptListLines } from './prompt-list.mjs';
 import { LEGACY_STATE_DIR, STATE_DIR } from './naming.mjs';
 import { formatPlanChanges, planChangesSince, summarizePlanChanges } from './plan-changes.mjs';
 import { groupPrompts, parentPromptName } from './prompt-handoff.mjs';
@@ -135,8 +137,14 @@ let promptHeaderBuffer = null;
 
 // The frontmatter of a prompt, read with one bounded read: the text through
 // the closing `---` line, or '' when the file does not open with `---` or the
-// header does not close within the cap. Only the header bytes are decoded.
+// header does not close within the cap.
 export function readPromptHeader(file) {
+  return readPromptStart(file).header;
+}
+
+// The header and, from the same read, the text after it as far as the cap: the
+// list shows what a handoff says is next, which it says near the top.
+function readPromptStart(file) {
   let fd;
   try {
     fd = openSync(file, 'r');
@@ -152,13 +160,18 @@ export function readPromptHeader(file) {
       const end = buffer.indexOf(10, start);
       if (end === -1 || end >= length) break;
       const marker = buffer.toString('latin1', start, end + 1).trimEnd() === '---';
-      if (line === 0 && !marker) return '';
-      if (line > 0 && marker) return buffer.toString('utf8', 0, end + 1);
+      if (line === 0 && !marker) return { header: '', text: '' };
+      if (line > 0 && marker) {
+        const whole = length < buffer.length;
+        const text = buffer.toString('utf8', end + 1, length);
+        // A read that stopped at the cap may end inside a line.
+        return { header: buffer.toString('utf8', 0, end + 1), text: whole ? text : text.slice(0, text.lastIndexOf('\n') + 1) };
+      }
       start = end + 1;
     }
   } catch { /* an unreadable or disappearing header cannot supply metadata */ }
   finally { if (fd !== undefined) closeSync(fd); }
-  return '';
+  return { header: '', text: '' };
 }
 
 function promptListIndex(config) {
@@ -166,10 +179,12 @@ function promptListIndex(config) {
   // Discovery stays inside the configured roots. Type filtering happens on
   // the header below, including in handoffs mode, without its whole-file read.
   for (const file of collectDocFiles(config, { everyFile: true })) {
-    const source = readPromptHeader(file);
+    const { header: source, text } = readPromptStart(file);
     const fm = parseSimpleFrontmatter(extractFrontmatter(source).frontmatter);
     if (asString(fm.type) === 'prompt') {
-      docs.push({ ...parseDocFile(file, config, { fast: true, source }), plan: asString(fm.plan), origin: promptOrigin(source) });
+      const plan = asString(fm.plan);
+      docs.push({ ...parseDocFile(file, config, { fast: true, source }), plan, origin: promptOrigin(source),
+        about: plan ? null : handoffPlan(text, path.dirname(file), config), next: handoffNext(text) });
     }
   }
   return { docs };
@@ -234,44 +249,37 @@ function renderPromptQueueList(index, config) {
     return;
   }
 
-  const counts = {};
-  for (const p of prompts) counts[p.status ?? 'unknown'] = (counts[p.status ?? 'unknown'] ?? 0) + 1;
-  const summary = Object.entries(counts).map(([s, n]) => `${n} ${s}`).join(' · ');
-  process.stdout.write(dim(`${prompts.length} prompts · ${summary}`) + '\n\n');
-
   const groups = groupPrompts(prompts);
-  const freshness = promptFreshness(prompts, config);
   const isAgentHandoff = doc => !path.basename(doc.path).startsWith('resume-')
     && (doc.parentPrompt || /^(?:subagent|agent|session)-/.test(path.basename(doc.path)));
   const standalone = groups.filter(group => isAgentHandoff(group.doc));
   const visible = groups.filter(group => !isAgentHandoff(group.doc));
-  const maxSlug = Math.min(36, Math.max(0, ...visible.map(({ doc }) => path.basename(doc.path, '.md').length)));
-  const childCount = children => `[+${children.length} subagent]`;
-  const childFreshness = children => {
-    const states = new Map();
-    for (const child of children) {
-      if (!freshness.get(child).target) continue;
-      const state = freshness.get(child).change;
-      states.set(state, (states.get(state) ?? 0) + 1);
-    }
-    const ages = children.map(child => freshness.get(child).age).filter(Number.isFinite);
-    const age = ages.length === children.length ? `${Math.min(...ages)}-${Math.max(...ages)}d old` : 'age unknown';
-    return `${age}${states.size ? `; targets: ${[...states].map(([state, count]) => `${count} ${state}`).join(', ')}` : ''}`;
-  };
-  const rows = visible.map(({ doc: p, children }) => {
-    const { age, target, change } = freshness.get(p);
-    const badge = children.length ? ` ${dim(childCount(children))}` : '';
-    const from = p.origin && !savedHere(p.origin, config) ? ` · ${originLabel(p.origin, config)}` : '';
-    const note = children.length ? dim(`    children: ${childFreshness(children)}`) : null;
-    return { slug: path.basename(p.path, '.md'), label: `[${(p.status ?? 'unknown').toUpperCase()}]${badge} · ${ageText(age)}${from}`, target, change, note };
+  const childCount = count => `[+${count} subagent]`;
+  const entries = visible.map(({ doc, children }) => {
+    const name = path.basename(doc.path, '.md');
+    const target = findPromptTarget(doc, config) ?? doc.about;
+    const plan = target ? path.posix.basename(target.replaceAll('\\', '/'), '.md') : null;
+    return {
+      name,
+      // `resume-<plan>` already says its plan.
+      plan: plan && name !== plan && name !== `resume-${plan}` ? plan : null,
+      next: doc.next && doc.next !== name ? doc.next : null,
+      created: doc.created,
+      savedAt: promptSavedAt(doc),
+      tags: [
+        doc.status === 'pending' ? null : `[${(doc.status ?? 'unknown').toUpperCase()}]`,
+        children.length ? childCount(children.length) : null,
+        doc.origin && !savedHere(doc.origin, config) ? originLabel(doc.origin, config) : null,
+      ].filter(Boolean),
+    };
   });
-  for (const line of promptRowLines(rows, { maxSlug, columns: process.stdout.columns })) process.stdout.write(`${line}\n`);
-  if (standalone.length) {
-    const children = standalone.map(group => group.doc);
-    process.stdout.write(`  ${childCount(children)} · ${childFreshness(children)}\n`);
-  }
+  process.stdout.write(`${visible.length} handoff${visible.length === 1 ? '' : 's'} waiting\n`);
+  if (entries.length) process.stdout.write('\n');
+  for (const line of promptListLines(entries, { columns: process.stdout.columns })) process.stdout.write(`${line}\n`);
+  if (standalone.length) process.stdout.write(`\n  ${childCount(standalone.length)} with no parent waiting\n`);
+  if (visible.length) process.stdout.write(dim('\nPick one up: runlist use <name>\n'));
   if (standalone.length || visible.some(group => group.children.length)) {
-    process.stdout.write(dim('\nUse `rl prompts --verbose` to expand subagent prompts.\n'));
+    process.stdout.write(dim('Use `rl prompts --verbose` to expand subagent prompts.\n'));
   }
 }
 
@@ -290,24 +298,6 @@ function fitPath(target, room) {
 const targetLine = (prefix, target, change, columns) =>
   `${prefix}${fitPath(target, columns - visibleWidth(prefix) - change.length - 2)}: ${change}`;
 
-// One line per prompt. On a terminal too narrow for the longest row, every
-// prompt's plan moves to its own indented line. Piped output has no `columns`
-// and keeps one line per prompt.
-export function promptRowLines(rows, { maxSlug, columns } = {}) {
-  const head = ({ slug, label }, pad) => `  ${slug.padEnd(pad)} ${label}`;
-  const inline = rows.map(row => `${head(row, maxSlug)}${row.target ? ` · ${row.target}: ${row.change}` : ''}`);
-  const tooWide = lines => columns > 0 && lines.some(line => visibleWidth(line) > columns);
-  const stacked = tooWide(inline);
-  const pad = stacked && tooWide(rows.map(row => head(row, maxSlug))) ? 0 : maxSlug;
-  return rows.flatMap((row, i) => [
-    ...(!stacked ? [inline[i]]
-      : tooWide([head(row, pad)]) ? [`  ${row.slug}`, `    ${row.label}`]
-        : [head(row, pad)]),
-    ...(stacked && row.target ? [dim(targetLine('    ', row.target, row.change, columns))] : []),
-    ...(row.note ? [row.note] : []),
-  ]);
-}
-
 function promptFreshness(prompts, config) {
   const resolved = new Map();
   const targets = prompts.map(doc => {
@@ -316,10 +306,11 @@ function promptFreshness(prompts, config) {
     if (!resolved.has(key)) resolved.set(key, findPromptTarget(doc, config));
     return resolved.get(key);
   });
-  const changes = summarizePlanChanges(prompts.map((doc, i) => ({ plan: targets[i], since: doc.created })), config);
+  const changes = summarizePlanChanges(prompts.map((doc, i) => ({ plan: targets[i], since: promptSavedAt(doc) })), config);
   const now = Date.now();
   return new Map(prompts.map((doc, i) => {
-    const time = doc.created ? new Date(doc.created).getTime() : NaN;
+    const savedAt = promptSavedAt(doc);
+    const time = savedAt ? new Date(savedAt).getTime() : NaN;
     const age = Number.isFinite(time) && time <= now ? Math.floor((now - time) / 86_400_000) : null;
     const target = targets[i]?.replace(/\s/g, ' ');
     return [doc, { age, target, change: changes[i], text: `${ageText(age)}${target ? ` · ${target}: ${changes[i]}` : ''}` }];
@@ -636,7 +627,7 @@ export async function consumePrompt(filePath, config, opts) {
   if (planRef) {
     try {
       const linked = linkedClaim?.repoPath ?? linkedPlanRepoPath(planRef, filePath, config);
-      for (const line of formatPlanChanges(linked ? planChangesSince(linked, asString(parsed.created), config) : null)) process.stderr.write(`${line}\n`);
+      for (const line of formatPlanChanges(linked ? planChangesSince(linked, promptSavedAt({ created: asString(parsed.created), updated: asString(parsed.updated) }), config) : null)) process.stderr.write(`${line}\n`);
     } catch { /* what changed is advice; the consume already happened */ }
   }
   const ownershipRecordPath = linkedClaim?.prepared?.recordPath ?? (linkedClaim ? readPlanOwnership(linkedClaim.repoPath, config)?.recordPath : null);

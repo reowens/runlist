@@ -10,24 +10,31 @@ export function parentPromptName(value) {
 export const HANDOFF_TEMPLATES = {
   'handoff:resume': {
     label: 'Resume draft',
-    description: 'Cold-start handoff outline for baton --template; does not change saved prompt formatting or repository baton instructions.',
-    source: `<!-- Follow repository baton instructions. Keep this focused on what the next session needs. -->
-## Resume
-<!-- Work to resume and owning plan path + section, or a durable brief if there is no plan. -->
+    description: 'The draft `baton --start` writes and `baton --template` prints. A section left blank stops the save. Does not change repository baton instructions.',
+    source: `<!-- Follow repository baton instructions. Say what the next session needs, in as few lines as it takes. Write None under a heading with nothing to say. -->
+# <!-- The work, in a few words. -->
 
-## State and next move
-<!-- What is in hand, what remains, and the exact next action or blocker. -->
+Plan: {{plan}}
+Next: <!-- The exact next move, or the blocker and what clears it. 1 line: \`runlist prompts\` shows it. -->
+<!-- The plan's next step now reads: {{next_step}} -->
 
-## Decisions and waiting items
-<!-- Why this direction; rejected or failed approaches that should not be repeated. -->
-<!-- Outstanding decisions, answers or approvals, with a durable record path for each. -->
+## Where it stands
+<!-- What is done, what was in hand, and what remains. Leave out what the plan already says. -->
 
-## Evidence and working material
-<!-- Relevant commits, checks that passed, and claims still unverified. -->
-<!-- Repo-relative paths to briefs, reports and scripts; scratch paths are supplementary. -->
+## Approved
+<!-- What the user approved, in their words, with its limits, and anything that needs a new go. -->
 
-## Boundaries
-<!-- Current user priorities, authorization limits and anything requiring a new go. -->
+## Waiting on the user
+<!-- Outstanding decisions, answers or approvals, each with the path where it is recorded. -->
+
+## Do not repeat
+<!-- What was turned down and why, and what was tried and dropped. -->
+
+## Not checked
+<!-- Claims nobody has verified. Say which checks passed, with their commits. -->
+
+## Files
+<!-- Repo-relative paths to open: briefs, reports, scripts. Nothing that lives only in a scratch folder. -->
 <!-- Review linked child handoffs and record completed results in the owning plan. -->
 `,
   },
@@ -92,8 +99,10 @@ parent_prompt: {{parent_prompt}}
 // The built-in outlines without plan wording, for a project where planning is
 // off (src/handoffs-mode.mjs). A saved override is the user's text and is used
 // as written.
-const HANDOFFS_ONLY_LINES = [
-  ['<!-- Work to resume and owning plan path + section, or a durable brief if there is no plan. -->', '<!-- Work to resume, with the paths it concerns or a durable brief. -->'],
+export const HANDOFFS_ONLY_LINES = [
+  ['Plan: {{plan}}\n', ''],
+  ["<!-- The plan's next step now reads: {{next_step}} -->\n", ''],
+  [' Leave out what the plan already says.', ''],
   ['<!-- Review linked child handoffs and record completed results in the owning plan. -->', '<!-- Review linked child handoffs and carry their completed results forward. -->'],
   ['<!-- One sentence: the bounded job and its owning plan or brief. -->', '<!-- One sentence: the bounded job and its brief. -->'],
   ["<!-- Owned files, shared claims, current authorization, and any required new go. -->", '<!-- Owned files, current authorization, and any required new go. -->'],

@@ -10,7 +10,9 @@ const SETUP = '`runlist setup` turns it on (your prompts stay where they are).';
 const HELP = {
   baton: `runlist baton — save a resume prompt for the next session ${OFF}
 
-Usage (write the resume to a file first):
+Usage (start a draft, fill it in, run the save command it prints):
+  runlist baton --start <slug>
+or save a file you wrote yourself:
   runlist baton <slug> @<draft-file>   # saves resume-<slug> in docs/prompts/
   The resume can also come from stdin (\`-\`, or a pipe) or --message "..." for one-liners.
   Baton prints the prompt name it saved as its last line.
@@ -30,13 +32,14 @@ Options:
   --message / --body     Inline body (one-liners; prefer @path or stdin)
   --subagent             Save subagent-<name> instead of resume-<name>
   --parent <resume-name>  Group this --subagent handoff under its parent in prompts listings
+  --start                Write a draft to fill in, and print the command that saves it
   --template             Print a resume draft (or --subagent draft)
   --replace              Replace exactly one pending handoff; archive its prior text
   --json                 Structured result
   --dry-run, -n          Preview without writing
 
 Examples:
-  runlist baton --template > <draft-file>
+  runlist baton --start checkout-fixes
   runlist baton checkout-fixes @<draft-file>
   runlist baton checkout-fixes @<new-draft-file> --replace
   runlist baton --subagent totals-review --parent resume-checkout-fixes @<child-draft-file>

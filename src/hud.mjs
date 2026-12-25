@@ -435,19 +435,20 @@ export function repoBatonDefinition(config) {
   return typeof text === 'string' && text.trim() ? text.trim() : null;
 }
 
-const RESUME_DRAFT = 'Write the resume first (current work and exact next move, decisions and waiting approvals, durable evidence paths, unverified claims and authorization boundaries; not a recap). `runlist baton --template` prints the checkout’s editable outline. Draft in a temporary file; keep working material at durable repo-relative paths.';
+const draftSteps = filled => `It writes a draft from the project's template, with ${filled} filled in, and changes nothing else. Fill in every part of that file, then run the save command it prints. Keep working material at durable repo-relative paths.`;
+const DRAFT = draftSteps('the plan and any older handoff for it');
 const BATON_TAIL = 'Baton prints the prompt name it saved as its last line; tell the user that name. No `--help` needed.';
 
 // Handoffs only — a repository with no config yet, or one in handoffs mode —
 // has no plans, so the form is always a name the session picks itself.
 export function buildHandoffsOnlyContext(config, { firstHandoff = false, askFolder = null } = {}) {
-  const command = 'Save it with `runlist baton <slug> @<file>`, choosing a short slug that names the work (it saves resume-<slug>).';
+  const command = `Run \`runlist baton --start <slug>\`, choosing a short slug that names the work (it saves as resume-<slug>). ${draftSteps('any older handoff of that name')}`;
   const first = firstHandoff ? ' There is no runlist config here yet: baton also sets one up for handoffs (runlist.config.mjs, prompts in docs/prompts/) unless it finds runlist documents saved before setup, and prints what it did; relay that.'
     : askFolder ? ` This folder is not a Git repository, so baton refuses until it is set up. Ask the user once, "Save your place in ${askFolder}?", and on a yes run \`runlist setup --handoffs --yes\` there before saving. If they name another folder, do both there.`
       : keepsOneHandoff(config) ? ' This project keeps one saved handoff: baton archives the one waiting and names it. If it refuses because another open session saved that one, ask the user before `--replace`.' : '';
   const definition = repoBatonDefinition(config);
   if (definition) return `[runlist] Baton: ${command}${first} Where the definition below names a command, use this form. ${BATON_TAIL}\nThis repo defines baton (templates.prompt.baton in its runlist config):\n${definition}`;
-  return `[runlist] Baton: ${RESUME_DRAFT} ${command}${first} ${BATON_TAIL}`;
+  return `[runlist] Baton: ${command}${first} ${BATON_TAIL}`;
 }
 
 export function buildHandoffContext(config) {
@@ -465,20 +466,20 @@ export function buildHandoffContext(config) {
   let command;
   if (ownedPaths.length === 1) {
     who = `this session owns ${ownedPaths[0]}.`;
-    command = `Save the prompt with \`runlist baton @<file>\`: it releases the plan to active (\`--status paused|awaiting|partial|blocked\` and \`--note "why"\` if that fits better). ${done} \`runlist baton --done --next-step "<next move>"\`.`;
+    command = `Run \`runlist baton --start\`. ${DRAFT} Saving releases the plan to active (add \`--status paused|awaiting|partial|blocked\` and \`--note "why"\` if that fits better). ${done} \`runlist baton --done --next-step "<next move>"\`.`;
   } else if (ownedPaths.length > 1) {
     who = `this session owns ${ownedPaths.length} plans (${ownedPaths.join(', ')}), so name the one to hand off.`;
-    command = `Save it with \`runlist baton <plan-file> @<file>\`. ${done} \`runlist baton --done <plan-file> --next-step "<next move>"\`.`;
+    command = `Run \`runlist baton --start <plan-file>\`. ${DRAFT} ${done} \`runlist baton --done <plan-file> --next-step "<next move>"\`.`;
   } else {
     who = 'this session owns no plan.';
-    command = 'Save the prompt with `runlist baton <slug> @<file>` (saves resume-<slug>, changes nothing else), or `runlist baton <plan-file> @<file>` to hand off a plan by path.';
+    command = `Run \`runlist baton --start <slug>\`, a few words naming the work (it saves as resume-<slug>), or \`runlist baton --start <plan-file>\` to hand off a plan by path. ${DRAFT}`;
   }
   const tail = BATON_TAIL;
   const definition = repoBatonDefinition(config);
   if (definition) {
     return `[runlist] Baton: ${who} ${command} Where the definition below names a command, use this form. ${tail}\nThis repo defines baton (templates.prompt.baton in its runlist config):\n${definition}`;
   }
-  return `[runlist] Baton: ${who} ${RESUME_DRAFT} ${command} ${tail}`;
+  return `[runlist] Baton: ${who} ${command} ${tail}`;
 }
 
 export async function runPromptSubmitHud(config, { readStdin, cwd = process.cwd() } = {}) {

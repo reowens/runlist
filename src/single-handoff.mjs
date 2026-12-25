@@ -10,6 +10,7 @@ import { authorizeManagedSource } from './managed-path.mjs';
 import { stateDir } from './naming.mjs';
 import { preparePromptDocument, promptDirectory } from './new.mjs';
 import { availableSessionId, sessionProcessOwner } from './pickup.mjs';
+import { promptSavedAt } from './status-metadata.mjs';
 import { originFields, originLabel, promptOrigin, savedHere } from './worktree-handoffs.mjs';
 import { asString, die, isArchivedPath, nowIso, relTime, toRepoPath, warn } from './util.mjs';
 
@@ -64,8 +65,9 @@ export function pendingSingleHandoffs(config) {
     const plan = asString(fm.plan) || null;
     const origin = promptOrigin(source);
     const own = savedHere(origin, config);
-    const about = [own ? null : originLabel(origin, config), asString(fm.created) ? `saved ${relTime(asString(fm.created))}` : null, plan ? planNote(plan, config) : null].filter(Boolean).join('; ');
-    found.push({ file, repoPath, name: path.basename(file, '.md'), line: `  ${repoPath}${about ? `  (${about})` : ''}`, source, body, origin, own });
+    const savedAt = promptSavedAt({ created: asString(fm.created), updated: asString(fm.updated) });
+    const about = [own ? null : originLabel(origin, config), savedAt ? `saved ${relTime(savedAt)}` : null, plan ? planNote(plan, config) : null].filter(Boolean).join('; ');
+    found.push({ file, repoPath, name: path.basename(file, '.md'), line: `  ${repoPath}${about ? `  (${about})` : ''}`, source, body, origin, own, created: asString(fm.created) || null });
   }
   return found.sort((a, b) => a.repoPath.localeCompare(b.repoPath));
 }
@@ -166,7 +168,7 @@ export function saveSingleHandoff({ name, body, parentPrompt = null, sameContent
     // Nothing was saved here before on this machine: baton says how it works.
     const first = !old && !existsSync(saverFile(config)) && !existsSync(saverFile(config, null));
     testHooks?.beforeSingleHandoffWrite?.();
-    const { content } = preparePromptDocument(name, body, config, { parentPrompt });
+    const { content } = preparePromptDocument(name, body, config, { parentPrompt, created: samePath ? old.created : null });
     const creation = { path: target.filePath, content };
     let replaced = null;
     if (!old) {

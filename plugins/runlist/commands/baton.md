@@ -1,40 +1,39 @@
 ---
 description: "Save where you are so the next session can pick it up (a “baton”). /runlist:pickup is the other half."
 when_to_use: "Use when the user says baton (“baton this”, “baton now”, “baton those items”), save where we are, save a resume, hand off, wrap up, or pick it up next time, or when context is getting tight."
-allowed-tools: "Bash(runlist:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\":*), Bash(rl:*), Bash(dotmd:*), Bash(git commit:*), Write, Edit"
+allowed-tools: "Bash(runlist:*), Bash(sh \"${CLAUDE_PLUGIN_ROOT}/scripts/runlist\":*), Bash(rl:*), Bash(dotmd:*), Bash(git commit:*), Read, Write, Edit"
 ---
 
 If `runlist` cannot run by name, use `sh "${CLAUDE_PLUGIN_ROOT}/scripts/runlist"` in its place (PowerShell: `& "${CLAUDE_PLUGIN_ROOT}/scripts/runlist.cmd"`).
 
 Save a resume prompt for the work in flight (and, in a project that uses plans, bring the plans up to date). The user's `/runlist:baton` (or "baton", "save where we are", "hand off", "pick it up next time") is the request. The next session loads it with `/runlist:pickup`. If the repo defines baton (`templates.prompt.baton` in its runlist config, printed by the hook when the user asks for a baton), that definition wins wherever it differs from the steps below.
 
-`runlist baton --template` prints an outline if you need one; run it by itself. Resume and subagent outlines can be customized in the Runlist desktop app's Templates editor (`runlist.templates.json`; not a Claude Desktop feature); repository baton instructions still apply.
-
-1. **Write the draft** with the Write tool, to a new file of your own in the temporary folder. Not through the shell: a heredoc or `mktemp` line stops to ask the user for approval, and so does `runlist` joined to other commands. 10–20 lines — the next concrete decision plus any gotchas, NOT a recap. Reference the relevant file paths inside the draft so the next session can orient.
-
-2. **Run the verb.** If this session owns an in-session plan, use the plan form further down (no slug) so the plan is handed off with the prompt. Otherwise — the usual case, and the only one when the project has no runlist config yet or `runlist plans` says planning is off:
+1. **Start the draft.** Run this by itself:
 
    ```bash
-   runlist baton <slug> @<draft-file>         # saves resume-<slug>, touches NOTHING else
+   runlist baton --start <slug>         # saves as resume-<slug>, touches NOTHING else
    ```
+
+   This is the usual case, and the only one when the project has no runlist config yet or `runlist plans` says planning is off. Nothing is saved yet: it writes a draft file from the project's template, with any handoff already waiting for that work at the end, and prints the command that saves it.
 
    Pick the slug yourself: a few words naming the work (`checkout-totals`); never ask the user to name it. In a Git repository with no runlist config, this first baton also writes a handoffs-only `runlist.config.mjs` and keeps prompts in `docs/prompts/`, first moving any an older runlist saved in a root `prompts/`; relay what baton prints about that. Such a project keeps one saved handoff: the next baton archives the last one and names it. If baton refuses because another open session saved the waiting one, or because several are waiting, ask the user which to keep before `--replace` or archiving any. In a folder without Git baton refuses until the user confirms the folder: ask "Save your place in <folder>?" once, and on a yes run `runlist setup --handoffs --yes` there. The user saying "save a resume prompt for this" does NOT require a plan — slug mode exists precisely for that.
 
-   **Only in a project that uses plans**, when this session owns an in-session plan:
+   **Only in a project that uses plans**, the draft can be for a plan, with its path and next step filled in:
 
    ```bash
-   runlist baton @<draft-file>                # saves resume-<plan-slug>, flips the plan
-                                             # in-session → active, prints the exact commit
+   runlist baton --start                # this session owns an in-session plan
+   runlist baton --start <plan-file>    # when baton can't tell which plan is yours
    ```
 
-   Variations (plan mode only):
-   - `runlist baton <plan-file> @<draft-file>` — when baton can't tell which plan is yours.
+2. **Fill it in** with the Read and Edit (or Write) tools. Every part needs something; write None where there is nothing to say. Keep it to what the next session needs: the exact next move first, decisions, gotchas and relevant file paths, NOT a recap. If the text of an older handoff is at the end, carry over everything still open, then delete the marked line and all of the old text.
+
+3. **Run the save command it printed.** Baton refuses, and says which part, while something is blank or the older text is still there. In a project that uses plans, saving a plan's handoff flips the plan in-session → active and prints the exact commit. Add to that command when the plan's reality changed (plan mode only):
    - `--status paused|awaiting|partial|blocked` — when the plan's reality changed; default `active` is right for plain "work continues".
    - `--note "why"` — records the reason in `## Version History` in the same call.
 
-   Always pass the draft (`@<file>`). A bare `runlist baton` saves nothing: it prints these same forms and exits. If a handoff may already be pending, inspect it with `runlist prompts show <resume-slug>` first. Keep it if current; if stale, pass `--replace` with the new draft. Baton archives the prior text and refreshes exactly one pending handoff with the plan release. Never consume a prompt merely to replace it. If baton refuses, it names the pending prompt to inspect.
+   A save also refuses when a handoff for the same plan is waiting under another name. For the same work, carry over what is still open and save with `--replace`, as the refusal shows; for other work on that plan, add `--separate`. If the waiting one (`runlist prompts show <name>`) is already current, keep it and save nothing. Never consume a prompt merely to replace it.
 
-3. **Finish the handoff only if baton asks** (plan handoffs only). Read baton's output. If it says `Handoff not done yet` (it released an in-session plan that has a `next_step`), update that plan's body, then run:
+4. **Finish the handoff only if baton asks** (plan handoffs only). Read baton's output. If it says `Handoff not done yet` (it released an in-session plan that has a `next_step`), update that plan's body, then run:
 
    ```bash
    runlist baton --done --next-step "<next move>" [--current-state "<where it stands>"]
@@ -44,7 +43,7 @@ Save a resume prompt for the work in flight (and, in a project that uses plans, 
 
    Any other plan this session touched is a separate, ordinary update: edit its body and change its status with `runlist set <status> <plan-file>` (`--note "why"` records the reason). `--done` applies only to the plan baton just released.
 
-4. **Commit and report.** If baton printed a commit command, run it once the plans are updated, with the other plans you updated named too. Tell the user the prompt name baton printed; it is the last line of the output. Do not pipe baton through `tail`, `head` or `grep`.
+5. **Commit and report.** If baton printed a commit command, run it once the plans are updated, with the other plans you updated named too. Tell the user the prompt name baton printed; it is the last line of the output. Do not pipe baton through `tail`, `head` or `grep`.
 
 **Do NOT:**
 - run `runlist use` (that *consumes* prompts / *starts* plans — the wrong direction during a handoff; running it on your own freshly saved prompt destroys the handoff),

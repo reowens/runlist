@@ -60,7 +60,7 @@ test('a handoff saved in a worktree is kept in the main checkout and seen from e
   assert.deepEqual(prompts(main), ['resume-login.md']);
   assert.ok(!existsSync(path.join(one, 'docs')), 'nothing is saved in the worktree');
   assert.equal(git(one, 'status', '--porcelain'), '', 'the worktree stays clean');
-  for (const checkout of [main, two]) assert.match(ok(runlist(checkout, ['prompts'])).stdout, /resume-login \[PENDING\].* · branch fix\/one/);
+  for (const checkout of [main, two]) assert.match(ok(runlist(checkout, ['prompts'])).stdout, /resume-login {2}branch fix\/one/);
   assert.doesNotMatch(ok(runlist(one, ['prompts'])).stdout, /branch fix\/one/, 'its own needs no label');
   ok(runlist(main, ['check']));
 });
@@ -294,7 +294,7 @@ test('lists, peeks and JSON say where a handoff was saved, and when its worktree
   assert.equal(saved.repoRoot, main);
   assert.ok(existsSync(path.join(saved.repoRoot, saved.prompt)));
   git(main, 'worktree', 'remove', two);
-  assert.match(ok(runlist(one, ['prompts'])).stdout, /resume-exporter .* · branch two, worktree deleted/);
+  assert.match(ok(runlist(one, ['prompts'])).stdout, /resume-exporter {2}branch two, worktree deleted/);
   assert.match(ok(runlist(one, ['prompts', '--verbose'])).stdout, /resume-exporter {2}\[PENDING\] · branch two, worktree deleted/);
   assert.match(ok(runlist(one, ['prompts', 'show', 'resume-exporter'])).stderr, /\[pending; branch two, worktree deleted\]/);
   assert.match(ok(runlist(main, ['doctor'])).stdout, /resume-exporter\.md {2}\(branch two, worktree deleted; saved/);
@@ -720,4 +720,20 @@ test('a branch name with special characters reads back whole', () => {
   git(two, 'checkout', '-q', '-b', "odd/$&-it's#1");
   ok(save(two, 'odd'));
   assert.match(ok(runlist(main, ['use'])).stdout, /^This work is on branch odd\/\$&-it's#1, in /);
+});
+
+test('a draft started in a worktree stays out of it, and saves as that worktree\'s handoff', () => {
+  const { main, one, two } = project();
+  ok(save(one, 'login'));
+  const out = JSON.parse(ok(runlist(two, ['baton', '--start', 'exporter', '--json'])).stdout);
+  assert.equal(out.refreshes, null, 'another worktree\'s handoff is not this one\'s to refresh');
+  assert.equal(git(two, 'status', '--porcelain'), '');
+  assert.deepEqual(prompts(main), ['resume-login.md']);
+  writeFileSync(out.draft, readFileSync(out.draft, 'utf8').replace(/^#(?: .*)?$/m, '# Exporter').replace(/^Next:.*$/m, 'Next: Go on.').replace(/^(## .+)$/gm, '$1\n\nNone.'));
+  ok(runlist(two, ['baton', 'exporter', `@${out.draft}`]));
+  assert.ok(!existsSync(out.draft));
+  assert.deepEqual(prompts(main), ['resume-exporter.md', 'resume-login.md']);
+  const taken = runlist(two, ['baton', '--start', 'login']);
+  assert.notEqual(taken.status, 0);
+  assert.match(taken.stderr, /waiting from another checkout/);
 });

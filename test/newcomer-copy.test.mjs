@@ -45,7 +45,7 @@ test('slash commands keep a short description and carry activation phrases in wh
 
 test('/baton only prescribes --done when baton reports a pending plan update', () => {
   const body = read('plugins/runlist/commands/baton.md');
-  const step = body.slice(body.indexOf('3. **'), body.indexOf('4. **'));
+  const step = body.slice(body.indexOf('4. **'), body.indexOf('5. **'));
   assert.match(step, /Finish the handoff only if baton asks/);
   assert.ok(step.indexOf('Handoff not done yet') < step.indexOf('baton --done'), 'the condition comes before the verb');
   assert.match(step, /If baton did not say that \(slug mode, or no `next_step`\), skip `--done`/);
@@ -99,8 +99,8 @@ test('README quick path is install, baton, /pickup — no setup step, planning o
 
 test('/baton, /plans and both skills lead with handoffs and keep plan steps conditional', () => {
   const baton = read('plugins/runlist/commands/baton.md');
-  const verb = baton.slice(baton.indexOf('2. **'), baton.indexOf('3. **'));
-  assert.ok(verb.indexOf('runlist baton <slug> @<draft-file>') < verb.indexOf('runlist baton @<draft-file>'), 'slug form first');
+  const verb = baton.slice(baton.indexOf('1. **'), baton.indexOf('2. **'));
+  assert.ok(verb.indexOf('runlist baton --start <slug>') < verb.indexOf('runlist baton --start <plan-file>'), 'slug form first');
   assert.match(verb, /Pick the slug yourself/);
   assert.match(verb, /\*\*Only in a project that uses plans\*\*/);
   assert.match(read('plugins/runlist/commands/plans.md'), /If it says planning is off, relay that line and stop/);
@@ -129,5 +129,5 @@ test('Claude command guidance uses registered names and private draft placeholde
     assert.doesNotMatch(body, /(?<![\w/:.-])\/(?:pickup|baton|plans|docs|prompts)(?![\w/.*-])/);
     assert.doesNotMatch(body, /\/tmp\/(?:baton|draft)\.md|runlist use "\$ARGUMENTS"/);
   }
-  assert.match(read('plugins/runlist/commands/baton.md'), /with the Write tool, to a new file of your own in the temporary folder/);
+  assert.match(read('plugins/runlist/commands/baton.md'), /runlist baton --start <slug>/);
 });

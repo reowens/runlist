@@ -1024,7 +1024,7 @@ The editor also includes **Resume draft**, **Subagent draft** and **Agent brief*
 support Markdown editing, an example preview, and a diff before saving. Template
 drafts stay in browser storage. Saves use revision checks and write the repository's
 `runlist.templates.json`. Document overrides are used by ordinary `runlist new`
-commands; draft outlines are used by `runlist baton --template` and
+commands; draft outlines are used by `runlist baton --start`, `runlist baton --template` and
 `runlist baton --subagent --template`, and the agent brief by
 `runlist show --agent-brief`. Saving a draft outline does not change the
 prompt wrapper or replace the repository's `templates.prompt.baton` instructions,
@@ -1128,8 +1128,13 @@ For unfinished session work, save the handoff and release the owned plan in one
 operation:
 
 ```bash
-runlist baton @<draft-file>
+runlist baton --start          # writes a draft from your template and prints the save command
+runlist baton @<draft-file>    # saves it
 ```
+
+`--start` fills in the plan and its next step, and puts the text of a handoff
+already waiting for that work at the end, to carry over. The save refuses while a
+part of the template is blank. A file you wrote yourself is saved as it is.
 
 Parent handoffs use `resume-<name>`. Delegated agents explicitly use
 `runlist baton --subagent <task-slug> @<draft-file>` for `subagent-<task-slug>`.
@@ -1151,12 +1156,13 @@ the matching `resume-*` prompt's line. Use `rl prompts --verbose` to expand thei
 and target plans. Existing `subagent-*`, `agent-*`
 and `session-*` names also group when they share the parent's name stem (the
 longest match wins). Children without a visible parent share a separate count.
-Grouping preserves consumption order and the `[NEXT]` marker; JSON stays flat.
+`rl prompts` lists handoffs newest first, grouped by age, each with its plan, what
+is next and when it was started and updated. JSON stays flat.
 
 Handoffs have editable draft outlines:
 
 ```bash
-rl baton --template > <draft-file>
+rl baton --start checkout-fixes
 rl baton --subagent --template --parent resume-session-name > <review-draft-file>
 # Fill Task, State, Next, Evidence, and Boundaries, then save:
 rl baton --subagent review @<review-draft-file>
@@ -1168,8 +1174,11 @@ the child's environment. An explicit `--parent` wins; replacement keeps an
 existing link when no new parent is supplied. Unlinked legacy saves warn with
 the repair command. Template generation reads the checkout's saved Markdown
 settings without executing JavaScript configuration or writing session state.
-The built-in resume outline covers current work, next action, decisions and
-waiting items, durable evidence, and authorization boundaries. The child outline
+The built-in resume outline puts the next move first, then where the work stands,
+what was approved, what waits on the user, what not to repeat, what is not
+checked, and the files to open. Each heading in the template is a part the save
+checks, so changing the template changes the check. It may use `{{plan}}` and
+`{{next_step}}`. The child outline
 adds its bounded task, completion state and explicit parent. **Templates** in the
 current source edits both outlines; the prompt wrapper remains a separate setting.
 With the default archive layout, reopening a consumed parent with
@@ -1192,11 +1201,13 @@ archived. A completed child should name the result for the parent to record,
 with commits, verification, and a durable repository record. A temporary
 scratch path alone is not a durable handoff.
 
-Baton refuses when a handoff for the same work is already pending, so one piece
-of work never has two resume prompts. Inspect the pending handoff with
+Baton refuses when a handoff for the same work is already pending, under the same
+name or for the same plan, so one piece of work never has two resume prompts. Use
+`--separate` for other work on that plan. Inspect the pending handoff with
 `runlist prompts show <slug>`. Keep it if current; if stale, pass `--replace`
 with a new draft. Baton archives the previous text and refreshes the pending
-prompt in the same operation as any plan release.
+prompt in the same operation as any plan release. The date the work was started is
+kept.
 
 Repositories with a commit wrapper can export `batonCommitCommand(message, paths)`
 from `runlist.config.mjs` and return an argv array such as

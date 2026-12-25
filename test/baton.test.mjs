@@ -820,7 +820,7 @@ syncBuiltinESMExports();
     const result=run(['baton','--template','--json'],{env:{RUNLIST_PARENT_PROMPT:'invalid-parent-for-main-draft'}});
     strictEqual(result.status,0,result.stderr);
     const draft=JSON.parse(result.stdout);strictEqual(draft.name,'resume');strictEqual(draft.parentPrompt,null);
-    match(draft.template,/## State and next move/);match(draft.template,/Outstanding decisions, answers or approvals/);
+    match(draft.template,/^Next:/m);match(draft.template,/^## Waiting on the user$/m);ok(!draft.template.includes('{{'),draft.template);
     ok(!existsSync(path.join(tmpDir,'.runlist')));
     for(const flags of [['--status','paused'],['--force'],['--note','why']]) ok(run(['baton','--template',...flags]).status!==0);
   });
