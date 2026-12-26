@@ -266,7 +266,7 @@ async function follow(host, log, { root, env, say, out, err }) {
     return status || 1;
   }
   if (code !== 0) {
-    say(`✗ the release on ${host.ssh} exited ${code}; resume it from here with: npm run release:resume`);
+    say(`✗ the release on ${host.ssh} exited ${code}; resume it from here with: npm run release:resume. If it stopped before the version commit, there is nothing to resume: fix the reason above and start it again`);
     return code;
   }
   return fastForwardLocal(root, env, say);

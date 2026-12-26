@@ -165,7 +165,7 @@ test('the release exit code passes through and this checkout stays put', posixOn
   const { code, out } = await f.run(['minor'], { env: { FAKE_NPM_EXIT: '3' } });
   assert.equal(code, 3);
   assert.match(out, /release-exit=3/);
-  assert.match(out, /exited 3; resume it from here with: npm run release:resume/);
+  assert.match(out, /exited 3; resume it from here with: npm run release:resume\. If it stopped before the version commit, .*start it again/);
   assert.match(f.tmuxCommand(), /npm run release -- minor >> \S+runlist-release-1\.3\.0\.log/);
   assert.equal(git(f.local, 'rev-parse', 'HEAD'), before);
 });
