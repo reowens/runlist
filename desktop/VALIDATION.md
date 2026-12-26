@@ -5,6 +5,27 @@ and remaining host checks describe their own checkpoints; release completion
 follows [the current release workflow](../CLAUDE.md#releasing).
 
 <!-- runlist:release:start -->
+## Mac release 0.126.1 (2026-12-26)
+
+The matching CLI and Apple Silicon desktop release are published. The
+[Publish run](https://github.com/reowens/runlist/actions/runs/51905227857) passed for source
+`f8a241f7c13e9d0557ea0c4e964486f114d83236`, with
+3,874 tests passed and 39 skipped.
+
+- [Desktop release](https://github.com/reowens/runlist/releases/tag/desktop-v0.126.1),
+  published `2026-12-26T06:02:05Z`.
+- [Installer](https://github.com/reowens/runlist/releases/download/desktop-v0.126.1/Runlist-0.126.1-macOS-arm64.dmg):
+  54,419,154 bytes, SHA-256
+  `2ea170498bce4798821f961acf63340ca596e7eac5f3d49f307357468d238864`.
+  GitHub's asset digest matches the
+  [published manifest](https://github.com/reowens/runlist/releases/download/desktop-v0.126.1/release-manifest.json).
+- The manifest records ARM64, protocol 1, signing team `7GSPYYN5X8`,
+  and accepted app and installer submissions:
+  `e9ede263-6df4-4203-8cd3-db342f6b672c` and
+  `7b48e3b5-fa61-434a-b83a-03236ca7950f`.
+
+This entry covers the build, notarization and publication. Native-window and
+fresh-host checks have their own records.
 <!-- runlist:release:end -->
 
 ## Hosted Windows qualification (2026-12-06)
