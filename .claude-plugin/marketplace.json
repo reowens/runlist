@@ -10,7 +10,7 @@
       "name": "runlist",
       "source": "./plugins/runlist",
       "description": "Save where you are, and pick it up in your next Claude Code session. You ask for a short note about what is done and what comes next, and Claude continues from it next time. The notes stay in your project as files you can read. Can also manage plans and docs kept as Markdown, when you turn that on. Needs Node.js 22 or newer.",
-      "version": "0.126.0",
+      "version": "0.126.1",
       "author": {
         "name": "Robert Owens"
       },
