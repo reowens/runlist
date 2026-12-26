@@ -13,11 +13,12 @@ export const root = 'docs';
 // No ignore files or Git state are changed by selecting a policy.
 export const promptTracking = 'untracked';
 
-// Only with `mode: 'handoffs'` (saved handoffs, no plans): 'single' keeps one
-// saved handoff, and saving archives the last; 'list', the default, keeps each
-// until it is resumed. Switch with `runlist config set handoffs single`, which
-// refuses while several are waiting.
-// export const handoffs = 'single';
+// How many saved prompts can wait at once, with or without plans. Saving past
+// it archives the oldest; null, the default, keeps them all. Held prompts and
+// subagents' handoffs do not count. Change it with `runlist config set
+// maxPrompts <number|none>`, which shows first what a lower limit would archive.
+// (An earlier `handoffs: 'single'` is read as 1 where planning is off.)
+// export const maxPrompts = 1;
 
 // Optional owner-written product goal. Read its Markdown body beside a plan's
 // delivers: field with `runlist yardstick show <plan>` or on pickup cards.

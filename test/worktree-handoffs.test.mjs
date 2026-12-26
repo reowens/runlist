@@ -170,7 +170,7 @@ test('with no config anywhere, the first save sets up the main checkout', () => 
   assert.ok(!existsSync(path.join(main, 'runlist.config.mjs')) && !existsSync(path.join(main, 'docs')));
   const saved = ok(save(two, 'exporter'));
   assert.match(saved.stderr, /the user commits runlist\.config\.mjs from that folder/);
-  assert.match(readFileSync(path.join(main, 'runlist.config.mjs'), 'utf8'), /handoffs = 'single'/);
+  assert.match(readFileSync(path.join(main, 'runlist.config.mjs'), 'utf8'), /maxPrompts = 1;/);
   assert.ok(!existsSync(path.join(two, 'runlist.config.mjs')) && !existsSync(path.join(two, 'docs')));
   assert.match(ok(runlist(one, ['prompts'])).stdout, /resume-exporter/);
 });
@@ -181,7 +181,7 @@ test('a first save in the main checkout does not count another worktree\'s hando
   ok(save(two, 'exporter'));
   assert.deepEqual(prompts(main), ['resume-exporter.md'], 'the worktree\'s own config, applied to the main checkout');
   ok(save(main, 'base'));
-  assert.match(readFileSync(path.join(main, 'runlist.config.mjs'), 'utf8'), /handoffs = 'single'/);
+  assert.match(readFileSync(path.join(main, 'runlist.config.mjs'), 'utf8'), /maxPrompts = 1;/);
   assert.deepEqual(prompts(main), ['resume-base.md', 'resume-exporter.md']);
 });
 
@@ -403,7 +403,7 @@ test('a first save from a worktree brings its older prompts, in any folder', () 
   assert.match(ok(save(two, 'exporter')).stderr, /Moved 2 handoffs/);
   assert.deepEqual(prompts(main), ['resume-exporter.md', 'resume-older.md']);
   assert.ok(existsSync(path.join(main, 'docs/prompts/sub/resume-deep.md')));
-  assert.doesNotMatch(readFileSync(path.join(main, 'runlist.config.mjs'), 'utf8'), /handoffs = 'single'/, 'the older ones are kept');
+  assert.doesNotMatch(readFileSync(path.join(main, 'runlist.config.mjs'), 'utf8'), /maxPrompts = 1;/, 'the older ones are kept');
   assert.equal(git(two, 'status', '--porcelain'), '');
 });
 
@@ -903,7 +903,7 @@ test('config set from a worktree changes the config that applies, and names it',
   const changed = ok(runlist(shared.two, ['config', 'set', 'handoffs', 'list']));
   assert.ok(changed.stdout.includes(`Config path: ${path.join(shared.main, 'runlist.config.mjs')}`), changed.stdout);
   assert.match(readFileSync(path.join(shared.main, 'runlist.config.mjs'), 'utf8'), /handoffs = ['"]list['"]/);
-  assert.match(readFileSync(path.join(shared.two, 'runlist.config.mjs'), 'utf8'), /handoffs = 'single'/);
+  assert.match(readFileSync(path.join(shared.two, 'runlist.config.mjs'), 'utf8'), /maxPrompts = 1;/);
 
   const own = project({ config: null });
   writeFileSync(path.join(own.two, 'runlist.config.mjs'), "export const mode = 'handoffs';\nexport const root = 'docs/prompts';\nexport const promptTracking = 'untracked';\nexport const handoffs = 'single';\n");

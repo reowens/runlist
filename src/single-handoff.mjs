@@ -14,11 +14,11 @@ import { promptSavedAt } from './status-metadata.mjs';
 import { originFields, originLabel, promptOrigin, savedHere } from './worktree-handoffs.mjs';
 import { asString, die, isArchivedPath, nowIso, relTime, toRepoPath, warn } from './util.mjs';
 
-// `handoffs: 'single'`: a handoffs-only project that keeps one saved handoff.
+// `maxPrompts: 1` in a handoffs-only project: it keeps one saved handoff.
 // Saving archives the one before it, so there is never a list to choose from.
 // Only a pending handoff of the session itself counts. A subagent's handoff
 // belongs to its parent's, a held prompt was set aside on purpose, and neither
-// is replaced. Projects that use plans keep the list, one handoff per plan.
+// is replaced. Any other limit, and every one beside plans: src/prompt-limit.mjs.
 // Each worktree of the project keeps one of its own (src/worktree-handoffs.mjs).
 
 export { isWaitingHandoff, keepsOneHandoff };
@@ -108,7 +108,7 @@ function report(config) {
   if (!severalFromOneCheckout(pending)) return `${pending.length} waiting:\n${lines.join('\n')}\n`;
   return `${pending.length} waiting:\n${lines.join('\n')}\n${keepsOneHandoff(config)
     ? `This project keeps one saved handoff, so the next save is refused until one is left: ${SETTLE}`
-    : `To keep only one here: ${SETTLE} Then run \`runlist config set handoffs single\`.`}\n`;
+    : `To keep only one here: ${SETTLE} Then run \`runlist config set maxPrompts 1\`.`}\n`;
 }
 
 // Which session saved the handoff that is waiting. Local state: it says
@@ -128,13 +128,17 @@ function recordSaver(config, repoPath) {
 // Only proof counts, as for plan claims: another session, on this machine,
 // whose process is still running. A process hosting this session too (a
 // conversation cleared and started again) is not another one.
-function savedByOpenSession(config, repoPath) {
-  let record;
-  try { record = JSON.parse(readFileSync(saverFile(config), 'utf8')); } catch { return false; }
-  if (record?.handoff !== repoPath || !record.sessionId || record.sessionId === availableSessionId()) return false;
+export function isOtherOpenSession(record) {
+  if (!record?.sessionId || record.sessionId === availableSessionId()) return false;
   const here = sessionProcessOwner();
   if (here && record.sessionOwner?.pid === here.pid && record.sessionOwner.hostname === here.hostname) return false;
   return processOwnerLiveness(record.sessionOwner) === 'live';
+}
+
+function savedByOpenSession(config, repoPath) {
+  let record;
+  try { record = JSON.parse(readFileSync(saverFile(config), 'utf8')); } catch { return false; }
+  return record?.handoff === repoPath && isOtherOpenSession(record);
 }
 
 function freeArchivePath(file, config) {
@@ -157,7 +161,7 @@ export function saveSingleHandoff({ name, body, parentPrompt = null, sameContent
     if (pending.length > 1) die(severalHandoffsMessage(pending));
     const old = pending[0] ?? null;
     if (old && separate) {
-      die(`Nothing saved: \`--separate\` saves a second handoff beside ${old.name}, which is waiting, and this project keeps one.\nTo keep both, run \`runlist config set handoffs list\`, then save again. To archive ${old.name} and save this one, rerun without \`--separate\`.`);
+      die(`Nothing saved: \`--separate\` saves a second handoff beside ${old.name}, which is waiting, and this project keeps one.\nTo keep both, run \`runlist config set maxPrompts 2\` (or none, for no limit), then save again. To archive ${old.name} and save this one, rerun without \`--separate\`.`);
     }
     const target = preparePromptDocument(name, body, config, { parentPrompt, dryRun: true });
     const samePath = old && path.resolve(old.file) === path.resolve(target.filePath);

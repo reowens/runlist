@@ -4,6 +4,11 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 
 ## Unreleased
 
+- `runlist config set maxPrompts <number>` limits how many saved prompts can wait, in any project, with plans or without. It is separate from planning.
+  - Saving past the limit archives the oldest prompt and names it. One that another open session saved is left alone. Held prompts and subagents' handoffs do not count.
+  - If more are waiting than a new limit allows, the command lists which would stay and which would be archived, and changes nothing until you add `--archive`. `none` removes the limit.
+  - Turning planning on or off keeps the number. Before, keeping one prompt was possible only with planning off.
+  - It replaces the `handoffs` setting. A config with `handoffs: 'single'` still keeps one, and `runlist config set handoffs single|list` still works.
 - Runlist stops an edit only in this project's own Runlist documents, and only of the status at the top. In a project that uses plans, it also stopped edits to a `status:` line in ordinary files, in the text of a file, and in another project's `docs/` folder. A project's own `prompts/` files, such as `src/prompts/`, are no longer taken for saved notes, so they can be committed.
 - The check on committing saved notes works from a folder below the top of the project. It missed them there.
 - Install instructions say `runlist@latest`. With Node.js 18 or 20, npm could quietly install an old or empty Runlist.

@@ -1558,16 +1558,18 @@ Host integration is separate: runlist install <claude|codex|opencode>.`,
   runlist config get root [--json]
   runlist config get promptDirectory [--json]
   runlist config set promptTracking <untracked|tracked|local> [--dry-run] [--json]
-  runlist config set handoffs <single|list> [--dry-run] [--json]
+  runlist config set maxPrompts <number|none> [--archive] [--dry-run] [--json]
 
-Shows effective values and their sources: promptTracking, handoffs, mode (plans, or
+Shows effective values and their sources: promptTracking, maxPrompts, mode (plans, or
 handoffs when planning is off), root, docsRoots, index.path, archiveDir and
 promptDirectory. Resolved roots, index and prompt
 directory use absolute paths; root keeps its configured string or array.
-Only promptTracking and handoffs are CLI-editable; other settings give manual
-config guidance. handoffs applies where planning is off: single keeps one saved
-handoff (saving archives the last), list keeps each until it is resumed (what no
-export means). Switching to single refuses while several are waiting.
+Only promptTracking and maxPrompts are CLI-editable; other settings give manual
+config guidance. maxPrompts is how many saved prompts can wait at once, with
+planning on or off: saving past it archives the oldest, and none (what no export
+means) keeps them all. Held prompts and subagents' handoffs do not count. A limit
+below what is waiting shows what would stay and what would be archived, and
+changes nothing; --archive does it.
 Inspection imports the trusted project's JavaScript config but invokes no hooks.
 untracked recommends leaving pending prompts out of commits and warns in guards;
 tracked allows prompt Git operations; local denies them (legacy default for
@@ -1702,8 +1704,8 @@ with prompts in docs/prompts/ (planning stays off until \`runlist setup\`).
 Such a project keeps one saved handoff: the next baton archives the last and
 names it, and refuses without --replace when another open session saved it.
 --separate refuses there while one is waiting.
-\`runlist config set handoffs list\` keeps each one, as a project whose handoffs
-were already waiting does. In a Git worktree the handoff is kept in the project's
+\`runlist config set maxPrompts <number|none>\` changes how many are kept, there and
+in a project with plans: past a number, a save archives the oldest and names it. In a Git worktree the handoff is kept in the project's
 main checkout, one for each worktree, so it outlasts the worktree. Where the
 project has plans it stays in the worktree, and is deleted with it unless committed.
 Outside Git, \`runlist setup --handoffs --yes\` sets up the folder first.

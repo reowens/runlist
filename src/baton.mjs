@@ -17,6 +17,7 @@ import { readTemplateStore, templateFile } from './template-store.mjs';
 import { keptInWorktreeLine, originLabel, promptOrigin, savedHere } from './worktree-handoffs.mjs';
 import { isGitIgnored, gitCommitPaths, literalGitPathspec } from './git.mjs';
 import { keepsOneHandoff, saveSingleHandoff } from './single-handoff.mjs';
+import { keepWithinLimit, limitLines } from './prompt-limit.mjs';
 import { assertPublishedPromptFolder, carriedOnto, carryLegacyPrompts, existsAfterCarry, isHandoffsMode, planHandoffsConfig, publishHandoffsConfig, readsAsHandoffsOnly } from './handoffs-mode.mjs';
 
 // `runlist baton` is the one-command handoff: save the resume prompt AND release
@@ -707,6 +708,9 @@ export async function runBaton(argv, config, opts = {}) {
     catch (err) { warn(`Hook 'onNew' threw: ${err.message}`); }
   }
 
+  // More waiting than the project keeps: the oldest is archived, now that this one is saved.
+  const limited = single || subagent || parentPrompt ? null : keepWithinLimit(promptRepoPath, config, { added: !replacement, dryRun, testHooks: opts.testHooks });
+
   const normalizeRepoPath = candidate => {
     if (!candidate) return null;
     return path.isAbsolute(candidate) ? toRepoPath(candidate, config.repoRoot) : candidate;
@@ -715,7 +719,7 @@ export async function runBaton(argv, config, opts = {}) {
   const ownershipRepoPath = normalizeRepoPath(ownershipPath);
   const archivedPromptRepoPath = replacement && !replacement.alreadyCurrent ? toRepoPath(replacement.archivedPath, config.repoRoot) : null;
   const repositoryFiles = [...new Set(touched.filter(candidate => candidate && candidate !== ownershipRepoPath && candidate !== promptRepoPath && candidate !== archivedPromptRepoPath && candidate !== normalizeRepoPath(config.indexPath)))];
-  const sessionFiles = [...new Set([...(newResult?.sessionFiles ?? []), promptRepoPath, archivedPromptRepoPath, ownershipRepoPath].filter(Boolean))];
+  const sessionFiles = [...new Set([...(newResult?.sessionFiles ?? []), promptRepoPath, archivedPromptRepoPath, limited?.archived?.to, ownershipRepoPath].filter(Boolean))];
   const deferredGeneratedFiles = [...new Set(newResult?.deferredGeneratedFiles ?? (config.indexPath ? [normalizeRepoPath(config.indexPath)] : []))];
   // A released in-session plan is not handed off until its next_step says
   // where the work now stands. The prompt is already saved either way.
@@ -749,6 +753,7 @@ export async function runBaton(argv, config, opts = {}) {
       pendingPrompt: promptRepoPath,
       alreadyCurrent: replacement.alreadyCurrent,
     } : null,
+    maxPrompts: limited,
     claimRelease: planPath ? { wouldRelease: wouldReleaseClaim, released: !dryRun && wouldReleaseClaim } : null,
     handoffDone: !pendingHandoff,
     savedPrompt: createdSlug,
@@ -771,6 +776,7 @@ export async function runBaton(argv, config, opts = {}) {
     process.stderr.write(`\n${green('Saved your place')}: ${createdSlug.replace(/^resume-/, '')}${config.checkout ? ` (${config.checkout.branch ? `branch ${config.checkout.branch}` : 'this worktree'})` : ''}\nNext time, say "pick up where we left off" in this ${config.checkout ? 'project' : 'folder'}.\n${single && first ? `Runlist keeps one saved place ${config.checkout ? 'for each worktree' : 'here'}. Saving again replaces it, and the old one moves to ${toRepoPath(path.join(promptDirectory(config), config.archiveDir), config.repoRoot)}/.\n` : ''}${handoffsLine ? `\n${handoffsLine}\n` : ''}`);
   } else process.stderr.write(`\n${prefix}${green(verdict)}: ${createdSlug}${dryRun || subagent ? '' : ' (say "pick up where we left off" in a new session to resume it)'}\n`);
   if (archivedPromptRepoPath) process.stderr.write(dim(`${prefix}Previous handoff preserved: ${archivedPromptRepoPath}\n`));
+  for (const line of limitLines(limited, { dryRun })) process.stderr.write(`${prefix}${line}\n`);
   if (config.checkout) process.stderr.write(dim(`${prefix}Kept in the project's main folder, ${config.checkout.main}, so deleting this worktree does not delete it.\n`));
   const kept = keptInWorktreeLine(config, process.cwd());
   if (kept) process.stderr.write(`${prefix}${kept}\n`);

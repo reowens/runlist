@@ -155,10 +155,9 @@ What works:
   (`promptTracking: 'tracked'`), keep them in each checkout. A sandboxed session,
   which is Codex's default, asks before it saves or loads one from a worktree.
 - One saved handoff is kept. A second one waiting, from a pull say, stops the
-  next save until you say which to keep. To keep every handoff until it is
-  resumed, run `runlist config set handoffs list`; `single` switches back once at
-  most one is waiting. Projects whose config has no `handoffs` line, and
-  projects that use plans, keep the list.
+  next save until you say which to keep. `runlist config set maxPrompts 3` keeps
+  three, and `none` keeps each one until it is resumed. The setting is the same
+  with planning on or off ([how many prompts can wait](#how-many-prompts-can-wait)).
 
 What says planning is off (`Planning is off in this project; runlist setup
 turns it on`):
@@ -798,6 +797,22 @@ This adds missing runtime-state rules and, unless `tracked` is selected, prompt
 rules; it preserves unrelated rules. Selecting `tracked` does not remove rules
 that already ignore prompts.
 
+#### How many prompts can wait
+
+`maxPrompts` limits how many saved prompts wait at once, with or without plans:
+
+```bash
+runlist config set maxPrompts 1      # or any number; none keeps them all
+```
+
+Saving past the limit archives the oldest one and names it. Nothing is deleted:
+it moves to the prompt folder's `archived/`. A prompt saved by another session
+that is still open is left alone, and held prompts and subagents' handoffs do not
+count. If more are waiting than the new limit, the command lists which would stay
+and which would be archived, and changes nothing until you add `--archive`. A
+project that has only saved handoffs starts at 1, and turning planning on keeps
+the number; a project set up for plans starts with no limit.
+
 Runtime state in `.runlist/`, such as the parse cache, also remains unignored by
 default and can be staged by `git add -A`. Review the selected files before
 committing. The explicit ignore option covers `.runlist/` and `.dotmd/` (the
@@ -806,7 +821,7 @@ legacy state directory, still readable for compatibility).
 `config show` also reports `root`, resolved `docsRoots`, `index.path`,
 `archiveDir`, and the resolved `promptDirectory`. Sources distinguish configured
 values, defaults, the legacy `readme` index alias, and derived paths. Only
-`promptTracking` supports CLI writes; other keys return specific manual-edit
+`promptTracking` and `maxPrompts` support CLI writes; other keys return specific manual-edit
 guidance. These commands import the trusted project's JavaScript config but do
 not invoke document hooks. The GUI uses the same project configuration; it is
 not required to inspect or choose prompt policy.
@@ -1894,7 +1909,7 @@ duplicating the complete command catalog.
 
 Run `runlist setup` to create `runlist.config.mjs` (a legacy `dotmd.config.mjs` is still read). A minimal typed configuration:
 
-`runlist config show|get|set` currently supports only `promptTracking`. It reports
+`runlist config set` supports `promptTracking` and `maxPrompts`; `show` and `get` report
 the effective value, source and config path. Writes accept validated values,
 preserve unrelated JavaScript and hooks, and refuse symlinks, computed or ambiguous exports
 with instructions for a manual edit. Other settings are edited in the JavaScript

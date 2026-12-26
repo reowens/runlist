@@ -236,7 +236,7 @@ export async function setupWorker(request) {
     if (plan && carry.moves.some(move => move.target === plan.path)) throw new Error(`First plan collides with a pre-setup plan being carried over: ${plan.path}`);
     const transactions = existing && !upgrade ? [] : inspectTransactions(carryFrom.repoRoot, { config: carryFrom });
     return { layout, policy, adoptions, firstPlan: plan, untagged, carry, transactions,
-      upgrade: upgrade ? { source: upgrade.source, content: upgrade.content, promptRoot: upgrade.promptRoot, newlyListed } : null, skippedValidationHooks: ['validate', 'transformDoc'].filter(name => typeof config.hooks?.[name] === 'function') };
+      upgrade: upgrade ? { source: upgrade.source, content: upgrade.content, promptRoot: upgrade.promptRoot, maxPrompts: upgrade.maxPrompts, newlyListed } : null, skippedValidationHooks: ['validate', 'transformDoc'].filter(name => typeof config.hooks?.[name] === 'function') };
   }
   if (operation === 'init') {
     // Check again after carry, including when there were no moves. Never let

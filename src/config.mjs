@@ -27,9 +27,11 @@ const DEFAULTS = {
   // scan never reaches the project's own docs; this flag only changes wording
   // and refuses plan verbs. `runlist setup` flips it to 'plans'.
   mode: 'plans',
-  // In handoffs mode: 'list' keeps every saved handoff until it is resumed;
-  // 'single' keeps one, and saving archives the one before it
-  // (src/single-handoff.mjs). Projects that use plans always keep the list.
+  // How many saved prompts can wait at once, with or without plans; null keeps
+  // them all. Saving past it archives the oldest (src/prompt-limit.mjs).
+  maxPrompts: null,
+  // The earlier way to say it, in handoffs mode only: 'single' reads as
+  // `maxPrompts: 1`, 'list' as no limit. `maxPrompts` wins where both are set.
   handoffs: 'list',
   root: '.',
   promptTracking: 'untracked',
@@ -845,8 +847,15 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
   if (config.handoffs !== 'single' && config.handoffs !== 'list') {
     earlyWarnings.push(`Config: handoffs must be 'single' or 'list'; ignoring \`${config.handoffs}\`.`);
   } else if (config.handoffs === 'single' && mode !== 'handoffs') {
-    earlyWarnings.push("Config: handoffs 'single' applies only with mode 'handoffs'; a project that uses plans keeps the list.");
+    earlyWarnings.push("Config: handoffs 'single' applies only with mode 'handoffs'; to limit the waiting prompts of a project that uses plans, set maxPrompts.");
   } else handoffs = config.handoffs;
+
+  let maxPrompts = handoffs === 'single' ? 1 : null;
+  if (Object.hasOwn(userConfig, 'maxPrompts')) {
+    const limit = userConfig.maxPrompts;
+    if (limit === null || (Number.isSafeInteger(limit) && limit >= 1)) maxPrompts = limit;
+    else earlyWarnings.push(`Config: maxPrompts must be a whole number from 1 up, or null for no limit; ignoring \`${limit}\`.`);
+  }
 
   const configWarnings = [...earlyWarnings, ...validateConfig(userConfig, config, validStatuses, indexPath)];
 
@@ -865,11 +874,11 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
     workspace: configPath ? await workspaceForRepo(repoRoot) : null,
     mode,
     planning: mode !== 'handoffs',
-    handoffs,
+    maxPrompts,
     promptTracking: config.promptTracking,
     promptTrackingSource,
     settingSources: {
-      handoffs: Object.hasOwn(userConfig, 'handoffs') ? 'config' : 'default',
+      maxPrompts: Object.hasOwn(userConfig, 'maxPrompts') || Object.hasOwn(userConfig, 'handoffs') ? 'config' : 'default',
       mode: Object.hasOwn(userConfig, 'mode') ? 'config' : 'default',
       root: Object.hasOwn(userConfig, 'root') ? 'config' : 'default',
       'index.path': Object.hasOwn(userConfig.index ?? {}, 'path') ? (legacyIndex ? 'legacy-readme' : 'config') : 'default',

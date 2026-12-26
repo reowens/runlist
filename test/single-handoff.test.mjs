@@ -145,7 +145,7 @@ describe("handoffs: 'single' keeps one saved handoff", () => {
     for (const [name, text, ...flags] of [['footer', 'Next: footer'], ['footer', 'Next: footer', '--dry-run'], ['header', 'Next: header'], ['header', 'Next: other']]) {
       const refused = cli(['baton', name, draft(text), '--separate', ...flags]);
       assert.equal(refused.status, 1, refused.stdout + refused.stderr);
-      assert.match(refused.stderr, /Nothing saved: `--separate`[^\n]*resume-header[^\n]*this project keeps one\.\nTo keep both, run `runlist config set handoffs list`/);
+      assert.match(refused.stderr, /Nothing saved: `--separate`[^\n]*resume-header[^\n]*this project keeps one\.\nTo keep both, run `runlist config set maxPrompts 2`/);
       assert.deepEqual([files(), files('docs/prompts/archived')], [['resume-header.md'], []]);
       assert.equal(read('docs/prompts/resume-header.md'), before);
     }
@@ -216,25 +216,23 @@ describe('a new project keeps one handoff', () => {
   });
 });
 
-describe('switching with runlist config set handoffs', () => {
-  it('refuses single while several wait, changing nothing, then switches once one is left', () => {
+describe('switching with the earlier runlist config set handoffs', () => {
+  it('single refuses while several wait, changing nothing, then switches once one is left', () => {
     const list = SINGLE.replace("'single'", "'list'");
     writeFileSync(path.join(repo, 'runlist.config.mjs'), list);
     prompt('resume-header'); prompt('resume-footer');
     const refused = cli(['config', 'set', 'handoffs', 'single']);
     assert.equal(refused.status, 1);
-    assert.match(refused.stderr, /Nothing changed: one handoff can be kept only when one is left, and 2 are waiting:[\s\S]*ask the user which one to keep/);
+    assert.match(refused.stderr, /Nothing changed: 2 saved prompts are waiting, and the limit would be 1\.[\s\S]*Show the user both lists/);
     assert.equal(read('runlist.config.mjs'), list);
     assert.deepEqual(files(), ['resume-footer.md', 'resume-header.md']);
     ok(['prompts', 'archive', 'resume-header']);
     ok(['config', 'set', 'handoffs', 'single']);
-    assert.equal(read('runlist.config.mjs'), SINGLE);
+    assert.equal(read('runlist.config.mjs'), `${SINGLE.replace(/export const handoffs.*\n/, '')}export const maxPrompts = 1;\n`);
   });
 
-  it('refuses in a project that uses plans, and any other value', () => {
-    assert.match(cli(['config', 'set', 'handoffs', 'several']).stderr, /handoffs must be 'single' or 'list'/);
-    writeFileSync(path.join(repo, 'runlist.config.mjs'), "export const root = 'docs';\n");
-    assert.match(cli(['config', 'set', 'handoffs', 'single']).stderr, /each plan can have its own handoff/);
+  it('any other value names the setting it became', () => {
+    assert.match(cli(['config', 'set', 'handoffs', 'several']).stderr, /handoffs is now maxPrompts/);
   });
 });
 
@@ -284,7 +282,7 @@ describe('a reminder saved with new prompt', () => {
     assert.match(ok(['new', 'prompt', 'reminder', draft('Look at the totals')]).stdout, /keeps one saved handoff, now this one: the next `runlist baton` archives and replaces it/);
     const refused = cli(['new', 'prompt', 'another', draft('Look at the footer')]);
     assert.equal(refused.status, 1);
-    assert.match(refused.stderr, /reminder\.md is waiting[\s\S]*runlist config set handoffs list/);
+    assert.match(refused.stderr, /reminder\.md is waiting[\s\S]*runlist config set maxPrompts 2/);
     ok(['config', 'set', 'handoffs', 'list']);
     assert.doesNotMatch(ok(['new', 'prompt', 'another', draft('Look at the footer')]).stdout, /keeps one saved handoff/);
     assert.deepEqual(files(), ['another.md', 'reminder.md']);
@@ -323,7 +321,7 @@ describe('the handoffs setting', () => {
     writeFileSync(path.join(repo, 'runlist.config.mjs'), SINGLE.replace("'single'", "'one'"));
     assert.match(cli(['check']).stdout + cli(['check']).stderr, /handoffs must be 'single' or 'list'; ignoring `one`/);
     writeFileSync(path.join(repo, 'runlist.config.mjs'), "export const root = 'docs';\nexport const handoffs = 'single';\n");
-    assert.match(cli(['check']).stdout + cli(['check']).stderr, /a project that uses plans keeps the list/);
+    assert.match(cli(['check']).stdout + cli(['check']).stderr, /to limit the waiting prompts of a project that uses plans, set maxPrompts/);
     ok(['baton', 'header', draft('Next: header')]);
     ok(['baton', 'footer', draft('Next: footer')]);
     assert.deepEqual(files(), ['resume-footer.md', 'resume-header.md']);

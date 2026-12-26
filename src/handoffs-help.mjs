@@ -21,12 +21,13 @@ The resume (10–20 lines): the next concrete decision plus any gotchas, and the
 paths it concerns — not a recap. The next session's hud lists the prompt and
 \`runlist use <name>\` resumes it.
 
-With \`handoffs: 'single'\` (what a new project gets) one saved handoff is kept:
+With \`maxPrompts: 1\` (what a new project gets) one saved handoff is kept:
 saving archives the last and names it. Baton refuses when another open session
-saved that one: ask the user, then pass --replace. With 'list' each is kept
-until it is resumed, and a second one for the same work refuses: inspect it with
-\`runlist prompts show <name>\`, then pass --replace to refresh its text.
-\`runlist config set handoffs <single|list>\` switches.
+saved that one: ask the user, then pass --replace. With a higher number, or no
+limit, a second one for the same work refuses: inspect it with
+\`runlist prompts show <name>\`, then pass --replace to refresh its text. Past the
+number, a save archives the oldest. \`runlist config set maxPrompts <number|none>\`
+changes it.
 
 Options:
   --message / --body     Inline body (one-liners; prefer @path or stdin)
@@ -52,9 +53,9 @@ The prompt lands in docs/prompts/<name>.md as pending; the next session's hud
 lists it and \`runlist use <name>\` resumes it. A name with a folder in it must
 stay inside docs/prompts/.
 
-A project that keeps one saved handoff (\`handoffs: 'single'\`) has room for this or
+A project that keeps one saved handoff (\`maxPrompts: 1\`) has room for this or
 a baton's, not both: this refuses while one is waiting, and the next baton
-archives this one. \`runlist config set handoffs list\` allows a queue.
+archives this one. \`runlist config set maxPrompts <number|none>\` allows more.
 
 Body: @<file> (preferred for more than one line), - (stdin), --message "...",
 or inline for one-liners.

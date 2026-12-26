@@ -3,12 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { resolveConfig } from './config.mjs';
 import { inspectTransactions, snapshotFile, replaceSnapshot } from './atomic-mutation.mjs';
-import { carryLegacyPrompts, handoffsAnchor, handoffsConfigSource, notOneProject, planHandoffsConfig, publishHandoffsConfig } from './handoffs-mode.mjs';
+import { carryLegacyPrompts, handoffsAnchor, handoffsConfigSource, MAX_PROMPTS_COMMENT, notOneProject, planHandoffsConfig, publishHandoffsConfig } from './handoffs-mode.mjs';
 import { buildIndex } from './index.mjs';
 import { PROMPT_DIR } from './naming.mjs';
 import { promptDirectory } from './new.mjs';
 import { surveyOwnershipClaims } from './pickup.mjs';
-import { pendingSingleHandoffs, severalFromOneCheckout, severalHandoffsMessage } from './single-handoff.mjs';
 import { findGitRoot, isArchivedPath } from './util.mjs';
 
 // `runlist setup --handoffs`: "save my place between sessions", without plans.
@@ -61,11 +60,13 @@ const GENERATED_COMMENTS = new Set([
   '// Add field names here (and to your templates) to track more relationships.',
   '// Prompts are saved in the prompts/ folder inside the docs root.',
   '// runlist.config.mjs — document management configuration (planning turned on by `runlist setup`).',
+  MAX_PROMPTS_COMMENT,
 ]);
 const GENERATED = [
   /export const mode = 'plans';/,
   /export const root = (?:'docs'|"docs");/,
   /export const promptTracking = '(?:untracked|tracked|local)';/,
+  /export const maxPrompts = (?:\d+|null);/,
   /export const index = \{\s*path: (?:'docs\/docs\.md'|"docs\/docs\.md"),\s*startMarker: '<!-- GENERATED:(?:runlist|dotmd):start -->',\s*endMarker: '<!-- GENERATED:(?:runlist|dotmd):end -->',\s*archivedLimit: 8,\s*\};/,
   /export const referenceFields = \{\s*bidirectional: \['related_plans', 'related_docs'\],\s*unidirectional: \['parent_plan', 'hub', 'runlist'\],\s*\};/,
   /export const templates = \{\s*prompt: \{ dir: 'prompts', targetRoot: null \},\s*\};/,
@@ -79,7 +80,7 @@ function isGeneratedPlanningConfig(source) {
 
 function planPlanningOff(config) {
   const source = readFileSync(config.configPath, 'utf8');
-  const lines = handoffsConfigSource(config.promptTracking).split('\n').filter(line => line.startsWith('export')).join('\n');
+  const lines = handoffsConfigSource(config.promptTracking, config.maxPrompts).split('\n').filter(line => line.startsWith('export')).join('\n');
   if (!isGeneratedPlanningConfig(source.replace(/\r\n/g, '\n')) || path.resolve(promptDirectory(config)) !== path.resolve(config.repoRoot, ...PROMPT_DIR.split('/'))) {
     throw new Error(`${config.configPath} has settings of its own, so setup will not rewrite it. To turn planning off, keep the handoffs in ${PROMPT_DIR}/, remove the index and templates exports, and set these yourself:\n${lines}`);
   }
@@ -90,16 +91,14 @@ function planPlanningOff(config) {
   const plans = buildIndex(config, { fast: true, invokeHooks: false }).docs.filter(doc => doc.type === 'plan' && !isArchivedPath(doc.path, config));
   const busy = [...new Set([...plans.filter(doc => doc.status === 'in-session').map(doc => doc.path), ...surveyOwnershipClaims(config).map(claim => claim.plan ?? claim.recordPath)])];
   if (busy.length) throw new Error(`Planning stays on: ${busy.length === 1 ? 'a plan is' : `${busy.length} plans are`} being worked on:\n${busy.map(file => `  ${file}`).join('\n')}\nHand ${busy.length === 1 ? 'it' : 'them'} off with \`runlist baton\`, or release with \`runlist set active <plan>\`, then rerun.`);
-  const pending = severalFromOneCheckout(pendingSingleHandoffs(config));
-  if (pending) throw new Error(severalHandoffsMessage(pending, 'Planning stays on', 'saving handoffs only keeps one'));
-  return { source, content: handoffsConfigSource(config.promptTracking), plans: plans.length };
+  return { source, content: handoffsConfigSource(config.promptTracking, config.maxPrompts), plans: plans.length };
 }
 
 /** `prepare` returns what `apply` will do, writing nothing. */
 export async function setupHandoffs({ operation, cwd, configPath, choices, expectedSource, home }) {
   const config = await resolveConfig(cwd, configPath || undefined);
   const apply = operation === 'handoffs-apply';
-  if (config.configFound && config.mode === 'handoffs') return { kind: 'already', configPath: config.configPath, handoffs: config.handoffs };
+  if (config.configFound && config.mode === 'handoffs') return { kind: 'already', configPath: config.configPath, maxPrompts: config.maxPrompts };
   if (config.configFound) {
     const change = planPlanningOff(config);
     if (apply) {

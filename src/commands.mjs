@@ -76,10 +76,10 @@ const definitions = [
   command('setup', mutates('explicit project onboarding choices; noninteractive preview unless --yes; host installation only when selected'), 'setup', [form('', {
     options: [flag('--yes'), flag('--handoffs'), flag('--planning'), flag('--no-carry-prompts'), value('--docs-root'), value('--prompt-tracking'), flag('--gitignore'), value('--host'), value('--first-plan'), value('--current-state'), value('--next-step'), value('--adopt'), flag('--json')],
   })]),
-  command('config', mutates('validated promptTracking and handoffs exports only; show/get are read-only'), 'setup', [
+  command('config', mutates('validated promptTracking and maxPrompts exports only, and with --archive the prompts past a lower limit; show/get are read-only'), 'setup', [
     form('show', { subcommands: ['show'], options: [flag('--json')] }),
     form('get <key>', { subcommands: ['get'], args: positionals(1, 1), options: [flag('--json')] }),
-    form('set <key> <value>', { subcommands: ['set'], args: positionals(2, 2), options: [flag('--json')] }),
+    form('set <key> <value>', { subcommands: ['set'], args: positionals(2, 2), options: [flag('--archive'), flag('--json')] }),
   ]),
   command('watch', mutates('proxy: child command policy applies'), 'setup', [form('[command...]', { args: positionals(0, Infinity), passthrough: true })]),
   command('desktop', mutates('explicit desktop installation; otherwise launch only'), 'setup', [

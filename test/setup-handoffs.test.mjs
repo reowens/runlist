@@ -55,7 +55,7 @@ describe('runlist setup --handoffs', () => {
       assert.deepEqual(readdirSync(repo).filter(entry => !entry.startsWith('.')).sort(), ['docs', 'runlist.config.mjs']);
       assert.deepEqual(readdirSync(at('docs')), ['prompts']);
       mkdirSync(at('src'));
-      assert.match(readFileSync(at('runlist.config.mjs'), 'utf8'), /^export const handoffs = 'single';$/m);
+      assert.match(readFileSync(at('runlist.config.mjs'), 'utf8'), /^export const maxPrompts = 1;$/m);
       assert.match(ok(['baton', 'fields', draft()], { cwd: at('src') }).stderr, /Saved your place: fields\nNext time, say "pick up where we left off" in this folder\./);
       assert.ok(existsSync(at('docs/prompts/resume-fields.md')));
       assert.match(ok(['setup', '--handoffs', '--yes']).stdout, /already saves handoffs only/);
@@ -126,7 +126,7 @@ describe('moving between planning and handoffs only', () => {
     git();
     ok(['baton', 'fields', draft()]);
     ok(['setup', '--planning', '--yes']);
-    assert.doesNotMatch(readFileSync(at('runlist.config.mjs'), 'utf8'), /handoffs = |One saved handoff/, 'a project that plans keeps the list');
+    assert.doesNotMatch(readFileSync(at('runlist.config.mjs'), 'utf8'), /handoffs = |One saved handoff/, 'the earlier line has no meaning beside plans');
     ok(['new', 'plan', 'demo']);
     const plan = readFileSync(at('docs/plans/demo.md'), 'utf8');
     assert.match(ok(['setup', '--handoffs']).stdout, /1 plan stays on disk/);
@@ -146,17 +146,20 @@ describe('moving between planning and handoffs only', () => {
     assert.ok(existsSync(at('docs/prompts/resume-fields.md')));
   });
 
-  it('refuses while a plan is being worked on, and with several handoffs waiting', () => {
+  it('refuses while a plan is being worked on, and keeps every handoff where no limit is set', () => {
     git();
     ok(['setup', '--yes']);
     ok(['new', 'plan', 'demo']);
     ok(['use', 'docs/plans/demo.md']);
     const config = readFileSync(at('runlist.config.mjs'), 'utf8');
     assert.match(cli(['setup', '--handoffs', '--yes']).stdout, /being worked on:\n {2}docs\/plans\/demo\.md/);
+    assert.equal(readFileSync(at('runlist.config.mjs'), 'utf8'), config);
     ok(['baton', 'docs/plans/demo.md', draft()]);
     ok(['baton', 'header', draft()]);
-    assert.match(cli(['setup', '--handoffs', '--yes']).stdout, /saving handoffs only keeps one, and 2 are waiting:[\s\S]*resume-demo\.md {2}\(saved [^)]*; its plan docs\/plans\/demo\.md is active\)/);
-    assert.equal(readFileSync(at('runlist.config.mjs'), 'utf8'), config);
+    ok(['setup', '--handoffs', '--yes']);
+    assert.match(readFileSync(at('runlist.config.mjs'), 'utf8'), /mode = 'handoffs'/);
+    assert.doesNotMatch(readFileSync(at('runlist.config.mjs'), 'utf8'), /maxPrompts/);
+    for (const name of ['demo', 'header']) assert.ok(existsSync(at(`docs/prompts/resume-${name}.md`)), name);
   });
 
   it('never rewrites a config with settings of its own; it prints the lines to set', () => {

@@ -17,7 +17,7 @@ config, the first saved prompt (`runlist baton <slug>`, `runlist new prompt`)
 writes a handoffs-only `runlist.config.mjs` at the Git toplevel
 (`src/handoffs-mode.mjs`): `mode: 'handoffs'` plus `root: 'docs/prompts'`, the
 prompt folder itself, created with `docs/` when missing, plus
-`handoffs: 'single'` unless a handoff was already waiting. The first save tells
+`maxPrompts: 1` unless a handoff was already waiting. The first save tells
 the user to commit the config for the team; prompt commits follow
 `promptTracking`. Local `.runlist/` state creates its own `.gitignore`
 containing `*`, preserving an existing file and the user’s root ignore rules. The scan never reaches
@@ -52,17 +52,22 @@ root `prompts/`) under the pre-config roots (`preConfigView`) before it
 rewrites the config. Plan-mode baton (a plan handed off before setup) keeps
 the old pre-setup behaviour (no config written).
 
-**One saved handoff.** With `handoffs: 'single'` (`src/single-handoff.mjs`,
-handoffs mode only) a save archives the waiting handoff and creates the new one
+**How many prompts wait.** `maxPrompts` (a number, or null for no limit) applies with
+planning on or off, and turning planning on or off keeps it. `src/prompt-limit.mjs`
+saves first, then archives the oldest: at most one for each save, never one that
+another open session saved (`.runlist/prompt-savers/`), so a save is never refused
+for the limit. `config set maxPrompts` below what is waiting lists what would go and
+needs `--archive`. The earlier `handoffs: 'single'` is read as 1 in handoffs mode.
+
+**One saved handoff.** With `maxPrompts: 1` in handoffs mode (`src/single-handoff.mjs`)
+a save archives the waiting handoff and creates the new one
 under one fixed lock, so two sessions saving at once leave one. No key means
-`'list'`, so existing projects are unchanged. `subagent-*`, `parent_prompt` and
+no limit, so existing projects are unchanged. `subagent-*`, `parent_prompt` and
 held prompts never count. Nothing in runlist chooses between several waiting
-handoffs: saves, no-name `use` and the switch (`runlist config set handoffs
-single`) refuse and `doctor` reports them, because which to keep is the user's
+handoffs there: saves and no-name `use` refuse and `doctor` reports them, because which to keep is the user's
 choice. `runlist setup --handoffs` (`src/setup-handoffs.mjs`) uses the first
 save's planner and publisher, so there is one config writer; it is the only way
-in for a folder without Git, where a person confirms the folder. Turning
-planning on removes the `handoffs` line. Turning it off rewrites only a config
+in for a folder without Git, where a person confirms the folder. Turning it off rewrites only a config
 runlist generated: a new shape in `init`'s or setup's output has to be added to
 `GENERATED` there.
 

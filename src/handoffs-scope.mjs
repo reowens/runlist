@@ -18,7 +18,7 @@ export function isHandoffsMode(config) {
 }
 
 export function keepsOneHandoff(config) {
-  return config?.mode === 'handoffs' && config.handoffs === 'single';
+  return config?.mode === 'handoffs' && config.maxPrompts === 1;
 }
 
 /** A pending handoff of a session itself, by file name and text. */

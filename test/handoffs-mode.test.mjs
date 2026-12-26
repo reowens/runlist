@@ -743,7 +743,7 @@ describe('prompts an older runlist saved in a root prompts/ are carried into doc
     const output = saved.stdout + saved.stderr;
     assert.equal(output.match(/Moved 3 prompts an older runlist saved in prompts\/ to docs\/prompts\/\.\n/g)?.length, 1, output);
     assert.ok(output.indexOf('Moved 3 prompts') < output.indexOf('Set up runlist for handoffs here (runlist.config.mjs, prompts in docs/prompts/)'), output);
-    assert.equal(read('runlist.config.mjs'), handoffsConfigSource('untracked', 'list'), 'handoffs were already waiting, so the project keeps its list');
+    assert.equal(read('runlist.config.mjs'), handoffsConfigSource('untracked', null), 'handoffs were already waiting, so the project keeps its list');
 
     assert.ok(has('docs/prompts/resume-older.md') && has('docs/prompts/resume-exporter.md'));
     assert.ok(has('docs/prompts/archived/resume-done.md'), 'an archived prompt stays archived');
