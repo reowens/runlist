@@ -15,7 +15,7 @@ function git(projectRoot, args) {
   return spawnSync('git', args, { cwd: projectRoot, encoding: 'utf8' });
 }
 
-export function runReleasePreflight(projectRoot = process.cwd(), { env = process.env, platform = process.platform, arch = process.arch, checkGit = assertReleaseGit } = {}) {
+export function runReleasePreflight(projectRoot = process.cwd(), { env = process.env, platform = process.platform, arch = process.arch, checkGit = assertReleaseGit, checkSignIn = assertGithubSignIn } = {}) {
   const pending = readReleaseIntent(projectRoot);
   if (pending) {
     throw new Error(`release v${pending.newVersion} is incomplete; run \`npm run release:resume\` before starting another bump`);
@@ -41,7 +41,22 @@ export function runReleasePreflight(projectRoot = process.cwd(), { env = process
   const version = JSON.parse((git(projectRoot, ['show', 'HEAD:package.json'])).stdout).version;
   prepareDesktopVersionUpdates(projectRoot, version);
   prepareReleaseDocUpdates(projectRoot, version);
+  checkSignIn(projectRoot, env);
   preflightDesktopPublication(projectRoot, { env, platform, arch });
+}
+
+// This host runs `gh` for the GitHub release, the publish run and the desktop
+// release, all after the tag. `gh auth status` also fails over an account that
+// is not in use, so this asks what those steps need: write access, as whoever
+// is signed in. A remote desktop release command signs in on its own host,
+// which cannot be checked from here.
+export function assertGithubSignIn(projectRoot, env = process.env) {
+  const result = spawnSync('gh', ['api', 'repos/reowens/runlist', '--jq', '.permissions.push'], {
+    cwd: projectRoot, env, encoding: 'utf8', timeout: 30_000,
+  });
+  if (result.status === 0 && result.stdout.trim() === 'true') return;
+  const reason = result.error?.message || result.stderr.trim() || 'the signed-in account cannot write to reowens/runlist';
+  throw new Error(`the GitHub sign-in on this host does not work for a release: ${reason}\nCheck it with \`gh auth status\`, sign in with \`gh auth login\`, then run the same command again; nothing was changed`);
 }
 
 // With the private key here, a private name in the tree stops the release

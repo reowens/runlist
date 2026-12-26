@@ -392,6 +392,8 @@ export async function runRelease({ argv = [], root = process.cwd(), env = proces
   if (options.dryRun) {
     say(`would start v${version} on ${host.ssh} in tmux session ${RELEASE_SESSION}: ${releaseCommand(host, facts, start, log)}`);
     say(`then follow ${log} until release-exit= and fast-forward this checkout`);
+    // A plain SSH command cannot read the login Keychain, where gh can keep its token.
+    say(`not checked here: the Git and the GitHub sign-in on ${host.ssh}, which the release checks there before it changes anything`);
     return problems.length || local.problems.length ? 1 : 0;
   }
   if (problems.length) return 1;

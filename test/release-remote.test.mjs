@@ -203,6 +203,7 @@ test('a dry run checks both checkouts and prints the command without starting or
   const { code, out } = await f.run(['--dry-run']);
   assert.equal(code, 0, out);
   assert.match(out, /worker-a: tmux server running, no release session, no incomplete release, .* would fast-forward to [0-9a-f]{7}/);
+  assert.match(out, /not checked here: the Git and the GitHub sign-in on worker-a/);
   assert.match(out, /would start v1\.2\.4 on worker-a in tmux session runlist-release: cd .* && npm run release -- patch >> /);
   assert.deepEqual(f.calls(), ['worker-a release-host-check']);
   assert.equal(f.tmuxCommand(), '');

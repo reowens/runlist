@@ -6,10 +6,12 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { prepareVersionCommit } from '../scripts/prepare-version-commit.mjs';
 import { recoverLocalRelease } from '../scripts/recover-local-release.mjs';
-import { runReleasePreflight } from '../scripts/release-preflight.mjs';
+import { assertGithubSignIn, runReleasePreflight } from '../scripts/release-preflight.mjs';
+import { fakeGit, script } from './release-git-fixture.mjs';
 import { clearReleaseIntent, readReleaseIntent, writeReleaseIntent } from '../scripts/release-intent.mjs';
 
 let root;
+const noChecks = { checkGit() {}, checkSignIn() {} };
 
 afterEach(() => {
   if (root) rmSync(root, { recursive: true, force: true });
@@ -68,22 +70,22 @@ test('release intents use the canonical filename and recover legacy releases', (
 
 test('release preflight accepts clean main descending from origin/main', () => {
   setupRepo();
-  assert.doesNotThrow(() => runReleasePreflight(root, { newVersion: '1.0.1' }));
+  assert.doesNotThrow(() => runReleasePreflight(root, noChecks));
 });
 
 test('release preflight rejects a clean feature branch', () => {
   setupRepo();
   git(['switch', '-c', 'feature']);
-  assert.throws(() => runReleasePreflight(root, { newVersion: '1.0.1' }), /must run from main/);
+  assert.throws(() => runReleasePreflight(root, noChecks), /must run from main/);
 });
 
 test('release preflight blocks a new bump while another release intent is incomplete', () => {
   setupRepo();
   seedIntent();
-  assert.throws(() => runReleasePreflight(root), /release v1\.0\.1 is incomplete.*release:resume/);
+  assert.throws(() => runReleasePreflight(root, noChecks), /release v1\.0\.1 is incomplete.*release:resume/);
 });
 
-test('real npm version lifecycle carries target intent through commit and tag', { skip: process.platform === 'win32' && 'release automation is POSIX-only' }, () => {
+test('real npm version lifecycle carries target intent through commit and tag', { skip: process.platform === 'win32' && 'release automation is POSIX-only' }, t => {
   setupRepo();
   const scriptsDir = path.resolve(import.meta.dirname, '..', 'scripts');
   const pkg = {
@@ -108,11 +110,38 @@ test('real npm version lifecycle carries target intent through commit and tag', 
   git(['commit', '-m', 'release scripts']);
   git(['update-ref', 'refs/remotes/origin/main', 'HEAD']);
 
-  const result = spawnSync('npm', ['version', 'patch'], { cwd: root, encoding: 'utf8' });
+  const tools = mkdtempSync(path.join(os.tmpdir(), 'dotmd-release-tools-'));
+  t.after(() => rmSync(tools, { recursive: true, force: true }));
+  const qualified = fakeGit(path.join(tools, 'git'), `git version ${process.platform === 'darwin' ? '2.55.0' : '2.47.3'}`);
+  const env = { ...process.env, PATH: [path.join(tools, 'bin'), qualified, process.env.PATH].join(path.delimiter) };
+  const npmVersion = () => spawnSync('npm', ['version', 'patch'], { cwd: root, env, encoding: 'utf8' });
+  const before = git(['rev-parse', 'HEAD']).stdout;
+  script(path.join(tools, 'bin', 'gh'), 'echo "gh: Bad credentials (HTTP 401)" >&2; exit 1');
+  const expired = npmVersion();
+  assert.notEqual(expired.status, 0);
+  assert.match(expired.stderr, /GitHub sign-in on this host does not work for a release: gh: Bad credentials[\s\S]*nothing was changed/);
+  assert.equal(git(['rev-parse', 'HEAD']).stdout, before);
+  assert.equal(git(['status', '--porcelain']).stdout, '');
+  assert.equal(git(['tag']).stdout, '');
+  assert.equal(readReleaseIntent(root), null);
+
+  script(path.join(tools, 'bin', 'gh'), 'echo true');
+  const result = npmVersion();
   assert.equal(result.status, 0, result.stderr || result.stdout);
   assert.equal(JSON.parse(readFileSync(path.join(root, 'package.json'))).version, '1.0.1');
   assert.equal(git(['rev-parse', 'v1.0.1^{commit}']).stdout.trim(), git(['rev-parse', 'HEAD']).stdout.trim());
   assert.equal(git(['status', '--porcelain']).stdout, '');
+});
+
+test('the sign-in check asks for write access and explains a missing gh', { skip: process.platform === 'win32' && 'release automation is POSIX-only' }, t => {
+  const tools = mkdtempSync(path.join(os.tmpdir(), 'dotmd-release-gh-'));
+  t.after(() => rmSync(tools, { recursive: true, force: true }));
+  const env = { PATH: tools };
+  assert.throws(() => assertGithubSignIn(tools, env), /ENOENT/);
+  script(path.join(tools, 'gh'), '[ "$*" = "api repos/reowens/runlist --jq .permissions.push" ] && echo true');
+  assert.doesNotThrow(() => assertGithubSignIn(tools, env));
+  script(path.join(tools, 'gh'), 'echo false');
+  assert.throws(() => assertGithubSignIn(tools, env), /cannot write to reowens\/runlist/);
 });
 
 test('version artifact failure restores package and plugin trees to HEAD', () => {
