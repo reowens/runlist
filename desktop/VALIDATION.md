@@ -4,6 +4,9 @@ Records apply to the named version and source snapshot. Earlier dated results
 and remaining host checks describe their own checkpoints; release completion
 follows [the current release workflow](../CLAUDE.md#releasing).
 
+<!-- runlist:release:start -->
+<!-- runlist:release:end -->
+
 ## Hosted Windows qualification (2026-12-06)
 
 The qualification branch includes the four-level plan template and README

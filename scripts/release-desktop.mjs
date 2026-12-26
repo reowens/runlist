@@ -19,6 +19,12 @@ export function validateDesktopManifest(manifest, version, source) {
   }
 }
 
+export function publishedInstaller(published) {
+  return selectDesktopRelease([{ draft: published.isDraft, assets: published.assets.map(asset => ({
+    ...asset, browser_download_url: asset.url,
+  })) }]);
+}
+
 // The remote desktop release command's exit when its host has no desktop
 // session that can sign.
 export const NO_DESKTOP_SESSION = 112;
@@ -124,9 +130,7 @@ export async function releaseDesktop(root = process.cwd(), version, source, {
     run('gh', ['release', 'edit', tag, '--draft=false', '--latest=false']);
     published = JSON.parse(capture('gh', ['release', 'view', tag, '--json', 'isDraft,targetCommitish,assets']));
   }
-  const installer = selectDesktopRelease([{ draft: published.isDraft, assets: published.assets.map(asset => ({
-    ...asset, browser_download_url: asset.url,
-  })) }]);
+  const installer = publishedInstaller(published);
   if (installer?.version !== version) throw new Error('The matching desktop release is not publicly downloadable.');
   if (remote) {
     if (published.targetCommitish !== source) throw new Error('The published desktop release belongs to a different source commit.');

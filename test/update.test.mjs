@@ -607,6 +607,7 @@ if (name.endsWith('release-desktop.mjs')) process.exitCode = Number(process.env.
       assert.ok(executed.includes('scripts/release-desktop.mjs'));
       assert.equal(executed.includes('scripts/release-intent.mjs'), hosts === 0 && cli === 0 && desktop === 0 && copies === 0);
       if (hosts || cli || desktop || copies) assert.match(result.stderr, /resumable/);
+      assert.equal(result.stdout.includes('node scripts/stamp-release-docs.mjs 1.0.0'), !(hosts || cli || desktop || copies));
       if (cli) assert.match(result.stderr, /CLI or its host integrations are still owed/);
       if (copies) assert.match(result.stderr, /reads another version than 1\.0\.0/);
     }
