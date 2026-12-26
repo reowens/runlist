@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // `npm run release [-- patch|minor|major]` and `npm run release:resume`.
 // On the qualified Apple Silicon Mac they run `npm version` and the resume
-// chain in place. Anywhere else they drive that Mac, named as `releaseHost` in
-// the private release config: after checking both checkouts, the release
+// chain in place, with a qualified Git first on PATH. Anywhere else they drive
+// that Mac, named as `releaseHost` in the private release config, by running
+// this same command there: after checking both checkouts, the release
 // starts in a new session of the Mac's own tmux server (only a session of a
 // server started from its login can read the login Keychain for codesign), its
 // log streams back here, and this command exits with the release's exit code.
@@ -16,6 +17,7 @@ import { shellQuote } from '../src/util.mjs';
 import { preflightDesktopRelease, remoteDesktopRelease } from './desktop-release-config.mjs';
 import { readReleaseIntent } from './release-intent.mjs';
 import { runReleasePreflight } from './release-preflight.mjs';
+import { withReleaseGit } from './release-toolchain.mjs';
 
 export const RELEASE_SESSION = 'runlist-release';
 const SSH_OPTIONS = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15'];
@@ -300,11 +302,12 @@ function parseArgs(argv) {
   return options;
 }
 
-export async function runRelease({ argv = [], root = process.cwd(), env = process.env, platform = process.platform, arch = process.arch, out = process.stdout, err = process.stderr } = {}) {
+export async function runRelease({ argv = [], root = process.cwd(), env = process.env, platform = process.platform, arch = process.arch, out = process.stdout, err = process.stderr, gitLocations = {} } = {}) {
   const say = line => out.write(`${line}\n`);
   const options = parseArgs(argv);
   const { file, host } = readReleaseHost(root, env);
   const io = { root, env, say, out, err };
+  const here = action => withReleaseGit(env, { platform, arch, say, ...gitLocations }, chosen => action({ ...io, env: chosen }));
 
   if (options.attach) {
     if (!host) throw new Error(`--attach needs releaseHost in ${file}`);
@@ -314,8 +317,10 @@ export async function runRelease({ argv = [], root = process.cwd(), env = proces
   if (options.resume) {
     if (readReleaseIntent(root) || !host) {
       if (options.dryRun) { say('would run `node scripts/recover-local-release.mjs && bash scripts/postversion.sh` here'); return 0; }
-      const recovered = runHere('node', ['scripts/recover-local-release.mjs'], io);
-      return recovered === 0 ? runHere('bash', ['scripts/postversion.sh'], io) : recovered;
+      return here(io => {
+        const recovered = runHere('node', ['scripts/recover-local-release.mjs'], io);
+        return recovered === 0 ? runHere('bash', ['scripts/postversion.sh'], io) : recovered;
+      });
     }
     // Commits pushed from here since the release began (a fix the resume
     // needs) would make the release host's push a non-fast-forward, so it
@@ -349,11 +354,11 @@ export async function runRelease({ argv = [], root = process.cwd(), env = proces
   const unqualified = hereQualification(root, env, platform, arch);
   if (!unqualified) {
     if (options.dryRun) {
-      runReleasePreflight(root, { env, platform, arch });
+      here(io => runReleasePreflight(root, { env: io.env, platform, arch }));
       say(`✓ release preflight passes; would run \`npm version ${options.bump}\` here`);
       return 0;
     }
-    return runHere('npm', ['version', options.bump], io);
+    return here(io => runHere('npm', ['version', options.bump], io));
   }
   if (!host) {
     throw new Error(`releases run on the qualified Apple Silicon Mac (${unqualified}); name that Mac as "releaseHost": { "ssh": "<destination>", "checkout": "<its checkout>", "node": "<its Node executable>" } in ${file}, or release from here with a remote desktop release command as "desktopReleaseCommand": ["<command>", "<args>"]`);
@@ -382,13 +387,15 @@ export async function runRelease({ argv = [], root = process.cwd(), env = proces
 
   const version = nextVersion(local.version, options.bump);
   const log = `${facts.home}/runlist-release-${version}.log`;
+  // The release command there, not `npm version`, so it chooses its Git too.
+  const start = ['run', 'release', '--', options.bump];
   if (options.dryRun) {
-    say(`would start v${version} on ${host.ssh} in tmux session ${RELEASE_SESSION}: ${releaseCommand(host, facts, ['version', options.bump], log)}`);
+    say(`would start v${version} on ${host.ssh} in tmux session ${RELEASE_SESSION}: ${releaseCommand(host, facts, start, log)}`);
     say(`then follow ${log} until release-exit= and fast-forward this checkout`);
     return problems.length || local.problems.length ? 1 : 0;
   }
   if (problems.length) return 1;
-  return startAndFollow(host, facts, ['version', options.bump], log, io);
+  return startAndFollow(host, facts, start, log, io);
 }
 
 if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {

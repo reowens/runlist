@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { firstGit } from './release-toolchain.mjs';
 import { cleanNpmEnv } from './sync-global-cli.mjs';
 
 const SIGN_TEAM = '7GSPYYN5X8';
@@ -13,8 +14,11 @@ const configFile = (root, env) => env.RUNLIST_RELEASE_CONFIG || path.join(root, 
 const readConfig = file => (existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {});
 const appleSilicon = (platform, arch) => platform === 'darwin' && arch === 'arm64';
 
-export function desktopReleaseEnvironment(root, env = process.env) {
-  env = cleanNpmEnv(path.dirname(process.execPath), env);
+export function desktopReleaseEnvironment(root, env = process.env, nodeBin = path.dirname(process.execPath)) {
+  const git = firstGit(env);
+  env = cleanNpmEnv(nodeBin, env);
+  // A `git` beside this Node must not replace the one the release runs on.
+  if (git && firstGit(env) !== git) env.PATH = [path.dirname(git), env.PATH].join(path.delimiter);
   const config = readConfig(configFile(root, env));
   return {
     ...env,

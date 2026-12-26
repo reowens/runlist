@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { fakeGit } from './release-git-fixture.mjs';
 import { nextVersion, readReleaseHost, runRelease } from '../scripts/release-remote.mjs';
 
 const posixOnly = { skip: process.platform === 'win32' && 'release automation is POSIX-only', timeout: 60_000 };
@@ -30,8 +31,9 @@ esac
 
 const FAKE_NPM = `#!/usr/bin/env bash
 echo "npm $* TMPDIR=$TMPDIR" | tee -a "$NPM_LOG"
-if [ "$1" = version ]; then
-  git commit -q --allow-empty -m "version $2" && git push -q origin HEAD:main || exit 9
+if [ "$1" = version ] || [ "$1 $2" = "run release" ]; then
+  for bump; do :; done
+  git commit -q --allow-empty -m "version $bump" && git push -q origin HEAD:main || exit 9
 fi
 exit "\${FAKE_NPM_EXIT:-0}"
 `;
@@ -94,7 +96,7 @@ function fixture(t, { releaseHost } = {}) {
     async run(argv = [], extra = {}) {
       const out = { text: '', write(chunk) { this.text += chunk; return true; } };
       const err = { text: '', write(chunk) { this.text += chunk; return true; } };
-      const code = await runRelease({ argv, root: local, env: { ...env, ...extra.env }, platform: extra.platform ?? 'linux', arch: extra.arch ?? 'x64', out, err });
+      const code = await runRelease({ argv, root: local, env: { ...env, ...extra.env }, platform: extra.platform ?? 'linux', arch: extra.arch ?? 'x64', gitLocations: extra.gitLocations, out, err });
       return { code, out: out.text, err: err.text };
     },
   };
@@ -140,7 +142,7 @@ test('off the Mac with no releaseHost the release refuses before any SSH', posix
   assert.deepEqual(f.calls(), []);
 });
 
-test('a release fast-forwards the release host, runs npm version in its tmux, streams the log and fast-forwards here', posixOnly, async t => {
+test('a release fast-forwards the release host, runs the release command in its tmux, streams the log and fast-forwards here', posixOnly, async t => {
   const f = fixture(t);
   pushLocalCommit(f);
   const target = f.originHead();
@@ -148,9 +150,9 @@ test('a release fast-forwards the release host, runs npm version in its tmux, st
   assert.equal(code, 0, out);
   assert.deepEqual(f.calls(), ['worker-a release-host-check', 'worker-a release-host-start', 'worker-a release-host-follow']);
   const log = `${f.home}/runlist-release-1.2.4.log`;
-  assert.equal(f.tmuxCommand(), `cd ${f.remote} && export PATH=${f.nodeBin}:${f.home}/.local/bin:"$PATH" TMPDIR=${f.dir}/tmp && npm version patch >> ${log} 2>&1; echo release-exit=$? >> ${log}`);
+  assert.equal(f.tmuxCommand(), `cd ${f.remote} && export PATH=${f.nodeBin}:${f.home}/.local/bin:"$PATH" TMPDIR=${f.dir}/tmp && npm run release -- patch >> ${log} 2>&1; echo release-exit=$? >> ${log}`);
   assert.match(out, /fast-forwarded to [0-9a-f]{7}/);
-  assert.match(out, new RegExp(`npm version patch TMPDIR=${f.dir}/tmp\\n`));
+  assert.match(out, new RegExp(`npm run release -- patch TMPDIR=${f.dir}/tmp\\n`));
   assert.match(out, /^release-exit=0$/m);
   assert.equal(git(f.remote, 'rev-parse', 'HEAD~1'), target);
   assert.equal(git(f.local, 'rev-parse', 'HEAD'), f.originHead());
@@ -164,7 +166,7 @@ test('the release exit code passes through and this checkout stays put', posixOn
   assert.equal(code, 3);
   assert.match(out, /release-exit=3/);
   assert.match(out, /exited 3; resume it from here with: npm run release:resume/);
-  assert.match(f.tmuxCommand(), /npm version minor >> \S+runlist-release-1\.3\.0\.log/);
+  assert.match(f.tmuxCommand(), /npm run release -- minor >> \S+runlist-release-1\.3\.0\.log/);
   assert.equal(git(f.local, 'rev-parse', 'HEAD'), before);
 });
 
@@ -201,7 +203,7 @@ test('a dry run checks both checkouts and prints the command without starting or
   const { code, out } = await f.run(['--dry-run']);
   assert.equal(code, 0, out);
   assert.match(out, /worker-a: tmux server running, no release session, no incomplete release, .* would fast-forward to [0-9a-f]{7}/);
-  assert.match(out, /would start v1\.2\.4 on worker-a in tmux session runlist-release: cd .* && npm version patch >> /);
+  assert.match(out, /would start v1\.2\.4 on worker-a in tmux session runlist-release: cd .* && npm run release -- patch >> /);
   assert.deepEqual(f.calls(), ['worker-a release-host-check']);
   assert.equal(f.tmuxCommand(), '');
   assert.equal(git(f.remote, 'rev-parse', 'HEAD'), remoteHead);
@@ -285,8 +287,25 @@ test('off the Mac a remote desktop release command releases here, before and ins
 
 test('on the qualified Mac the release runs npm version in place', posixOnly, async t => {
   const f = fixture(t);
-  const { code } = await f.run(['minor'], { platform: 'darwin', arch: 'arm64', env: { PATH: [f.nodeBin, f.env.PATH].join(path.delimiter) } });
+  const git = fakeGit(path.join(f.dir, 'git-good'), 'git version 2.55.0');
+  const { code, out } = await f.run(['minor'], { platform: 'darwin', arch: 'arm64', env: { PATH: [git, f.nodeBin, f.env.PATH].join(path.delimiter) } });
   assert.equal(code, 0);
+  assert.match(out, /the release uses .*git-good\/bin\/git: git version 2\.55\.0/);
   assert.match(readFileSync(f.env.NPM_LOG, 'utf8'), /^npm version minor /);
   assert.deepEqual(f.calls(), []);
+});
+
+test('with no qualified Git the release and the resume stop before npm starts', posixOnly, async t => {
+  const f = fixture(t);
+  const old = fakeGit(path.join(f.dir, 'git-old'), 'git version 2.40.1');
+  const extra = {
+    platform: 'darwin', arch: 'arm64', gitLocations: { cellars: [], systemGit: path.join(old, 'git') },
+    env: { PATH: [old, f.nodeBin, path.join(f.dir, 'bin')].join(path.delimiter) },
+  };
+  const before = git(f.local, 'rev-parse', 'HEAD');
+  await assert.rejects(f.run(['minor'], extra), /needs Git 2\.54\.0, 2\.55\.0 or 2\.56\.x on darwin\/arm64[\s\S]*nothing was changed[\s\S]*git-old\/bin\/git: git version 2\.40\.1/);
+  writeFileSync(path.join(f.local, '.git', 'runlist-release-intent.json'), JSON.stringify({ schemaVersion: 1, newVersion: '1.2.4' }));
+  await assert.rejects(f.run(['--resume'], extra), /needs Git/);
+  assert.ok(!existsSync(f.env.NPM_LOG));
+  assert.equal(git(f.local, 'rev-parse', 'HEAD'), before);
 });

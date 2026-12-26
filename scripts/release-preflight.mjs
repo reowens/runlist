@@ -9,16 +9,18 @@ import { prepareDesktopVersionUpdates } from '../desktop/scripts/version.mjs';
 import { prepareReleaseDocUpdates } from './stamp-release-docs.mjs';
 import { privateVocabularyAvailable } from './public-content.mjs';
 import { checkPublic as checkPublicContent } from './check-public.mjs';
+import { assertReleaseGit } from './release-toolchain.mjs';
 
 function git(projectRoot, args) {
   return spawnSync('git', args, { cwd: projectRoot, encoding: 'utf8' });
 }
 
-export function runReleasePreflight(projectRoot = process.cwd(), { env = process.env, platform = process.platform, arch = process.arch } = {}) {
+export function runReleasePreflight(projectRoot = process.cwd(), { env = process.env, platform = process.platform, arch = process.arch, checkGit = assertReleaseGit } = {}) {
   const pending = readReleaseIntent(projectRoot);
   if (pending) {
     throw new Error(`release v${pending.newVersion} is incomplete; run \`npm run release:resume\` before starting another bump`);
   }
+  checkGit(env, { platform, arch });
   assertGitIndex(projectRoot);
 
   const dirty = git(projectRoot, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
