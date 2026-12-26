@@ -343,7 +343,8 @@ function sedStatusChange(args, managed, cwd, deps) {
   if (args[i] === '-e') i += 1;
   const script = args[i++];
   const files = args.slice(i);
-  if (!script || !files.length || files.some(file => file.startsWith('-') || /[$`*?\[~]/.test(file))) return null;
+  // A shell expands `~` only at the start; a Windows short name holds one (`RUNNER~1`).
+  if (!script || !files.length || files.some(file => /^[-~]|[$`*?\[]/.test(file))) return null;
   if (!managed.every(file => files.includes(file))) return null;
   const delimiter = script[1];
   if (!delimiter || !'/|#@'.includes(delimiter)) return null;
@@ -392,7 +393,7 @@ function promptReadDecision(filePath, config, deps = {}) {
 // guard's business and must not be logged against this one. A relative path
 // read from the hook's own folder is taken as this repo's.
 function insideRepo(token, cwd, baseCwd, config) {
-  if (/[$~]/.test(token)) return false;
+  if (/^~|\$/.test(token)) return false;
   if (!config?.repoRoot || (!path.isAbsolute(token) && cwd === baseCwd)) return true;
   const relative = path.relative(path.resolve(config.repoRoot), path.resolve(cwd ?? config.repoRoot, token));
   return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);

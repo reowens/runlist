@@ -760,6 +760,7 @@ test('a status edit is stopped only in a document this project manages, and only
   try {
     const plan = put('app/docs/plans/x.md', HEADER);
     const crlf = put('app/docs/plans/crlf.md', HEADER.replaceAll('\n', '\r\n'));
+    const short = put('app/docs/plans/LONGNA~1.md', HEADER);
     const plain = put('app/docs/plain.md', '# Notes\n\nstatus: open\n');
     const code = put('app/src/docs/x.md', HEADER);
     const vendor = put('app/docs/vendor/x.md', HEADER);
@@ -769,7 +770,7 @@ test('a status edit is stopped only in a document this project manages, and only
     const patch = (file, from, to) => run('apply_patch', { command: `*** Begin Patch\n*** Update File: ${file}\n-${from}\n+${to}\n*** End Patch` })?.rule;
     const sed = (file, from, to, deps) => run('Bash', { command: `sed -i 's/${from}/${to}/' "${file.replaceAll('\\', '/')}"` }, deps)?.rule;
 
-    for (const file of [plan, crlf]) {
+    for (const file of [plan, crlf, short]) {
       assert.equal(edit(file, 'status: active', 'status: paused'), 'edit-status');
       assert.equal(patch(file, 'status: active', 'status: paused'), 'edit-status');
       assert.equal(sed(file, 'status: active', 'status: paused'), 'edit-status');
