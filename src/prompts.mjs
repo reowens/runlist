@@ -20,7 +20,7 @@ import {
   unclaimedAdoptionNotice,
 } from './pickup.mjs';
 import { actionablePromptStatuses, comparePromptDocs, promptSavedAt } from './status-metadata.mjs';
-import { handoffNext, handoffPlan } from './handoff-draft.mjs';
+import { handoffPlan } from './handoff-draft.mjs';
 import { promptListLines } from './prompt-list.mjs';
 import { LEGACY_STATE_DIR, STATE_DIR } from './naming.mjs';
 import { formatPlanChanges, planChangesSince, summarizePlanChanges } from './plan-changes.mjs';
@@ -184,7 +184,7 @@ function promptListIndex(config) {
     if (asString(fm.type) === 'prompt') {
       const plan = asString(fm.plan);
       docs.push({ ...parseDocFile(file, config, { fast: true, source }), plan, origin: promptOrigin(source),
-        about: plan ? null : handoffPlan(text, path.dirname(file), config), next: handoffNext(text) });
+        about: plan ? null : handoffPlan(text, path.dirname(file), config) });
     }
   }
   return { docs };
@@ -263,8 +263,6 @@ function renderPromptQueueList(index, config) {
       name,
       // `resume-<plan>` already says its plan.
       plan: plan && name !== plan && name !== `resume-${plan}` ? plan : null,
-      next: doc.next && doc.next !== name ? doc.next : null,
-      created: doc.created,
       savedAt: promptSavedAt(doc),
       tags: [
         doc.status === 'pending' ? null : `[${(doc.status ?? 'unknown').toUpperCase()}]`,

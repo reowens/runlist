@@ -101,7 +101,6 @@ There is no setup step.
 
   TODAY
     resume-checkout-totals
-      Add the discount line to the checkout totals test.
   ```
 
 ### What to commit

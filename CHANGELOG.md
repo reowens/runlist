@@ -2,6 +2,10 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+- `runlist prompts` gives each handoff 1 line: its name, the day it was saved when that is before yesterday, and its plan when the name does not say it. It no longer adds a line of text picked out of the handoff. `runlist prompts show <name>` prints the handoff.
+
 ## 0.126.1 — 2026-12-25
 
 ### Fixed

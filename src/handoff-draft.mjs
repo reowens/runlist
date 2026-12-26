@@ -153,37 +153,3 @@ export function handoffPlan(body, promptFolder, config) {
   }
   return null;
 }
-
-const plain = text => text.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '').replace(/^(?:[-*]|\d+[.)])[ \t]+/, '').replace(/\s+/g, ' ').trim();
-
-const NEXT_LABEL = /^(?:#{2,}[ \t]+|[-*][ \t]+|\d+[.)][ \t]+)?\**(?:the[ \t]+)?(?:exact[ \t]+)?next (?:move|step|action)s?\b(.*)$/i;
-const NEXT_SENTENCE = /[.;*][ \t]+(?:the[ \t]+)?(?:exact[ \t]+)?next (?:move|step|action)(?:[ \t]+is\b|:)(.*)$/i;
-
-/**
- * What a handoff says comes next: its `Next:` line, else the line it calls its
- * next move, step or action, else a sentence that does, else what it is about.
- * Null when it says none of these.
- */
-export function handoffNext(body) {
-  const lines = body.replace(COMMENT, '').split('\n');
-  const after = (index, rest) => {
-    // "next move, on or after Friday: …" keeps the day it waits for.
-    const raw = rest.replace(/^[\s*:.,]*(?:is\b)?[ \t]*(?:to\b)?[\s*:.,]*/, '') || (lines.slice(index + 1).find(line => line.trim()) ?? '');
-    const said = plain(raw);
-    // A command keeps its case.
-    return said && !/^(?:[-*][ \t]+|\d+[.)][ \t]+)?`/.test(raw) ? said[0].toUpperCase() + said.slice(1) : said;
-  };
-  let label = null;
-  let sentence = null;
-  let about = null;
-  for (const [index, line] of lines.entries()) {
-    const next = /^\**Next\**:(.*)$/.exec(line);
-    if (next) return after(index, next[1]) || null;
-    const labeled = label ? null : NEXT_LABEL.exec(line);
-    if (labeled) label = after(index, labeled[1]);
-    const within = sentence ? null : NEXT_SENTENCE.exec(line);
-    if (within) sentence = after(index, within[1]);
-    about ??= /^#[ \t]+(.+)$/.exec(line)?.[1] ?? /^(Resume .+?)(?:[ \t]+Owning plans?\b.*)?$/.exec(line)?.[1] ?? null;
-  }
-  return label || sentence || (about && plain(about)) || null;
-}

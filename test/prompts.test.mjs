@@ -88,7 +88,7 @@ describe('runlist prompts list', () => {
     ok(newerIdx < olderIdx, `the newest should be first:\n${r.stdout}`);
     ok(!r.stdout.includes('[NEXT]'), r.stdout);
     match(r.stdout, /OLDER THAN A WEEK\n/);
-    match(r.stdout, /older\n {4}saved Jan 1, 2025\n/);
+    match(r.stdout, /older {2}Jan 1, 2025\n/);
   });
 
   it('shows explicit children on their parent line without changing the next consumed prompt', () => {
@@ -97,7 +97,7 @@ describe('runlist prompts list', () => {
     writePrompt('resume-session', { created: '2025-03-01' });
     const r = run(['prompts']);
     strictEqual(r.status, 0, r.stderr);
-    match(r.stdout, /resume-session {2}\[\+1 subagent\]\n/);
+    match(r.stdout, /resume-session {2}Mar 1, 2025 {2}\[\+1 subagent\]\n/);
     ok(!r.stdout.includes('subagent-review'), r.stdout);
     ok(r.stdout.indexOf('[+1 subagent]') < r.stdout.indexOf('unrelated'), r.stdout);
     const json = run(['prompts', '--json']);
@@ -116,7 +116,7 @@ describe('runlist prompts list', () => {
     for (const prefix of ['subagent', 'agent', 'session']) writePrompt(`${prefix}-session-api-review`);
     const r = run(['prompts']);
     strictEqual(r.status, 0, r.stderr);
-    match(r.stdout, /resume-session-api {2}\[\+3 subagent\]/);
+    match(r.stdout, /resume-session-api {2}Jan 1, 2025 {2}\[\+3 subagent\]/);
     for (const prefix of ['subagent', 'agent', 'session']) ok(!r.stdout.includes(`${prefix}-session-api-review`), r.stdout);
   });
 
@@ -246,7 +246,7 @@ describe('runlist prompts list', () => {
       process.stdout.write = originalWrite;
       syncBuiltinESMExports();
     }
-    match(output, /resume-widget\n {4}saved Jan 1, 2025\n/);
+    match(output, /resume-widget {2}Jan 1, 2025\n/);
     strictEqual(bytes.get(file), 16 * 1024);
     strictEqual(bytes.get(path.join(promptsDir, 'oversized.md')), 16 * 1024);
   });
@@ -262,7 +262,7 @@ describe('runlist prompts list', () => {
     writeFileSync(child, readFileSync(child, 'utf8').replace('related_plans: []', 'plan: ../plans/widget.md'));
     const listed = run(['prompts']);
     strictEqual(listed.status, 0, listed.stderr);
-    match(listed.stdout, /resume-widget {2}\[\+1 subagent\]/);
+    match(listed.stdout, /resume-widget {2}Jan 1, 2025 {2}\[\+1 subagent\]/);
     ok(!listed.stdout.includes('subagent-widget'), listed.stdout);
     ok(!listed.stdout.includes('[NEXT]'), listed.stdout);
     const verbose = run(['prompts', '--verbose']);

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { HANDOFF_TEMPLATES, HANDOFFS_ONLY_LINES } from '../src/prompt-handoff.mjs';
-import { handoffNext, handoffPlan, renderResumeTemplate } from '../src/handoff-draft.mjs';
+import { handoffPlan, renderResumeTemplate } from '../src/handoff-draft.mjs';
 import { shellWords } from './shell-words.mjs';
 
 const bin = path.resolve(import.meta.dirname, '..', 'bin', 'runlist.mjs');
@@ -196,20 +196,6 @@ describe('reading a handoff', () => {
     const named = body => handoffPlan(body, folder, config);
     for (const line of ['Plan: docs/plans/checkout.md', '**Plan:** [checkout](../plans/checkout.md)', '- Owning plan: `docs/plans/checkout.md` § 2', 'The work. Owning plans: docs/plans/checkout.md and more']) strictEqual(named(`# T\n\n${line}\n`), 'docs/plans/checkout.md', line);
     for (const line of ['Plan: None', 'Plan: docs/plans/gone.md', 'See docs/plans/checkout.md', 'Read the plan: it is long', '```\nPlan: docs/plans/checkout.md\n```']) strictEqual(named(`# T\n\n${line}\n`), null, line);
-  });
-
-  it('finds what is next in the forms handoffs use', () => {
-    strictEqual(handoffNext('# T\n\nNext: **Wire** the `retry` path.\n'), 'Wire the retry path.');
-    strictEqual(handoffNext('# T\n\n## The exact next move\n\n1. Read [the log](a.md) first.\n'), 'Read the log first.');
-    strictEqual(handoffNext('# T\n\n**Next step:** Ship it.\n'), 'Ship it.');
-    strictEqual(handoffNext('**Exact next move, on or after 2025-06-20 08:10 UTC.** Read the run.\n'), 'On or after 2025-06-20 08:10 UTC. Read the run.');
-    strictEqual(handoffNext('# T\n\nNothing is running. Exact next move: see the 2 checks.\n'), 'See the 2 checks.');
-    strictEqual(handoffNext('# T\n\n## State and next move\n\n- Built.\n- **Next move:** ask about it.\n'), 'Ask about it.');
-    strictEqual(handoffNext('Resume the import. Owning plan: docs/a.md § 2.\n'), 'Resume the import.');
-    strictEqual(handoffNext('**Exact next move**\n\n1. `git status` first.\n'), 'git status first.');
-    strictEqual(handoffNext('# T\n\nDone. The next move is to check the build.\n'), 'Check the build.');
-    strictEqual(handoffNext('# Only a title\n\nText.\n'), 'Only a title');
-    strictEqual(handoffNext('Text.\n'), null);
   });
 
   it('keeps a plan next step from closing the hint it is shown in', () => {
