@@ -397,6 +397,7 @@ Lifecycle:
   set <status> <file>               Change a document's status (frontmatter write; archive also moves the file)
   tick <file> <line|text>           Close a checklist box (--undo reopens it; --note appends evidence); writes the working tree only
   blockers                         Blocked [!] boxes in live documents, grouped by blocker
+  boxes [file...] [--label <word>] [--since <date>]  Open boxes in live documents, by document
   children <plan>                  A plan's children, by parent_plan (alias: child)
   parent <plan> <parent> | --clear  Put a plan under a parent plan, or take it out
   hubs [--json]                    List coordination hubs and their next available plan
@@ -2182,6 +2183,38 @@ holding the most boxes first. A [!] box with no tail is listed under
 
   runlist blockers          One line per blocker, its boxes under it.
   runlist blockers --json   The same groups as JSON.`,
+  boxes: `runlist boxes [file...] [--label <word>] — open boxes, by document
+
+Lists every open box (\`[ ]\`, \`[~]\` and \`[!]\`) in live documents, the document
+with the most first. The first line is the total, with how many are blocked and
+partway. It only reports: boxes never make it exit with an error.
+
+  --label <word>      Only boxes that start with the word, such as bug
+  --since <date>      Only boxes added since the start of that day (YYYY-MM-DD)
+  --status <s1,s2>    Only documents with these statuses
+  --type <t1,t2>      Only documents of these types
+  --count             The totals, without the list
+  --json              The same as JSON
+
+Starting with a label: any letter case, singular or plural, so \`**Bugs: x**\`
+and \`Bug, found 2026-01-02: x\` both start with \`bug\`, and \`Bugfix x\` does not.
+What may come first is bold or italic marks, an HTML anchor, an ID (\`[AB-12]\` or
+\`4-2-1:\`), \`Partway <date>:\` or \`Pinned <date>:\`, a \`blocked: <kind>: <reason>.\`
+and a word of doubt: suspected, possible, probable, likely, potential or known.
+
+Any word is a label with no setup. To count several words as 1 label:
+
+  export const boxLabels = { bug: ['bug', 'defect'] };
+
+--since: a box is new when no tracked Markdown file had a box with that label
+and the same first 60 characters after it at the last commit before the date,
+leaving out markup and a short note such as \`, found 2026-01-02:\`.
+So a box that moved, was ticked and reopened, or changed its mark is not new.
+One that was reworded, or got the label since, is. When a document has new boxes
+and lost some that were open then, the new ones may be those reworded: the
+smaller of the 2 numbers is printed. Boxes that start the same as an older one,
+but are more now than then, are counted apart and not listed. A file Git does
+not track has no history, so all its boxes count as new.`,
   children: `runlist children <plan> — a plan's children
 
 Alias: \`runlist child\`.
@@ -3045,6 +3078,14 @@ async function main() {
     die(`\`runlist ${command}\` was removed — use the ownership-aware lifecycle verbs:\n  runlist use <file>          # atomically claim + mark in-session + print the plan\n  runlist set <status> <file> # transition and release ownership when leaving in-session\n  runlist archive <file>      # close out atomically`);
   }
   if (command === 'blockers') { const { runBlockers } = await import('../src/blockers.mjs'); runBlockers(restArgs, config); return; }
+  if (command === 'boxes') {
+    const [{ runBoxes }, { buildIndex: indexDocs }] = await Promise.all([import('../src/boxes.mjs'), import('../src/index.mjs')]);
+    const index = indexDocs(config, { fast: true });
+    const everyDoc = index.docs;
+    applyIndexFilters(index);
+    runBoxes(restArgs, config, { everyDoc, docs: index.docs });
+    return;
+  }
   if (command === 'children') {
     const sub = restArgs.find(a => !a.startsWith('-'));
     if (['next', 'add', 'remove', 'reorder'].includes(sub)) die(`\`runlist children\` only lists a plan's children. To ${sub} a hub's plans: runlist hub ${sub} <hub> ...`);

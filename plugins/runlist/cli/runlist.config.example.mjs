@@ -197,6 +197,10 @@ export const excludeDirs = ['evidence'];
 // pass off.
 // export const citations = { skip: ['docs/audit/**'], skipArchived: true, skipDated: true };
 
+// Words that count as 1 label in `runlist boxes --label <word>`. Any other word
+// works with no setup.
+// export const boxLabels = { bug: ['bug', 'defect'], question: ['question', 'unclear'] };
+
 // ─── Array form (also supported) ────────────────────────────────────────────
 // When using array form, define behavior in separate statuses/lifecycle/taxonomy sections.
 // export const types = {

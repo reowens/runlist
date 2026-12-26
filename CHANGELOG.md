@@ -2,7 +2,7 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
-## Unreleased
+## 0.127.0 — 2026-12-26
 
 - `runlist boxes` lists every open box in live documents, by document, with the total and how many are blocked and partway.
   - `--label bug` keeps the boxes that start with that word, in any letter case, singular or plural, after bold marks, an ID or a `Partway <date>:`. Any word works. `boxLabels` in the config makes several words count as 1 label.

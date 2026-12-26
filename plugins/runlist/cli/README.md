@@ -232,8 +232,8 @@ controls are experimental; live retrieval depends on a compatible external
 provider. Local chat and push are deferred.
 
 <!-- runlist:release:start -->
-CLI and desktop release version: **0.126.2**.
-[Mac installer and release notes](https://github.com/reowens/runlist/releases/tag/desktop-v0.126.2).
+CLI and desktop release version: **0.127.0**.
+[Mac installer and release notes](https://github.com/reowens/runlist/releases/tag/desktop-v0.127.0).
 Normal product releases publish both components. Local app installation is separate from release acceptance.
 <!-- runlist:release:end -->
 
@@ -1828,12 +1828,35 @@ A box carries 1 of 6 marks, and every mark but open and done needs a tail:
 
 `runlist check` warns on a missing tail, a `moved:` link that does not resolve
 and any other mark, which counts as open. `runlist blockers` lists the blocked
-boxes in live documents, grouped by blocker. Read the outline first,
-then one section at a time. Section reads stop at 500 lines or 60 KB and print
-the continuation command with `--from` when needed.
+boxes in live documents, grouped by blocker, and `runlist boxes` lists every open
+one, by document (below). Read the outline first, then one section at a time.
+Section reads stop at 500 lines or 60 KB and print the continuation command with
+`--from` when needed.
 
 `runlist use <doc>` also prints this brief for documents over 500 lines or 60 KB.
 Use `runlist use <doc> --full` when the whole body is needed.
+
+### List open boxes by label
+
+Start a box with a word such as **Bug:** and `runlist boxes` finds it in every
+live document:
+
+```bash
+runlist boxes                          # every open box, by document
+runlist boxes --label bug              # the ones that start with "bug"
+runlist boxes shelf --label bug        # in 1 document
+runlist boxes --label bug --since 2026-01-02   # added since that day, from Git
+runlist boxes --label bug --count      # only the totals
+```
+
+Letter case and plural do not matter, and bold marks, an ID or a `Partway <date>:`
+may come first: `**[AB-12] Bug, low: the shelf leans**` counts, "Bugfix the shelf"
+does not. Any word is a label with no setup. To count several words as 1 label,
+add `export const boxLabels = { bug: ['bug', 'defect'] }` to the config.
+
+With `--since`, a box that moved to another document or changed its mark is not
+new. One that was reworded, or got the label since, is, so the command also prints
+how many of the new boxes may be older ones reworded. `runlist boxes --help` has the exact rules.
 
 ## Failed commands
 

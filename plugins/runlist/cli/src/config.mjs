@@ -192,6 +192,10 @@ const DEFAULTS = {
     recordNote: '',
   },
 
+  // `runlist boxes --label <word>` takes any word. Words that count as 1 label
+  // are listed here, for example { bug: ['bug', 'defect'] } (src/boxes.mjs).
+  boxLabels: null,
+
   presets: {
     stale: ['--status', 'active,ready,planned,blocked,scoping', '--stale', '--sort', 'updated', '--all'],
     actionable: ['--status', 'active,ready', '--has-next-step', '--sort', 'updated', '--all'],
@@ -482,6 +486,24 @@ function validateSplitConfig(value) {
   return warnings;
 }
 
+function validateBoxLabelsConfig(value) {
+  if (value == null) return [];
+  if (typeof value !== 'object' || Array.isArray(value)) return ["Config: boxLabels must be an object of word lists, such as { bug: ['bug', 'defect'] }."];
+  const warnings = [];
+  const owner = new Map();
+  for (const [label, words] of Object.entries(value)) {
+    if (!Array.isArray(words) || !words.every(word => typeof word === 'string' && word.trim())) {
+      warnings.push(`Config: boxLabels.${label} must be a list of words.`);
+      continue;
+    }
+    for (const word of new Set([label, ...words].map(w => w.trim().toLowerCase()))) {
+      if (owner.has(word)) warnings.push(`Config: boxLabels names '${word}' under both ${owner.get(word)} and ${label}.`);
+      else owner.set(word, label);
+    }
+  }
+  return warnings;
+}
+
 function validateConfig(userConfig, config, validStatuses, indexPath) {
   const warnings = validateStageDefinitions(config);
   warnings.push(...validateFilingConfig(config.filing));
@@ -489,6 +511,7 @@ function validateConfig(userConfig, config, validStatuses, indexPath) {
   warnings.push(...validatePlanSizeConfig(config.planSize));
   warnings.push(...validateCitationConfig(config.citations));
   warnings.push(...validateSplitConfig(config.split));
+  warnings.push(...validateBoxLabelsConfig(config.boxLabels));
 
   // statuses.order must be array
   if (config.statuses && config.statuses.order !== undefined && !Array.isArray(config.statuses.order)) {
@@ -931,6 +954,7 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
     planSize: config.planSize,
     citations: config.citations,
     split: config.split,
+    boxLabels: config.boxLabels,
     presets: config.presets,
     configuredPresetNames: new Set(Object.keys(userConfig.presets ?? {})),
     journal: config.journal === true,
