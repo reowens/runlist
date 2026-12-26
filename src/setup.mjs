@@ -325,7 +325,7 @@ export async function runSetup(argv, config, options = {}) {
     if (plan.skippedValidationHooks.length) report.outstanding.push({ description: `Custom ${plan.skippedValidationHooks.join('/')} hooks were not executed by setup validation; run runlist check to execute the project's custom checks` });
     const adoptionSnapshots = plan.adoptions.map(item => [item.path, readFileSync(item.path, 'utf8')]);
     let carryMoves = plan.carry.moves;
-    if (plan.upgrade) report.actions.push({ id: 'upgrade', description: `Turn planning on: rewrite mode and root in the handoffs config (prompts stay in ${plan.upgrade.promptRoot}/)${plan.upgrade.maxPrompts ? `. Still at most ${plan.upgrade.maxPrompts} waiting; \`runlist config set maxPrompts <number|none>\` changes that` : ''}`, path: configPath,
+    if (plan.upgrade) report.actions.push({ id: 'upgrade', description: `Turn planning on: rewrite mode and root in the handoffs config (prompts stay in ${plan.upgrade.promptRoot}/)${plan.upgrade.maxPrompts ? `. The limit on waiting prompts is still ${plan.upgrade.maxPrompts}; \`runlist config set maxPrompts <number|none>\` changes that` : ''}`, path: configPath,
       preview: `Config before:\n${plan.upgrade.source}Config after:\n${plan.upgrade.content}` });
     if (plan.upgrade?.newlyListed?.count) {
       const { count, root } = plan.upgrade.newlyListed;

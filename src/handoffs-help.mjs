@@ -26,8 +26,8 @@ saving archives the last and names it. Baton refuses when another open session
 saved that one: ask the user, then pass --replace. With a higher number, or no
 limit, a second one for the same work refuses: inspect it with
 \`runlist prompts show <name>\`, then pass --replace to refresh its text. Past the
-number, a save archives the oldest. \`runlist config set maxPrompts <number|none>\`
-changes it.
+number, a save archives nothing: it says how many wait and names the oldest.
+\`runlist config set maxPrompts <number|none>\` changes it.
 
 Options:
   --message / --body     Inline body (one-liners; prefer @path or stdin)

@@ -47,7 +47,9 @@ export function readsAsHandoffsOnly(located) {
 
 // How many saved prompts wait at once: the same setting with planning on or off,
 // so turning planning on or off keeps the line.
-export const MAX_PROMPTS_COMMENT = '// How many saved prompts can wait. Saving past it archives the oldest; no line keeps them all.';
+export const MAX_PROMPTS_COMMENT = '// How many saved prompts can wait. With 1, saving archives the last one. Past a higher number, saving says so and archives nothing. No line means no limit.';
+// What 0.126 wrote. It is wrong for a number above 1 now.
+export const EARLIER_MAX_PROMPTS_COMMENT = '// How many saved prompts can wait. Saving past it archives the oldest; no line keeps them all.';
 const maxPromptsSource = limit => (limit === null ? '' : `${MAX_PROMPTS_COMMENT}\nexport const maxPrompts = ${limit};\n`);
 // How earlier versions wrote it.
 export const HANDOFFS_LINE = /^(?:\/\/ One saved handoff is kept:[^\n]*\r?\n)?export const handoffs = (['"])(?:single|list)\1;?[ \t]*(?:\r?\n|$)/m;

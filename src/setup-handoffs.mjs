@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { resolveConfig } from './config.mjs';
 import { inspectTransactions, snapshotFile, replaceSnapshot } from './atomic-mutation.mjs';
-import { carryLegacyPrompts, handoffsAnchor, handoffsConfigSource, MAX_PROMPTS_COMMENT, notOneProject, planHandoffsConfig, publishHandoffsConfig } from './handoffs-mode.mjs';
+import { carryLegacyPrompts, EARLIER_MAX_PROMPTS_COMMENT, handoffsAnchor, handoffsConfigSource, MAX_PROMPTS_COMMENT, notOneProject, planHandoffsConfig, publishHandoffsConfig } from './handoffs-mode.mjs';
 import { buildIndex } from './index.mjs';
 import { PROMPT_DIR } from './naming.mjs';
 import { promptDirectory } from './new.mjs';
@@ -61,6 +61,7 @@ const GENERATED_COMMENTS = new Set([
   '// Prompts are saved in the prompts/ folder inside the docs root.',
   '// runlist.config.mjs — document management configuration (planning turned on by `runlist setup`).',
   MAX_PROMPTS_COMMENT,
+  EARLIER_MAX_PROMPTS_COMMENT,
 ]);
 const GENERATED = [
   /export const mode = 'plans';/,

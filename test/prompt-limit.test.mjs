@@ -71,13 +71,27 @@ describe('maxPrompts in a project that uses plans', () => {
     assert.match(read('docs/plans/header.md'), /Finish the header/);
   });
 
-  it('3: a fourth save archives only the oldest and says so; a preview changes nothing', () => {
+  it('3: a fourth save archives nothing, and names the oldest with a command that works', () => {
     config('export const maxPrompts = 3;\n');
-    prompt('resume-a', 1); prompt('resume-b', 2); prompt('resume-c', 3);
-    assert.match(ok(['baton', 'fourth', draft('Next: d'), '--dry-run']).stderr, /keeps 3 saved prompts, so the oldest would be archived: docs\/prompts\/resume-a\.md/);
-    assert.deepEqual(waiting(), ['resume-a', 'resume-b', 'resume-c']);
-    assert.match(ok(['baton', 'fourth', draft('Next: d')]).stderr, /keeps 3 saved prompts, so the oldest was archived: docs\/prompts\/archived\/resume-a\.md/);
-    assert.deepEqual([waiting(), archived()], [['resume-b', 'resume-c', 'resume-fourth'], ['resume-a']]);
+    prompt('resume-a', 1); prompt('resume-b', 2); prompt('later', 1, 'held');
+    assert.doesNotMatch(ok(['baton', 'third', draft('Next: c')]).stderr, /limit is|archive/);
+    assert.match(ok(['baton', 'fourth', draft('Next: d'), '--dry-run']).stderr, /4 saved prompts would be waiting, and this project's limit is 3\. Nothing would be archived\./);
+    assert.deepEqual(waiting(), ['later', 'resume-a', 'resume-b', 'resume-third']);
+    const saved = ok(['baton', 'fourth', draft('Next: d')]).stderr;
+    assert.match(saved, /4 saved prompts are waiting, and this project's limit is 3\. Nothing was archived\.\n[^\n]*The oldest is docs\/prompts\/resume-a\.md\. If the user agrees to archive it: runlist prompts archive resume-a\n/);
+    assert.deepEqual([waiting(), archived()], [['later', 'resume-a', 'resume-b', 'resume-fourth', 'resume-third'], []]);
+    const fifth = JSON.parse(ok(['baton', 'fifth', draft('Next: e'), '--json']).stdout);
+    assert.deepEqual(fifth.maxPrompts, { limit: 3, archived: null, over: 2, waiting: 5, oldest: { name: 'resume-a', path: 'docs/prompts/resume-a.md', savedByOpenSession: false } });
+    ok(/runlist (prompts archive \S+)/.exec(saved)[1].split(' '));
+    assert.deepEqual(archived(), ['resume-a']);
+  });
+
+  it('new prompt past a limit above 1 archives nothing, and says when an open session saved the oldest', () => {
+    config('export const maxPrompts = 2;\n');
+    ok(['new', 'prompt', 'first', draft('One')], { extra: { RUNLIST_SESSION_PID: String(process.pid) } });
+    ok(['new', 'prompt', 'second', draft('Two')], { session: 'two' });
+    assert.match(ok(['new', 'prompt', 'third', draft('Three')], { session: 'two' }).stdout, /3 saved prompts are waiting[^\n]*\nThe oldest is docs\/prompts\/first\.md, saved by another session that is still open\./);
+    assert.deepEqual([waiting(), archived()], [['first', 'second', 'third'], []]);
   });
 
   it('refreshing a waiting prompt takes no new place', () => {
@@ -153,6 +167,17 @@ describe('runlist config set maxPrompts', () => {
     assert.notEqual(cli(['config', 'set', 'promptTracking', 'tracked', '--archive']).status, 0);
   });
 
+  it('corrects the comment 0.126 wrote, and setup still knows that config as its own', () => {
+    const earlier = `${PLANS}// How many saved prompts can wait. Saving past it archives the oldest; no line keeps them all.\nexport const maxPrompts = 1;\n`;
+    writeFileSync(at('runlist.config.mjs'), earlier);
+    ok(['config', 'set', 'maxPrompts', '3']);
+    assert.doesNotMatch(read('runlist.config.mjs'), /Saving past it archives the oldest/);
+    assert.match(read('runlist.config.mjs'), /^\/\/ How many saved prompts can wait\. With 1,[^\n]*\nexport const maxPrompts = 3;$/m);
+    writeFileSync(at('runlist.config.mjs'), earlier);
+    ok(['setup', '--handoffs', '--yes']);
+    assert.match(read('runlist.config.mjs'), /mode = 'handoffs'/);
+  });
+
   it('a value written by hand that is not one is named and ignored', () => {
     config("export const maxPrompts = 'one';\n");
     const checked = cli(['check']);
@@ -166,7 +191,7 @@ describe('the limit and planning are separate settings', () => {
     rmSync(at('runlist.config.mjs'));
     ok(['baton', 'a', draft('Next: a')]);
     assert.match(read('runlist.config.mjs'), /^export const maxPrompts = 1;$/m);
-    assert.match(ok(['setup', '--planning', '--yes']).stdout, /Still at most 1 waiting/);
+    assert.match(ok(['setup', '--planning', '--yes']).stdout, /The limit on waiting prompts is still 1/);
     assert.match(read('runlist.config.mjs'), /^export const mode = 'plans';$/m);
     assert.match(read('runlist.config.mjs'), /^export const maxPrompts = 1;$/m);
     ok(['baton', 'b', draft('Next: b')]);

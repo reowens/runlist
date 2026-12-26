@@ -54,9 +54,11 @@ the old pre-setup behaviour (no config written).
 
 **How many prompts wait.** `maxPrompts` (a number, or null for no limit) applies with
 planning on or off, and turning planning on or off keeps it. `src/prompt-limit.mjs`
-saves first, then archives the oldest: at most one for each save, never one that
-another open session saved (`.runlist/prompt-savers/`), so a save is never refused
-for the limit. `config set maxPrompts` below what is waiting lists what would go and
+runs after the save, so a save is never refused for the limit. With 1 it archives the
+one before: at most one for each save, never one that another open session saved
+(`.runlist/prompt-savers/`). With a higher number it archives nothing: the waiting
+prompts are separate work, so it says how many wait, names the oldest and gives the
+command, and the user decides. `config set maxPrompts` below what is waiting lists what would go and
 needs `--archive`. The earlier `handoffs: 'single'` is read as 1 in handoffs mode.
 
 **One saved handoff.** With `maxPrompts: 1` in handoffs mode (`src/single-handoff.mjs`)

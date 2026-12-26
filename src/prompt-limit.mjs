@@ -10,11 +10,13 @@ import { isOtherOpenSession, pendingSingleHandoffs } from './single-handoff.mjs'
 import { nowIso, warn } from './util.mjs';
 
 // `maxPrompts`: how many saved prompts can wait at once, with planning on or
-// off. The save comes first and the oldest is archived after it, so a stop in
-// between leaves one too many and never one too few. A save archives at most
-// one: where many more wait than the limit allows, clearing them is the
-// user's own step (`runlist config set maxPrompts <n> --archive`), which lists
-// them first. Held prompts and subagents' handoffs do not count.
+// off. With 1, a save replaces the last: the save comes first and the oldest is
+// archived after it, so a stop in between leaves one too many and never one too
+// few, and it archives at most one. With a higher number the waiting prompts are
+// separate work, so a save archives none of them: it says how many wait and
+// names the oldest, and the user decides. Clearing many is the user's own step
+// too (`runlist config set maxPrompts <n> --archive`), which lists them first.
+// Held prompts and subagents' handoffs do not count.
 // A handoffs-only project that keeps exactly one replaces it in one step
 // instead (src/single-handoff.mjs).
 
@@ -45,23 +47,30 @@ function savedByOpenSession(config, item) {
   return record?.prompt === item.repoPath && isOtherOpenSession(record);
 }
 
-/** What a save of `saved` moves out: at most one, never `saved`, never another open session's. */
+/** With a limit of 1, what a save of `saved` moves out: at most one, never `saved`, never another open session's. */
 function choose(config, saved, added) {
   const waiting = pendingSingleHandoffs(config).filter(item => item.own);
   const others = waiting.filter(item => item.repoPath !== saved).sort(oldestFirst);
   const over = others.length + 1 - config.maxPrompts;
+  if (config.maxPrompts > 1) {
+    const first = over > 0 ? others[0] : null;
+    return { waiting, oldest: null, over: Math.max(0, over), count: others.length + 1,
+      next: first ? { name: first.name, path: first.repoPath, savedByOpenSession: savedByOpenSession(config, first) } : null };
+  }
   const oldest = over > 0 && added ? others.find(item => !savedByOpenSession(config, item)) ?? null : null;
   return { waiting, oldest, over: Math.max(0, over - (oldest ? 1 : 0)) };
 }
 
 /**
- * After a prompt was saved: archive the oldest one past the limit. `added` is
- * false for a refreshed prompt, which takes no new place. Returns null where
- * the project has no limit.
+ * After a prompt was saved. A limit of 1 archives the one before it; `added` is
+ * false for a refreshed prompt, which takes no new place. A higher limit
+ * archives nothing and reports `waiting` and the `oldest`. Returns null where the
+ * project has no limit.
  */
 export function keepWithinLimit(saved, config, { added = true, dryRun = false, testHooks } = {}) {
   if (!config.maxPrompts) return null;
-  const result = ({ oldest, over }, to = null) => ({ limit: config.maxPrompts, archived: oldest ? { from: oldest.repoPath, to } : null, over });
+  const result = ({ oldest, over, count, next }, to = null) => ({ limit: config.maxPrompts, archived: oldest ? { from: oldest.repoPath, to } : null, over,
+    ...(config.maxPrompts > 1 ? { waiting: count, oldest: next } : {}) });
   if (dryRun) return result(choose(config, saved, added));
   try {
     return withPathLocks([path.join(stateDir(config.repoRoot), 'single-handoff')], { repoRoot: config.repoRoot }, () => {
@@ -76,6 +85,10 @@ export function keepWithinLimit(saved, config, { added = true, dryRun = false, t
     });
   } catch (err) {
     // The prompt is saved. One too many waits until the next save.
+    if (config.maxPrompts > 1) {
+      warn(`The prompt is saved, but which session saved it could not be recorded (${err.message}).`);
+      return result(choose(config, saved, added));
+    }
     warn(`The prompt is saved, but the oldest one waiting could not be archived (${err.message}).`);
     return { limit: config.maxPrompts, archived: null, over: 0 };
   }
@@ -84,7 +97,14 @@ export function keepWithinLimit(saved, config, { added = true, dryRun = false, t
 /** What to say about it, or nothing. */
 export function limitLines(result, { dryRun = false } = {}) {
   if (!result) return [];
-  const { limit, archived, over } = result;
+  const { limit, archived, over, waiting, oldest } = result;
+  if (limit > 1) {
+    if (!over) return [];
+    return [
+      `${waiting} saved prompts ${dryRun ? 'would be' : 'are'} waiting, and this project's limit is ${limit}. Nothing ${dryRun ? 'would be' : 'was'} archived.`,
+      `The oldest is ${oldest.path}${oldest.savedByOpenSession ? ', saved by another session that is still open' : ''}. If the user agrees to archive it: runlist prompts archive ${oldest.name}`,
+    ];
+  }
   const keeps = `This project keeps ${limit} saved prompt${limit === 1 ? '' : 's'}`;
   const lines = [];
   if (archived) lines.push(dryRun ? `${keeps}, so the oldest would be archived: ${archived.from}` : `${keeps}, so the oldest was archived: ${archived.to}`);

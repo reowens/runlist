@@ -1566,8 +1566,9 @@ promptDirectory. Resolved roots, index and prompt
 directory use absolute paths; root keeps its configured string or array.
 Only promptTracking and maxPrompts are CLI-editable; other settings give manual
 config guidance. maxPrompts is how many saved prompts can wait at once, with
-planning on or off: saving past it archives the oldest, and none (what no export
-means) keeps them all. Held prompts and subagents' handoffs do not count. A limit
+planning on or off. With 1, saving archives the last one. Past a higher number,
+saving archives nothing: it says how many wait and names the oldest. none (what no
+export means) is no limit. Held prompts and subagents' handoffs do not count. A limit
 below what is waiting shows what would stay and what would be archived, and
 changes nothing; --archive does it.
 Inspection imports the trusted project's JavaScript config but invokes no hooks.
@@ -1705,7 +1706,8 @@ Such a project keeps one saved handoff: the next baton archives the last and
 names it, and refuses without --replace when another open session saved it.
 --separate refuses there while one is waiting.
 \`runlist config set maxPrompts <number|none>\` changes how many are kept, there and
-in a project with plans: past a number, a save archives the oldest and names it. In a Git worktree the handoff is kept in the project's
+in a project with plans. Past a number above 1, a save archives nothing: it says how
+many wait and names the oldest. In a Git worktree the handoff is kept in the project's
 main checkout, one for each worktree, so it outlasts the worktree. Where the
 project has plans it stays in the worktree, and is deleted with it unless committed.
 Outside Git, \`runlist setup --handoffs --yes\` sets up the folder first.

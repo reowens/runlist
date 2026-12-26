@@ -13,9 +13,10 @@ export const root = 'docs';
 // No ignore files or Git state are changed by selecting a policy.
 export const promptTracking = 'untracked';
 
-// How many saved prompts can wait at once, with or without plans. Saving past
-// it archives the oldest; null, the default, keeps them all. Held prompts and
-// subagents' handoffs do not count. Change it with `runlist config set
+// How many saved prompts can wait at once, with or without plans. With 1,
+// saving archives the last one. Past a higher number, saving archives nothing: it
+// says how many wait and names the oldest. null, the default, is no limit. Held
+// prompts and subagents' handoffs do not count. Change it with `runlist config set
 // maxPrompts <number|none>`, which shows first what a lower limit would archive.
 // (An earlier `handoffs: 'single'` is read as 1 where planning is off.)
 // export const maxPrompts = 1;
