@@ -22,7 +22,7 @@ plans display comparison and explain unavailable assessment actions.
 ## Current release and next steps
 
 The matching desktop release and its manifest are linked above. See the
-[versioned validation records](VALIDATION.md#mac-release-0992-2026-10-28)
+[versioned validation records](VALIDATION.md)
 for source identity, installer digest, notarization and build evidence.
 Publication is complete; local installation and first-launch approval are
 separate optional operations.
@@ -341,6 +341,20 @@ key or `RUNLIST_PUBLIC_CHECK_KEY`. Wherever that key is present, preflight
 runs `check:public` on the tree, so a private name stops the release before
 the tag is cut.
 
+On Apple Silicon and Linux ARM64 a release runs only on a Git version that the
+guarded-commit feature is qualified for (`src/git-commit-support.mjs`), and
+only when that Git's helpers belong to the same install and report the same
+version. `npm run release` and `npm run release:resume` look on `PATH`, then in
+Homebrew's installed versions, then at `/usr/bin/git`, and start everything
+else with the first match in front. With none, they stop before any change and
+list what they found. A direct `npm version` cannot change the Git npm itself
+commits with, so preflight stops there and names the one `npm run release`
+would use. On other platforms no version is qualified and the Git on `PATH` is
+used. Preflight also asks GitHub, through `gh`, whether the signed-in account
+can write to the repository, on the host that runs `npm version`: that host
+makes every `gh` call except the ones a remote desktop release command makes on
+its own machine, which cannot be checked in advance.
+
 A host other than the Mac releases the CLI itself and hands only the Mac app's
 build, signing, notarization and publication to a remote desktop release host
 once its private file names the command, for example
@@ -389,6 +403,16 @@ IDs are saved before waiting, so retrying waits for the same identified bytes.
 Build/sign/publication receipts remain private under `.runlist/desktop-release/`.
 A standalone retry is `node scripts/release-desktop.mjs VERSION SOURCE_SHA` from
 the clean matching release checkout.
+
+A finished release ends by printing `node scripts/stamp-release-docs.mjs
+VERSION`. Run it in the checkout where you will review the result; it needs the
+release tag and a signed-in `gh`. It reads the published manifest, release and
+Publish run, checks that they agree with the tag, and writes the entry between
+the `runlist:release` markers in [VALIDATION.md](VALIDATION.md), moving the
+previous entry to the top of the dated history below. It commits and pushes
+nothing. It is not part of the release, which needs a clean checkout at both
+ends and may run on another machine, so a failure there changes nothing about
+the release.
 
 ## Build, sign and notarize
 
