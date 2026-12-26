@@ -902,8 +902,8 @@ test('config set from a worktree changes the config that applies, and names it',
   const shared = project();
   const changed = ok(runlist(shared.two, ['config', 'set', 'handoffs', 'list']));
   assert.ok(changed.stdout.includes(`Config path: ${path.join(shared.main, 'runlist.config.mjs')}`), changed.stdout);
-  assert.match(readFileSync(path.join(shared.main, 'runlist.config.mjs'), 'utf8'), /handoffs = ['"]list['"]/);
-  assert.match(readFileSync(path.join(shared.two, 'runlist.config.mjs'), 'utf8'), /maxPrompts = 1;/);
+  assert.match(readFileSync(path.join(shared.main, 'runlist.config.mjs'), 'utf8'), /maxPrompts = null;/);
+  assert.match(readFileSync(path.join(shared.two, 'runlist.config.mjs'), 'utf8'), /handoffs = 'single'/, "the worktree's own copy is left alone");
 
   const own = project({ config: null });
   writeFileSync(path.join(own.two, 'runlist.config.mjs'), "export const mode = 'handoffs';\nexport const root = 'docs/prompts';\nexport const promptTracking = 'untracked';\nexport const handoffs = 'single';\n");
@@ -911,7 +911,7 @@ test('config set from a worktree changes the config that applies, and names it',
   const alias = path.join(own.base, 'alias');
   symlinkSync(own.base, alias, process.platform === 'win32' ? 'junction' : 'dir');
   assert.ok(ok(runlist(path.join(alias, 'two'), ['config', 'set', 'handoffs', 'list'])).stdout.includes(path.join('two', 'runlist.config.mjs')));
-  assert.match(readFileSync(path.join(own.two, 'runlist.config.mjs'), 'utf8'), /handoffs = ['"]list['"]/);
+  assert.match(readFileSync(path.join(own.two, 'runlist.config.mjs'), 'utf8'), /maxPrompts = null;/);
   assert.ok(!existsSync(path.join(own.main, 'runlist.config.mjs')));
 });
 

@@ -166,7 +166,7 @@ describe('the limit and planning are separate settings', () => {
     rmSync(at('runlist.config.mjs'));
     ok(['baton', 'a', draft('Next: a')]);
     assert.match(read('runlist.config.mjs'), /^export const maxPrompts = 1;$/m);
-    assert.match(ok(['setup', '--planning', '--yes']).stdout, /still at most 1 waiting/);
+    assert.match(ok(['setup', '--planning', '--yes']).stdout, /Still at most 1 waiting/);
     assert.match(read('runlist.config.mjs'), /^export const mode = 'plans';$/m);
     assert.match(read('runlist.config.mjs'), /^export const maxPrompts = 1;$/m);
     ok(['baton', 'b', draft('Next: b')]);
