@@ -21,7 +21,8 @@ function fixture(t) {
   return {
     dir, cellar, mac,
     git: (name, version, options) => fakeGit(path.join(dir, name), V(version), options),
-    env: (...bins) => ({ PATH: [...bins, '/usr/bin', '/bin'].join(path.delimiter) }),
+    // Only the fixture's own folders: this computer's Git can be a version that qualifies.
+    env: (...bins) => ({ PATH: bins.join(path.delimiter) }),
   };
 }
 

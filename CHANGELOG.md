@@ -2,6 +2,12 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+### Fixed
+
+- The release tests no longer depend on which Git the computer has. That difference stopped 0.126.0 before it reached npm, so this version carries everything listed under 0.126.0.
+
 ## 0.126.0 — 2026-12-25
 
 - `runlist config set maxPrompts <number>` limits how many saved prompts can wait, in any project, with plans or without. It is separate from planning.
