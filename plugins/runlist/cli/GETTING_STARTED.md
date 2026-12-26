@@ -27,7 +27,7 @@ terminal, or for Codex or OpenCode, check `node --version` and `npm --version`,
 then install a persistent CLI:
 
 ```bash
-npm install -g runlist
+npm install -g runlist@latest
 cd /path/to/your/project
 runlist --version
 ```
@@ -36,8 +36,8 @@ runlist --version
 Global npm installations belong to the selected Node installation. Switching
 Node versions can change which Runlist copy your shell finds.
 
-Alternatively, install into the project with `npm install -D runlist` and use
-`npx --no-install runlist setup` from that project. `npx runlist setup` can
+Alternatively, install into the project with `npm install -D runlist@latest` and use
+`npx --no-install runlist setup` from that project. `npx runlist@latest setup` can
 bootstrap without a permanent installation. Codex and OpenCode hooks need a
 persistent `runlist` executable on the PATH of the host process; an ephemeral npx
 run does not provide that. npm installs neither agent integrations nor the desktop app.
@@ -162,13 +162,12 @@ the intended profile rather than guessing a different native executable.
 Claude's [plugin documentation](https://code.claude.com/docs/en/discover-plugins)
 describes installation, trust and reload behavior.
 
-For **Claude Desktop Chat**, this package supplies no Runlist execution bridge.
-Use a local terminal when the conversation has no suitable shell. In **Cowork**,
-inspect the actual shell and folder access. In **Claude Code on desktop**, choose
-the intended project and execution environment; it can use a remote machine.
-A successful npm install in a remote shell changes that remote environment,
-not your laptop. See [Claude Code on desktop](https://code.claude.com/docs/en/desktop)
-and the [host routes](README.md#which-assistant-can-run-setup).
+Runlist does not work in **claude.ai chat**, and has not been tested in **Cowork**;
+use Claude Code on your computer. A cloud session works on a temporary copy of your project, so commit
+what setup writes, and any saved handoff, **and push it**, or it is lost. An npm
+install in a cloud or remote shell changes that machine, not your laptop.
+[Where Runlist works](README.md#where-runlist-works) has the details, including
+your phone.
 
 ### Save where you are, pick it up later
 
@@ -177,7 +176,9 @@ with or without setup. When you are done for now, say "baton" or "save where we
 are" (or type `/runlist:baton`); the assistant writes a short resume note, called a
 *baton*, into your project.
 In the next session, type `/runlist:pickup` or say "pick up where we left off". The
-[three-step quick path](README.md#handoffs-in-3-steps) has the install commands.
+[three-step quick path](README.md#handoffs-in-3-steps) has the install commands and
+[how to check that it works](README.md#check-that-it-works). To remove Runlist, see
+[Uninstall](README.md#uninstall).
 
 ## 5. Inspect settings and verify what finished
 

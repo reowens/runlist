@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { spawnGit } from './git-process.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { documentHeadings, explicitAnchors, fencedLines, headingText, maskCode } from './anchors.mjs';
 import { typedCountFindings } from './typed-counts.mjs';
@@ -433,7 +433,7 @@ function refusals(lines, from, to, { toRecord, settings, allow }) {
 // ── git ─────────────────────────────────────────────────────────────────
 
 function git(repoRoot, args) {
-  const r = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, maxBuffer: 1 << 28 });
+  const r = spawnGit(args, { cwd: repoRoot, encoding: 'utf8', env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, maxBuffer: 1 << 28 });
   return r.status === 0 ? r.stdout : null;
 }
 

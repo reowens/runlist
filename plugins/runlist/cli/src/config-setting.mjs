@@ -5,7 +5,8 @@
 // The settings it can write: the allowed values, and what no export means.
 export const SETTINGS = Object.freeze({
   promptTracking: { values: ['untracked', 'tracked', 'local'], absent: 'local' },
-  handoffs: { values: ['single', 'list'], absent: 'list' },
+  // Written as a number, or null for no limit.
+  maxPrompts: { number: true, absent: 'none' },
 });
 
 class ManualEdit extends Error {}
@@ -120,21 +121,36 @@ function groupEnd(text, start) {
   manual('Unterminated bracket group.');
 }
 
+const NUMBER = /^[1-9]\d{0,8}$/;
+
 export function assertSettingValue(key, value) {
+  if (SETTINGS[key].number) {
+    if (value !== 'none' && !NUMBER.test(value)) throw new Error(`${key} must be a whole number from 1 up, or none for no limit.`);
+    return;
+  }
   if (!SETTINGS[key].values.includes(value)) throw new Error(oneOf(key, SETTINGS[key].values));
 }
 
 export function renderSetting(content, key, value) {
   assertSettingValue(key, value);
-  const { values, absent } = SETTINGS[key];
-  try { return render(content, key, value, values, absent); }
+  const { number, values, absent } = SETTINGS[key];
+  const shape = number ? {
+    accepts: token => (token.kind === 'number' && NUMBER.test(token.raw)) || token.raw === 'null',
+    read: raw => (raw === 'null' ? 'none' : raw),
+    write: () => (value === 'none' ? 'null' : value),
+  } : {
+    accepts: token => token.kind === 'string' && values.includes(token.raw.slice(1, -1)),
+    read: raw => raw.slice(1, -1),
+    write: (quote = "'") => quote + value + quote,
+  };
+  try { return render(content, key, shape, absent); }
   catch (err) {
     if (!(err instanceof ManualEdit)) throw err;
-    throw new Error(`${err.message} Edit ${key} manually in your config using one direct declaration, for example: export const ${key} = '${values[0]}'; Allowed values: ${quoted(values).join(', ')}. Then rerun runlist config show. No config changes were made.`);
+    throw new Error(`${err.message} Edit ${key} manually in your config using one direct declaration, for example: export const ${key} = ${number ? '3' : `'${values[0]}'`}; Allowed values: ${number ? 'a whole number from 1 up, or null for no limit' : quoted(values).join(', ')}. Then rerun runlist config show. No config changes were made.`);
   }
 }
 
-function render(content, key, value, values, absent) {
+function render(content, key, shape, absent) {
   const tokens = [];
   let i = 0;
   while ((i = triviaEnd(content, i)) < content.length) {
@@ -159,7 +175,7 @@ function render(content, key, value, values, absent) {
     }
     if (literal) manual(`Multiple ${key} declarations are ambiguous.`);
     const candidate = tokens[n + 2];
-    if (candidate?.kind !== 'string' || !values.includes(candidate.raw.slice(1, -1))) {
+    if (!candidate || !shape.accepts(candidate)) {
       manual(`${key} uses a computed or unsupported value.`);
     }
     const after = tokens[n + 3];
@@ -171,15 +187,14 @@ function render(content, key, value, values, absent) {
     literal = candidate;
   }
   if (literal) {
-    const quote = literal.raw[0];
     return {
-      content: content.slice(0, literal.start) + quote + value + quote + content.slice(literal.end),
-      previousValue: literal.raw.slice(1, -1),
+      content: content.slice(0, literal.start) + shape.write(literal.raw[0]) + content.slice(literal.end),
+      previousValue: shape.read(literal.raw),
     };
   }
   const newline = content.includes('\r\n') ? '\r\n' : '\n';
   return {
-    content: content + (content && !content.endsWith('\n') ? newline : '') + `export const ${key} = '${value}';${newline}`,
+    content: content + (content && !content.endsWith('\n') ? newline : '') + `export const ${key} = ${shape.write()};${newline}`,
     previousValue: absent,
   };
 }

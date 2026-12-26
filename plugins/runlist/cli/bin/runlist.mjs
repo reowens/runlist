@@ -271,7 +271,7 @@ host gets that a different way:
 The Claude Code plugin carries its own copy of runlist and needs Node.js 22
 or newer. For Codex and OpenCode, warns before installing if no persistent
 CLI is on PATH. Temporary npx, pnpm dlx, bunx, Yarn wrapper bins and
-npm-injected project bins do not count. Run \`npm install -g runlist\`, then restart/reload the host.
+npm-injected project bins do not count. Run \`npm install -g runlist@latest\`, then restart/reload the host.
 --json reports persistentCliMissing only when true.
 
 Writing outside the repo is why this is an explicit verb: \`runlist doctor\`
@@ -1533,7 +1533,7 @@ transactions stay Outstanding. Inspect them with runlist doctor --transactions.
 Untracked does not mean ignored: git add -A may include prompts (.runlist/ hides itself).
 For Codex and OpenCode, setup lists a missing persistent CLI on PATH under Outstanding.
 JSON includes checks.host.persistentCliMissing only when true.
-Run \`npm install -g runlist\` before reloading.
+Run \`npm install -g runlist@latest\` before reloading.
 Setup reports pre-existing document issues and unfinished host integration;
 installed integration still needs a new/reloaded host session.`,
 
@@ -1558,16 +1558,18 @@ Host integration is separate: runlist install <claude|codex|opencode>.`,
   runlist config get root [--json]
   runlist config get promptDirectory [--json]
   runlist config set promptTracking <untracked|tracked|local> [--dry-run] [--json]
-  runlist config set handoffs <single|list> [--dry-run] [--json]
+  runlist config set maxPrompts <number|none> [--archive] [--dry-run] [--json]
 
-Shows effective values and their sources: promptTracking, handoffs, mode (plans, or
+Shows effective values and their sources: promptTracking, maxPrompts, mode (plans, or
 handoffs when planning is off), root, docsRoots, index.path, archiveDir and
 promptDirectory. Resolved roots, index and prompt
 directory use absolute paths; root keeps its configured string or array.
-Only promptTracking and handoffs are CLI-editable; other settings give manual
-config guidance. handoffs applies where planning is off: single keeps one saved
-handoff (saving archives the last), list keeps each until it is resumed (what no
-export means). Switching to single refuses while several are waiting.
+Only promptTracking and maxPrompts are CLI-editable; other settings give manual
+config guidance. maxPrompts is how many saved prompts can wait at once, with
+planning on or off: saving past it archives the oldest, and none (what no export
+means) keeps them all. Held prompts and subagents' handoffs do not count. A limit
+below what is waiting shows what would stay and what would be archived, and
+changes nothing; --archive does it.
 Inspection imports the trusted project's JavaScript config but invokes no hooks.
 untracked recommends leaving pending prompts out of commits and warns in guards;
 tracked allows prompt Git operations; local denies them (legacy default for
@@ -1701,8 +1703,9 @@ prompt also creates a handoffs-only runlist.config.mjs at the project's top,
 with prompts in docs/prompts/ (planning stays off until \`runlist setup\`).
 Such a project keeps one saved handoff: the next baton archives the last and
 names it, and refuses without --replace when another open session saved it.
-\`runlist config set handoffs list\` keeps each one, as a project whose handoffs
-were already waiting does. In a Git worktree the handoff is kept in the project's
+--separate refuses there while one is waiting.
+\`runlist config set maxPrompts <number|none>\` changes how many are kept, there and
+in a project with plans: past a number, a save archives the oldest and names it. In a Git worktree the handoff is kept in the project's
 main checkout, one for each worktree, so it outlasts the worktree. Where the
 project has plans it stays in the worktree, and is deleted with it unless committed.
 Outside Git, \`runlist setup --handoffs --yes\` sets up the folder first.
@@ -2752,7 +2755,18 @@ async function main() {
     if (files.length || picks) {
       const { committedPromptCommand } = await import('../src/worktree-handoffs.mjs');
       const { promptDirectory } = await import('../src/new.mjs');
-      const own = await committedPromptCommand(config, promptDirectory(config), restArgs, { files, picks, changes: !effectiveDryRun && changesDocuments(command, restArgs) });
+      const own = await committedPromptCommand(config, promptDirectory(config), restArgs, { files, picks, changes: changesDocuments(command, restArgs), dryRun: effectiveDryRun });
+      if (own?.moves?.length) {
+        const shared = file => toRepoPath(file, config.repoRoot);
+        process.stderr.write(`[dry-run] Would move ${own.moves.length === 1 ? 'a handoff' : `${own.moves.length} handoffs`} saved in this worktree to the project's main folder, ${config.repoRoot}:\n${own.moves.map(move => `  ${toRepoPath(move.source, config.checkout.worktree)} → ${shared(move.target)}\n`).join('')}`);
+        if (!picks) {
+          process.stderr.write(`[dry-run] \`runlist ${command}\` then runs there; nothing else is previewed until ${own.moves.length === 1 ? 'it has' : 'they have'} moved.\n`);
+          return;
+        }
+        const { promptArchiveTarget } = await import('../src/lifecycle.mjs');
+        const { target } = own.moves.find(move => move.source === own.file);
+        own.config.archivesAfterMove = { from: shared(target), to: shared(promptArchiveTarget(target, config)) };
+      }
       if (own) {
         Object.defineProperty(own.config, '_execution', { value: config._execution, enumerable: false });
         _resolvedConfig = config = own.config;

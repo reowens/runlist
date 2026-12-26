@@ -2,7 +2,7 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
-## Unreleased
+## 0.126.0 — 2026-12-25
 
 - `runlist config set maxPrompts <number>` limits how many saved prompts can wait, in any project, with plans or without. It is separate from planning.
   - Saving past the limit archives the oldest prompt and names it. One that another open session saved is left alone. Held prompts and subagents' handoffs do not count.

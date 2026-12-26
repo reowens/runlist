@@ -3,18 +3,19 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { assertSnapshotCurrent, replaceSnapshot, snapshotFile } from './atomic-mutation.mjs';
 import { assertSettingValue, renderSetting, SETTINGS } from './config-setting.mjs';
+import { HANDOFFS_LINE } from './handoffs-mode.mjs';
 import { promptDirectory, promptRouting } from './new.mjs';
 
 const TRACKING = 'promptTracking';
 const EDITABLE = Object.freeze(Object.keys(SETTINGS));
 const READABLE = Object.freeze([...EDITABLE, 'mode', 'root', 'docsRoots', 'index.path', 'archiveDir', 'promptDirectory']);
-const USAGE = 'Usage: runlist config show [--json] | get <key> [--json] | set promptTracking <untracked|tracked|local> [--json] | set handoffs <single|list> [--json]';
+const USAGE = 'Usage: runlist config show [--json] | get <key> [--json] | set promptTracking <untracked|tracked|local> [--json] | set maxPrompts <number|none> [--archive] [--json]';
 
 function inspectSettings(config) {
   const source = key => config.settingSources?.[key] ?? 'unknown';
   return {
     promptTracking: { value: config.promptTracking, source: config.promptTrackingSource },
-    handoffs: { value: config.handoffs, source: source('handoffs') },
+    maxPrompts: { value: config.maxPrompts, source: source('maxPrompts') },
     mode: { value: config.mode ?? 'plans', source: source('mode') },
     root: { value: config.raw?.root ?? '.', source: source('root') },
     docsRoots: { value: config.docsRoots ?? [config.docsRoot], source: 'derived' },
@@ -34,14 +35,22 @@ function manualSetting(key, configPath) {
   return `Edit ${key === 'index.path' ? 'the index.path property (or legacy readme.path)' : 'the archiveDir export'} in ${file}, then run runlist init --dry-run and runlist check. Existing files are not moved automatically.`;
 }
 
-// One handoff can only be kept where there is at most one: which of several to
-// keep is the user's choice, so the switch waits for it.
-async function assertHandoffsChange(value, config) {
-  if (config.mode !== 'handoffs') throw new Error('handoffs applies to a project that saves handoffs only. This one uses plans, and each plan can have its own handoff. No changes were made.');
-  if (value !== 'single') return;
-  const { pendingSingleHandoffs, severalFromOneCheckout, severalHandoffsMessage } = await import('./single-handoff.mjs');
-  const pending = severalFromOneCheckout(pendingSingleHandoffs(config));
-  if (pending) throw new Error(severalHandoffsMessage(pending, 'Nothing changed', 'one handoff can be kept only when one is left'));
+// The setting's earlier name, for a command written down before it changed.
+const EARLIER = { single: '1', list: 'none' };
+function currentName([action, key, value]) {
+  if (key !== 'handoffs' || action === 'show') return [action, key, value];
+  if (action === 'set' && !Object.hasOwn(EARLIER, value)) throw new Error('handoffs is now maxPrompts: a whole number from 1 up, or none for no limit.');
+  return [action, 'maxPrompts', EARLIER[value]];
+}
+
+// A lower limit than what is waiting archives some of it. Which ones is shown
+// first, and only `--archive` does it.
+async function promptsPastLimit(value, config, archive) {
+  const limit = value === 'none' ? null : Number(value);
+  const { overLimit, overLimitMessage } = await import('./prompt-limit.mjs');
+  const found = overLimit(config, limit);
+  if (found.leave.length && !archive) throw new Error(overLimitMessage(found, limit, config));
+  return found.leave;
 }
 
 function checkSyntax(content, key) {
@@ -73,10 +82,12 @@ function assertRegularConfig(configPath, repoRoot) {
 }
 
 export async function runConfig(argv, config, { dryRun = false, out = process.stdout, testHooks } = {}) {
-  if (argv.filter(arg => arg === '--json').length > 1 || argv.some(arg => arg.startsWith('-') && arg !== '--json')) throw new Error(USAGE);
+  if (argv.filter(arg => arg === '--json').length > 1 || argv.some(arg => arg.startsWith('-') && !['--json', '--archive'].includes(arg))) throw new Error(USAGE);
   const json = argv.includes('--json');
-  const args = argv.filter(arg => arg !== '--json');
-  const [action, key, value] = args;
+  const archive = argv.includes('--archive');
+  const args = argv.filter(arg => !['--json', '--archive'].includes(arg));
+  const [action, key, value] = currentName(args);
+  if (archive && (action !== 'set' || key !== 'maxPrompts')) throw new Error(USAGE);
   if (!['show', 'get', 'set'].includes(action) || args.length !== ({ show: 1, get: 2, set: 3 })[action]) throw new Error(USAGE);
   if (action !== 'show' && !READABLE.includes(key)) throw new Error(`Unsupported config key '${key}'. Readable settings: ${READABLE.join(', ')}. Editable settings: ${EDITABLE.join(', ')}. Edit other exports manually in ${config.configPath ?? 'runlist.config.mjs (create it with runlist setup)'}.`);
   const configPath = config.configPath ?? null;
@@ -93,14 +104,17 @@ export async function runConfig(argv, config, { dryRun = false, out = process.st
   } else {
     assertSettingValue(key, value);
     if (!configPath || !config.configFound || !existsSync(configPath)) throw new Error('No project config found. Run runlist setup before config set.');
-    if (key === 'handoffs') await assertHandoffsChange(value, config);
+    const leaving = key === 'maxPrompts' ? await promptsPastLimit(value, config, archive) : [];
     const file = assertRegularConfig(configPath, configBoundary(config));
     const snapshot = snapshotFile(file);
     checkSyntax(snapshot.content, key);
-    const edit = renderSetting(snapshot.content, key, value);
+    const edit = renderSetting(key === 'maxPrompts' ? snapshot.content.replace(HANDOFFS_LINE, '') : snapshot.content, key, value);
+    if (key === 'maxPrompts') edit.previousValue = config.maxPrompts === null ? 'none' : String(config.maxPrompts);
     checkSyntax(edit.content, key);
     const changed = edit.content !== snapshot.content;
-    result = { action, supportedSettings: EDITABLE, key, previousValue: edit.previousValue, value, source: 'config', configPath, changed, dryRun };
+    result = { action, supportedSettings: EDITABLE, key, previousValue: edit.previousValue, value, source: 'config', configPath, changed, dryRun, ...(key === 'maxPrompts' ? { archived: leaving.map(item => ({ from: item.repoPath, to: null })) } : {}) };
+    // Archived first: a stop before the setting is written leaves the old limit and nothing lost.
+    if (!dryRun && leaving.length) result.archived = (await import('./prompt-limit.mjs')).archivePrompts(leaving, config, { testHooks });
     if (!dryRun && changed) {
       replaceSnapshot(snapshot, edit.content, {
         repoRoot: config.repoRoot,
@@ -122,7 +136,7 @@ export async function runConfig(argv, config, { dryRun = false, out = process.st
     if (action === 'show') {
       for (const [name, entry] of Object.entries(settings)) out.write(`${name}: ${JSON.stringify(entry.value)} (source: ${entry.source}${EDITABLE.includes(name) ? '; editable' : '; read-only'})\n`);
     } else {
-      if (action === 'set') out.write(`${dryRun ? '[dry-run] Would set' : changedLabel(result.changed)} ${key} = ${value}\n`);
+      if (action === 'set') out.write(`${dryRun ? '[dry-run] Would set' : changedLabel(result.changed)} ${key} = ${value}\n${(result.archived ?? []).map(item => (dryRun ? `[dry-run] Would archive: ${item.from}\n` : `Archived: ${item.from} → ${item.to}\n`)).join('')}`);
       out.write(`Effective value${action === 'set' && dryRun ? ' after proposed change' : ''}: ${action === 'set' ? value : JSON.stringify(setting.value)}\n`);
       out.write(`Source: ${action === 'set' ? 'config' : setting.source}\n`);
     }

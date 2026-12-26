@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { gitAnswer, spawnGit } from './git-process.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
 import { isGitIgnored } from './git.mjs';
 
@@ -35,7 +36,7 @@ export function summarizePlanChanges(requests, config, { runGit = spawnSync, sta
   const query = args => {
     if (!paths.length) return null;
     try {
-      const result = runGit('git', args, { cwd: config.repoRoot, encoding: 'utf8', timeout: 750, maxBuffer: 256 * 1024 });
+      const result = gitAnswer(runGit('git', args, { cwd: config.repoRoot, encoding: 'utf8', timeout: 750, maxBuffer: 256 * 1024 }));
       return !result.error && result.status === 0 ? result.stdout : null;
     } catch { return null; }
   };
@@ -72,7 +73,7 @@ export function summarizePlanChanges(requests, config, { runGit = spawnSync, sta
 }
 
 function git(args, repoRoot) {
-  const result = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
+  const result = spawnGit(args, { cwd: repoRoot, encoding: 'utf8' });
   if (result.error || result.status !== 0) return null;
   return result.stdout;
 }

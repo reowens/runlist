@@ -1,7 +1,7 @@
 import { closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { spawnGit } from './git-process.mjs';
 import { createFileExclusive, withPathLocks } from './atomic-mutation.mjs';
 import { locateConfig, resolveConfig } from './config.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
@@ -85,7 +85,7 @@ function holdsPlans(top) {
   const isPlan = file => asString(parseSimpleFrontmatter(extractFrontmatter(read(file) ?? '').frontmatter ?? '').type) === 'plan';
   const usual = ['plans', 'docs/plans'].map(name => path.join(top, ...name.split('/')));
   if (usual.some(folder => promptFiles(folder, null).some(file => isPlan(path.join(folder, file))))) return true;
-  const found = spawnSync('git', ['grep', '--no-color', '--untracked', '--no-exclude-standard', '-lzE', '^type:.*plan', '--', ':(glob)**/*.md', ':(exclude,glob)**/node_modules/**'], { cwd: top, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const found = spawnGit(['grep', '--no-color', '--untracked', '--no-exclude-standard', '-lzE', '^type:.*plan', '--', ':(glob)**/*.md', ':(exclude,glob)**/node_modules/**'], { cwd: top, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   // 1 is nothing found. Without an answer, leave the main checkout alone.
   if (found.status !== 0 && found.status !== 1) return true;
   return (found.stdout ?? '').split('\0').filter(Boolean).some(file => isPlan(path.join(top, file)));
@@ -105,7 +105,7 @@ function currentBranch(gitDir) {
   const branch = /^ref: refs\/heads\/(.+?)\s*$/.exec(read(path.join(gitDir, 'HEAD')) ?? '')?.[1] ?? null;
   // A repository with the reftable format keeps a placeholder there.
   if (branch !== '.invalid') return branch;
-  return spawnSync('git', ['--git-dir', gitDir, 'symbolic-ref', '--short', '-q', 'HEAD'], { encoding: 'utf8' }).stdout?.trim() || null;
+  return spawnGit(['--git-dir', gitDir, 'symbolic-ref', '--short', '-q', 'HEAD'], { encoding: 'utf8' }).stdout?.trim() || null;
 }
 
 /** This worktree's id, made on its first save. */
@@ -154,6 +154,25 @@ export function originLabel(origin, config) {
   const gone = worktreeFolder(config.checkout?.main ?? config.repoRoot, origin.id) ? '' : ', worktree deleted';
   return `${origin.branch ? `branch ${origin.branch}` : 'a worktree without a branch'}${gone}`;
 }
+
+/**
+ * In the main folder, the newest handoff saved in a worktree when it is newer
+ * than the folder's own: work often moves to a worktree and comes back here, so
+ * the user says which is meant. Null when this checkout's own is the one to
+ * take, which it always is in a worktree. `items` carry `origin` and `savedAt`.
+ */
+export function newerElsewhere(items, config) {
+  if (config.checkout || config.onOwnBranch) return null;
+  const newest = list => list.reduce((best, item) => (!best || savedAfter(item.savedAt, best.savedAt) ? item : best), null);
+  const own = newest(items.filter(item => savedHere(item.origin, config)));
+  const other = newest(items.filter(item => item.savedAt && !savedHere(item.origin, config)));
+  if (!own || !other) return null;
+  // A date without a time cannot say which of two on one day came first.
+  const sameDay = [own, other].some(item => String(item.savedAt ?? '').length <= 10) && String(own.savedAt ?? '').slice(0, 10) === other.savedAt.slice(0, 10);
+  return sameDay || savedAfter(other.savedAt, own.savedAt) ? other : null;
+}
+
+const savedAfter = (a, b) => (Date.parse(a ?? '') || 0) > (Date.parse(b ?? '') || 0);
 
 /** For JSON output: where a prompt was saved, and whether that is this checkout. */
 export function originDetails(source, config) {
@@ -208,7 +227,7 @@ function folderOf(gitDir) {
 }
 
 function hasBranch(main, branch) {
-  return spawnSync('git', ['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: main, stdio: 'ignore' }).status === 0;
+  return spawnGit(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: main, stdio: 'ignore' }).status === 0;
 }
 
 /**
@@ -276,7 +295,7 @@ function promptsInWorktree(config, promptFolder) {
   const shared = new Set([promptFolder, path.join(promptFolder, config.archiveDir)].flatMap(folder => promptFiles(folder, config.archiveDir).map(name => promptKey(read(path.join(folder, name)) ?? ''))));
   const own = found.filter(item => !shared.has(promptKey(item.source)));
   if (!own.length) return nothing;
-  const listed = spawnSync('git', ['ls-files', '-z', '--full-name', '--', ...own.map(item => item.file)], { cwd: worktree, encoding: 'utf8' });
+  const listed = spawnGit(['ls-files', '-z', '--full-name', '--', ...own.map(item => item.file)], { cwd: worktree, encoding: 'utf8' });
   // Without an answer from Git, none is known to be safe to move.
   if (listed.status !== 0) return nothing;
   const known = new Set(listed.stdout.split('\0').filter(Boolean));
@@ -389,7 +408,7 @@ function promptAtPath(config, promptFolder, arg, waitingHere) {
   }
   for (const { file, shared } of path.isAbsolute(arg) ? [] : paths) {
     const inGit = path.relative(worktree, file).split(path.sep).join('/');
-    const committed = existsSync(shared) && spawnSync('git', ['show', `HEAD:${inGit}`], { cwd: worktree, encoding: 'utf8' });
+    const committed = existsSync(shared) && spawnGit(['show', `HEAD:${inGit}`], { cwd: worktree, encoding: 'utf8' });
     if (!committed || committed.status !== 0 || promptKey(committed.stdout) === promptKey(read(shared) ?? '')) continue;
     const origin = promptOrigin(read(shared) ?? '');
     if (!savedHere(origin, config)) die(`File not found: ${arg}. This branch's own handoff of that name is no longer there.\nThe one in the project's main folder is another handoff (${originLabel(origin, config)}). To use that one, name it by its full path:\n  ${shared}`);
@@ -403,9 +422,10 @@ function promptAtPath(config, promptFolder, arg, waitingHere) {
  * null. `files` are the places in `argv` that name files, and `picks` is a verb
  * that takes the next one by itself.
  * `changes` is a command that writes: one committed in the root prompts/ an
- * older runlist used, where nothing is written any more, moves first.
+ * older runlist used, where nothing is written any more, moves first. With
+ * `dryRun` nothing moves, and `moves` says what would.
  */
-export async function committedPromptCommand(config, promptFolder, argv, { files, picks = false, changes = false }) {
+export async function committedPromptCommand(config, promptFolder, argv, { files, picks = false, changes = false, dryRun = false }) {
   // One an older runlist left has moved by now, unless the command changes nothing.
   const { left, committed } = promptsInWorktree(config, promptFolder);
   const args = [...argv];
@@ -435,16 +455,35 @@ export async function committedPromptCommand(config, promptFolder, argv, { files
   // One committed in the root prompts/ is read there.
   const legacy = path.join(worktree, LEGACY_PROMPT_DIR);
   const inLegacy = file.startsWith(legacy + path.sep) && !samePath(legacy, path.join(worktree, path.relative(config.checkout.main, promptFolder)));
-  if (inLegacy && changes) {
-    const wanted = new Set([...args, file]);
-    const moved = new Map((await bringPrompts(config, () => promptsInWorktree(config, promptFolder).committed.filter(item => wanted.has(item.file) && item.file.startsWith(legacy + path.sep)))).map(item => [item.source, item.target]));
+  const wanted = new Set([...args, file]);
+  const toMove = items => items.filter(item => wanted.has(item.file) && item.file.startsWith(legacy + path.sep));
+  if (inLegacy && changes && !dryRun) {
+    const moved = new Map((await bringPrompts(config, () => toMove(promptsInWorktree(config, promptFolder).committed))).map(item => [item.source, item.target]));
     return moved.has(file) ? { config, args: args.map(arg => moved.get(arg) ?? arg), file: moved.get(file) } : null;
   }
   const branch = inLegacy
     ? await resolveConfig(process.cwd(), path.join(worktree, CONFIG_FILENAMES[0]), { anchor: worktree, exports: { mode: 'handoffs', root: LEGACY_PROMPT_DIR, promptTracking: 'untracked' } })
     : await resolveConfig(process.cwd(), config.configPath && existsSync(config.configPath) ? config.configPath : undefined, { anchor: worktree });
   branch.onOwnBranch = true;
-  return { config: branch, args, file };
+  // Everything an older runlist left here moves before the one that is named.
+  return { config: branch, args, file, moves: inLegacy && changes ? plannedMoves([...left, ...toMove(committed)], promptFolder) : [] };
+}
+
+// Where a prompt named `name` can go in the shared folder without replacing another.
+function freeTarget(promptFolder, name, taken = new Set()) {
+  const wanted = path.join(promptFolder, name);
+  let target = wanted;
+  for (let n = 2; existsSync(target) || taken.has(target); n++) target = `${wanted.slice(0, -'.md'.length)}-${n}.md`;
+  return target;
+}
+
+function plannedMoves(items, promptFolder) {
+  const taken = new Set();
+  return items.map(({ name, file }) => {
+    const target = freeTarget(promptFolder, name, taken);
+    taken.add(target);
+    return { source: file, target };
+  });
 }
 
 /** Move the prompts `list` names to the main checkout, marked as this worktree's. Returns `{ name, source, target }` for each. */
@@ -454,9 +493,7 @@ function movePrompts(config, promptFolder, stamp, list) {
   return withPathLocks([path.join(config.repoRoot, STATE_DIR, 'left-prompts')], { repoRoot: config.repoRoot }, () => {
     const folders = new Set();
     const moved = list().map(({ name, file, source }) => {
-      const wanted = path.join(promptFolder, name);
-      let target = wanted;
-      for (let n = 2; existsSync(target); n++) target = `${wanted.slice(0, -'.md'.length)}-${n}.md`;
+      const target = freeTarget(promptFolder, name);
       mkdirSync(path.dirname(target), { recursive: true });
       createFileExclusive(target, stamp(source), { repoRoot: config.checkout.main });
       // Written there first; removed here only if nothing changed it meanwhile.

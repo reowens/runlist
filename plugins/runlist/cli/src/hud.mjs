@@ -12,10 +12,10 @@ import { compareVersions } from './update.mjs';
 import { findOwnedPlan } from './baton.mjs';
 import { listOwnedPlans, surveyOwnershipClaims } from './pickup.mjs';
 import { handoffNotDoneLine, pendingHandoffsForSession } from './handoff-record.mjs';
-import { actionablePromptStatuses, comparePromptDocs } from './status-metadata.mjs';
+import { actionablePromptStatuses, comparePromptDocs, promptSavedAt } from './status-metadata.mjs';
 import { isWaitingHandoff, keepsOneHandoff } from './handoffs-scope.mjs';
 import { handoffsAnchor, isHandoffsMode } from './handoffs-mode.mjs';
-import { originDetails, originLabel, otherSavedLines, promptOrigin, promptsLeftInWorktree, promptsOnBranch, savedHere } from './worktree-handoffs.mjs';
+import { newerElsewhere, originDetails, originLabel, otherSavedLines, promptOrigin, promptsLeftInWorktree, promptsOnBranch, savedHere } from './worktree-handoffs.mjs';
 
 export { actionablePromptStatuses } from './status-metadata.mjs';
 
@@ -42,7 +42,7 @@ export function detectVersionDrift(env = process.env) {
     const cmp = compareVersions(pluginVersion, pkg.version);
     if (cmp === null || cmp === 0) return null;
     if (cmp < 0) return `runlist plugin ${pluginVersion} is behind the CLI ${pkg.version} — run \`runlist update\` then restart.`;
-    return `runlist CLI ${pkg.version} is behind the plugin ${pluginVersion} — run \`runlist update\` (or npm i -g runlist).`;
+    return `runlist CLI ${pkg.version} is behind the plugin ${pluginVersion} — run \`runlist update\` (or npm i -g runlist@latest).`;
   } catch {
     return null;
   }
@@ -437,12 +437,15 @@ export function repoBatonDefinition(config) {
 
 const draftSteps = filled => `It writes a draft from the project's template, with ${filled} filled in, and changes nothing else. Fill in every part of that file, then run the save command it prints. Keep working material at durable repo-relative paths.`;
 const DRAFT = draftSteps('the plan and any older handoff for it');
-const BATON_TAIL = 'Baton prints the prompt name it saved as its last line; tell the user that name. No `--help` needed.';
+const BATON_TAIL = 'Baton prints the prompt name it saved as its last line; tell the user that name, and that saying "pick up where we left off" in a new session resumes it. No `--help` needed.';
+// The plugin's commands may run Runlist without asking the user each time; the
+// same `runlist` line run on its own may not.
+const runBaton = () => hasPluginCommand('baton') ? 'Load the `runlist:baton` skill first, before any runlist command: with it a save does not ask the user at every step. Then run' : 'Run';
 
 // Handoffs only — a repository with no config yet, or one in handoffs mode —
 // has no plans, so the form is always a name the session picks itself.
 export function buildHandoffsOnlyContext(config, { firstHandoff = false, askFolder = null } = {}) {
-  const command = `Run \`runlist baton --start <slug>\`, choosing a short slug that names the work (it saves as resume-<slug>). ${draftSteps('any older handoff of that name')}`;
+  const command = `${runBaton()} \`runlist baton --start <slug>\`, choosing a short slug that names the work (it saves as resume-<slug>). ${draftSteps('any older handoff of that name')}`;
   const first = firstHandoff ? ' There is no runlist config here yet: baton also sets one up for handoffs (runlist.config.mjs, prompts in docs/prompts/) unless it finds runlist documents saved before setup, and prints what it did; relay that.'
     : askFolder ? ` This folder is not a Git repository, so baton refuses until it is set up. Ask the user once, "Save your place in ${askFolder}?", and on a yes run \`runlist setup --handoffs --yes\` there before saving. If they name another folder, do both there.`
       : keepsOneHandoff(config) ? ' This project keeps one saved handoff: baton archives the one waiting and names it. If it refuses because another open session saved that one, ask the user before `--replace`.' : '';
@@ -466,13 +469,13 @@ export function buildHandoffContext(config) {
   let command;
   if (ownedPaths.length === 1) {
     who = `this session owns ${ownedPaths[0]}.`;
-    command = `Run \`runlist baton --start\`. ${DRAFT} Saving releases the plan to active (add \`--status paused|awaiting|partial|blocked\` and \`--note "why"\` if that fits better). ${done} \`runlist baton --done --next-step "<next move>"\`.`;
+    command = `${runBaton()} \`runlist baton --start\`. ${DRAFT} Saving releases the plan to active (add \`--status paused|awaiting|partial|blocked\` and \`--note "why"\` if that fits better). ${done} \`runlist baton --done --next-step "<next move>"\`.`;
   } else if (ownedPaths.length > 1) {
     who = `this session owns ${ownedPaths.length} plans (${ownedPaths.join(', ')}), so name the one to hand off.`;
-    command = `Run \`runlist baton --start <plan-file>\`. ${DRAFT} ${done} \`runlist baton --done <plan-file> --next-step "<next move>"\`.`;
+    command = `${runBaton()} \`runlist baton --start <plan-file>\`. ${DRAFT} ${done} \`runlist baton --done <plan-file> --next-step "<next move>"\`.`;
   } else {
     who = 'this session owns no plan.';
-    command = `Run \`runlist baton --start <slug>\`, a few words naming the work (it saves as resume-<slug>), or \`runlist baton --start <plan-file>\` to hand off a plan by path. ${DRAFT}`;
+    command = `${runBaton()} \`runlist baton --start <slug>\`, a few words naming the work (it saves as resume-<slug>), or \`runlist baton --start <plan-file>\` to hand off a plan by path. ${DRAFT}`;
   }
   const tail = BATON_TAIL;
   const definition = repoBatonDefinition(config);
@@ -522,12 +525,18 @@ export function savedPromptsLine(config, prompts, { pickup = false } = {}) {
   const items = prompts.map(repoPath => {
     let source = '';
     try { source = readFileSync(path.resolve(config.repoRoot, repoPath), 'utf8'); } catch { /* gone since it was listed */ }
-    return { repoPath, origin: promptOrigin(source) };
+    const fm = parseSimpleFrontmatter(extractFrontmatter(source).frontmatter ?? '');
+    return { repoPath, origin: promptOrigin(source), savedAt: promptSavedAt({ created: asString(fm.created), updated: asString(fm.updated) }), waiting: isWaitingHandoff(path.basename(repoPath), source) };
   });
   const elsewhere = items.filter(item => !savedHere(item.origin, config));
   if (!elsewhere.length) return pendingPromptsLine(prompts, options);
   const own = items.filter(item => savedHere(item.origin, config)).map(item => item.repoPath);
   const n = elsewhere.length;
+  const newer = own.length === 1 ? newerElsewhere(items.filter(item => item.waiting), config) : null;
+  if (newer) {
+    const name = item => path.basename(item, '.md');
+    return `${n + 1} saved handoffs: ${name(own[0])} was saved in this folder, and ${name(newer.repoPath)} (${originLabel(newer.origin, config)}) is newer. ${pickup ? 'If the user is asking to resume saved work, ask' : 'When the user asks to resume, ask'} which one, then \`runlist use <name>\`.`;
+  }
   if (own.length) return `${pendingPromptsLine(own, options)} ${n} more ${n === 1 ? 'is' : 'are'} saved in other checkouts of this project; \`runlist prompts\` lists ${n === 1 ? 'it' : 'them'}.`;
   if (n === 1) return `${pendingPromptsLine([elsewhere[0].repoPath], options)} It was saved in another checkout of this project (${originLabel(elsewhere[0].origin, config)}).`;
   const names = elsewhere.slice(0, 5).map(item => `${path.basename(item.repoPath, '.md')} (${originLabel(item.origin, config)})`).join(', ');
@@ -548,12 +557,13 @@ export function pendingPromptsLine(prompts, { pickup = false, planning = true, s
   const n = prompts.length;
   if (single && n === 1) {
     const name = path.basename(prompts[0], '.md');
-    return pickup ? `If the user is asking to resume saved work: \`runlist use ${name}\` resumes the saved handoff (archives it and prints it).`
-      : `1 saved handoff (${name}): resume it only when the user asks (\`runlist use ${name}\` resumes it, \`runlist prompts show ${name}\` peeks).`;
+    const skill = hasPluginCommand('pickup') ? 'load the `runlist:pickup` skill first, so that it does not ask the user again; then ' : '';
+    return pickup ? `If the user is asking to resume saved work: ${skill}\`runlist use ${name}\` resumes the saved handoff (archives it and prints it).`
+      : `1 saved handoff (${name}): resume it only when the user asks (${skill}\`runlist use ${name}\` resumes it, \`runlist prompts show ${name}\` peeks).`;
   }
   if (pickup) {
     const names = n <= 5 ? ` (${prompts.join(', ')})` : '';
-    const entry = hasPickupCommand() ? '`/runlist:pickup` or `runlist use <name>`' : '`runlist use <name>`';
+    const entry = hasPluginCommand('pickup') ? '`/runlist:pickup` or `runlist use <name>`' : '`runlist use <name>`';
     const effect = planning ? 'archives the prompt and claims its linked plan' : 'archives the prompt and prints it';
     return `If the user is asking to resume saved work: ${n} pending prompt${n === 1 ? '' : 's'}${names}; ${entry} consumes one (${effect}).${n > 1 ? ' Ask which one; never consume the oldest by default.' : ''}`;
   }
@@ -564,11 +574,11 @@ function isRunlistRepo(config) {
   return Boolean(config?.configFound);
 }
 
-function hasPickupCommand() {
+function hasPluginCommand(name) {
   // Codex also exports CLAUDE_PLUGIN_ROOT for compatible hooks, but its plugin
   // has no slash commands. Offer the command only when it is actually shipped.
   const root = process.env.CLAUDE_PLUGIN_ROOT;
-  return Boolean(root?.trim() && existsSync(path.join(root, 'commands', 'pickup.md')));
+  return Boolean(root?.trim() && existsSync(path.join(root, 'commands', `${name}.md`)));
 }
 
 // Directory entries only: any Markdown file is history, including held and
@@ -583,7 +593,7 @@ function handoffIntroLine(config, hud) {
     if (existsSync(dir) && readdirSync(dir, { withFileTypes: true, recursive: true })
       .some(entry => entry.isFile() && entry.name.endsWith('.md'))) return null;
   } catch { return null; } // Unreadable history cannot establish a fresh repo.
-  const pickup = hasPickupCommand()
+  const pickup = hasPluginCommand('pickup')
     ? '/runlist:pickup resumes it next time' : 'the next session lists saved handoffs at start';
   return `[runlist] Handoffs: say "baton" to save where you are before you stop; ${pickup}.`;
 }

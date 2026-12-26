@@ -1,6 +1,6 @@
-import { spawnSync } from 'node:child_process';
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { spawnGit } from './git-process.mjs';
 import { buildIndex, parseDocFile, resolveDocArg } from './index.mjs';
 import { filesWithRecords, inRecordDir, recordDirsOf } from './record-dirs.mjs';
 import { resolveBodyLinkTarget } from './body-link.mjs';
@@ -50,7 +50,7 @@ const rel = (abs, config) => toRepoPath(abs, config.repoRoot);
 const archiveDirOf = config => config.archiveDir ?? 'archived';
 
 function git(args, repoRoot, { timeout = GIT_TIMEOUT_MS } = {}) {
-  const r = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout });
+  const r = spawnGit(args, { cwd: repoRoot, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout });
   if (r.error?.code === 'ETIMEDOUT') return { out: null, timedOut: true };
   if (r.error || r.status !== 0) return { out: null, timedOut: false };
   return { out: r.stdout, timedOut: false };

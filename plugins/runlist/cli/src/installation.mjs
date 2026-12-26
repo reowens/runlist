@@ -34,7 +34,7 @@ function executable(name, env, { cwd = process.cwd(), runnable = false, accept =
 // This process is the copy the Claude Code plugin carries (plugins/runlist/cli).
 export const runsFromClaudePlugin = path.basename(packageRoot) === 'cli' && isPluginBin(packageRoot);
 
-export const PERSISTENT_CLI_WARNING = 'Codex and OpenCode need a globally installed `runlist` on PATH; their hooks will not run without one. A temporary npx/one-shot copy does not count; run `npm install -g runlist`, then restart/reload the host.';
+export const PERSISTENT_CLI_WARNING = 'Codex and OpenCode need a globally installed `runlist` on PATH; their hooks will not run without one. A temporary npx/one-shot copy does not count; run `npm install -g runlist@latest`, then restart/reload the host.';
 
 export function isOneShotCliPath(file) {
   const value = file.replace(/\\/g, '/');

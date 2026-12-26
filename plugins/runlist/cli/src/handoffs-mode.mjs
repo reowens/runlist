@@ -2,6 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSy
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import { gitAnswer } from './git-process.mjs';
 import { locateConfig, resolveConfig } from './config.mjs';
 import { createFileExclusive, inspectTransactions, MutationConflictError, recoverAbandonedTransactions, withPathLocks } from './atomic-mutation.mjs';
 import { extractFrontmatter, parseSimpleFrontmatter } from './frontmatter.mjs';
@@ -44,22 +45,22 @@ export function readsAsHandoffsOnly(located) {
   catch { return false; }
 }
 
-// What the config says about how many handoffs wait at once. Generated with its
-// comment, so turning planning on can take both out again.
-const KEEPS_ONE = `// One saved handoff is kept: saving again archives the last. 'list' keeps each one.
-export const handoffs = 'single';
-`;
-const HANDOFFS_LINE = /^(?:\/\/ One saved handoff is kept:[^\n]*\r?\n)?export const handoffs = (['"])(?:single|list)\1;?[ \t]*(?:\r?\n|$)/m;
+// How many saved prompts wait at once: the same setting with planning on or off,
+// so turning planning on or off keeps the line.
+export const MAX_PROMPTS_COMMENT = '// How many saved prompts can wait. Saving past it archives the oldest; no line keeps them all.';
+const maxPromptsSource = limit => (limit === null ? '' : `${MAX_PROMPTS_COMMENT}\nexport const maxPrompts = ${limit};\n`);
+// How earlier versions wrote it.
+export const HANDOFFS_LINE = /^(?:\/\/ One saved handoff is kept:[^\n]*\r?\n)?export const handoffs = (['"])(?:single|list)\1;?[ \t]*(?:\r?\n|$)/m;
 
-/** `handoffs: 'list'` leaves the key out, which is what no key means. */
-export function handoffsConfigSource(promptTracking = 'untracked', handoffs = 'single') {
+/** No limit (null) leaves the key out, which is what no key means. */
+export function handoffsConfigSource(promptTracking = 'untracked', maxPrompts = 1) {
   return `// runlist.config.mjs — settings for this project's saved handoffs.
 // Planning is off: runlist only manages the prompts in ${PROMPT_DIR}/.
 // \`runlist setup\` turns planning on (adds plans and an index; prompts stay put).
 export const mode = 'handoffs';
 export const root = '${PROMPT_DIR}';
 export const promptTracking = '${promptTracking}';
-${handoffs === 'single' ? KEEPS_ONE : ''}`;
+${maxPromptsSource(maxPrompts)}`;
 }
 
 // The Git toplevel, found the same way config discovery finds a repo root (a
@@ -120,11 +121,9 @@ function samePath(a, b) {
 // Only when Git says the working directory is inside a worktree whose top is
 // that same folder does the config go there.
 export function verifyGitWorktree(cwd, top, run = spawnSync) {
-  const result = run('git', ['rev-parse', '--is-inside-work-tree', '--show-toplevel', '--absolute-git-dir'], { cwd, encoding: 'utf8' });
+  const result = gitAnswer(run('git', ['rev-parse', '--is-inside-work-tree', '--show-toplevel', '--absolute-git-dir'], { cwd, encoding: 'utf8' }));
   const [inside, gitTop, gitDir] = (result.stdout ?? '').split(/\r?\n/);
-  // In Codex's sandbox Git runs and answers, and Node reports EPERM as well:
-  // an answer counts.
-  if (result.error && result.status !== 0) return { refusal: `Could not run git to confirm this is a project (${result.error.message}), so nothing was saved. Run \`runlist setup\` to configure this folder.` };
+  if (result.error) return { refusal: `Could not run git to confirm this is a project (${result.error.message}), so nothing was saved. Run \`runlist setup\` to configure this folder.` };
   if (result.status !== 0 || inside !== 'true') {
     const overridden = process.env.GIT_DIR || process.env.GIT_WORK_TREE ? ' GIT_DIR or GIT_WORK_TREE is set and may point elsewhere.' : '';
     return { refusal: `This is not inside a Git working tree (a bare repository, a \`.git\` folder, or a broken \`.git\` file), so there is no project to save a handoff in.${overridden} Run this from your project's working tree, or run \`runlist setup\` to configure a folder.` };
@@ -213,7 +212,9 @@ function setupLine(created, dryRun, checkout = null) {
   }
   return dryRun
     ? `[dry-run] Would set up runlist for handoffs here (${where}). Planning stays off; \`runlist setup\` turns it on.`
-    : `Set up runlist for handoffs here (${where}). Planning is off; \`runlist setup\` turns it on.\nCommit runlist.config.mjs to share this with everyone on the project. The saved notes can stay out of commits.`;
+    : `Set up runlist for handoffs here (${where}). Planning is off; \`runlist setup\` turns it on.\n${process.env.CLAUDE_CODE_REMOTE === 'true'
+      ? 'This cloud session works on a temporary copy: commit and push runlist.config.mjs and the saved note, or both are lost with it.'
+      : 'Commit runlist.config.mjs to share this with everyone on the project. The saved notes can stay out of commits.'}`;
 }
 
 /**
@@ -279,10 +280,10 @@ export async function planHandoffsConfig(cwd, config, { home, dryRun = false, ou
   const carry = await planCarry(before, proposed);
   if (carry.outstanding.length) die(carryRefusal(carry.outstanding));
   const moved = carry.moves.map(({ from, to }) => ({ from, to }));
-  const handoffs = await hasWaitingHandoffs(proposed, carry, promptDir) ? 'list' : 'single';
-  proposed.handoffs = handoffs;
+  const maxPrompts = await hasWaitingHandoffs(proposed, carry, promptDir) ? null : 1;
+  proposed.maxPrompts = maxPrompts;
   const created = { config: HANDOFFS_CONFIG_FILE, promptDirectory: PROMPT_DIR, moved, created: false };
-  return { top, cwd, checkout, promptRoot: PROMPT_DIR, promptDir, configPath, source: handoffsConfigSource(promptTracking, handoffs), config: proposed,
+  return { top, cwd, checkout, promptRoot: PROMPT_DIR, promptDir, configPath, source: handoffsConfigSource(promptTracking, maxPrompts), config: proposed,
     carry, created, promptDirExists: isDirectory(promptDir), dryRunLine: setupLine(created, true, checkout) };
 }
 
@@ -520,16 +521,16 @@ export function planHandoffsUpgrade(config) {
       () => '// runlist.config.mjs — document management configuration (planning turned on by `runlist setup`).\n')
     .replace(modeLine, () => "export const mode = 'plans';")
     .replace(rootLine, () => `export const root = ${rootSource};`)
-    // Each plan can have its own handoff, so a project that plans keeps the list.
-    .replace(HANDOFFS_LINE, () => '');
+    // An earlier version's `handoffs` line has no meaning beside plans.
+    .replace(HANDOFFS_LINE, () => (/^export const maxPrompts\b/m.test(source) ? '' : maxPromptsSource(config.maxPrompts)));
   const index = { path: indexPath, startMarker: '<!-- GENERATED:runlist:start -->', endMarker: '<!-- GENERATED:runlist:end -->', archivedLimit: 8 };
-  const overrides = { mode: 'plans', root, handoffs: 'list' };
+  const overrides = { mode: 'plans', root, handoffs: 'list', maxPrompts: config.maxPrompts };
   if (!/^export const index\b/m.test(content)) {
     content += `\nexport const index = {\n  path: ${jsLiteral(indexPath)},\n  startMarker: '${index.startMarker}',\n  endMarker: '${index.endMarker}',\n  archivedLimit: 8,\n};\n`;
     overrides.index = index;
   }
   checkUpgradedConfig(content, { root, indexPath: overrides.index ? indexPath : null }, config.configPath);
-  return { source, content, overrides, root, promptRoot, indexPath };
+  return { source, content, overrides, root, promptRoot, indexPath, maxPrompts: config.maxPrompts };
 }
 
 // Plain path characters stay in the single quotes the rest of the file uses;
@@ -556,7 +557,7 @@ export function checkUpgradedConfig(content, expected, configPath) {
   let root;
   try { root = readLiteral(roots[0][1]); } catch (err) { fail(err.message); }
   if (JSON.stringify(root) !== JSON.stringify(expected.root)) fail(`root reads back as ${JSON.stringify(root)}`);
-  if (/^export const handoffs\b/m.test(content)) fail('handoffs is still set, and planning keeps the list');
+  if (/^export const handoffs\b/m.test(content)) fail('handoffs is still set, and has no meaning beside plans');
   if (expected.indexPath) {
     const index = /^ {2}path: (.*),$/m.exec(content.slice(content.lastIndexOf('export const index')));
     let indexPath;

@@ -15,6 +15,26 @@ It needs Node.js 22 or newer and runs on Mac, Windows and Linux. (It was called
 dotmd before.)
 On Windows, the Claude Code plugin also needs [Git for Windows](https://git-scm.com/downloads/win).
 
+## Do you need it?
+
+Claude Code can already carry on by itself, and often that is enough:
+
+- **To go back to the same conversation on the same computer,** run
+  `claude --continue` for the last one in that folder, or `claude --resume` to
+  choose. The conversation comes back (a very long one comes back partly as a
+  summary). Claude Code keeps conversations for
+  [30 days](https://code.claude.com/docs/en/sessions) unless you change that.
+- **To have Claude remember preferences, decisions and ongoing work,** use its
+  [memory](https://code.claude.com/docs/en/memory). It is on by default. Claude
+  saves what it thinks will be useful, and anything you ask it to remember, in your
+  home folder on that computer.
+
+Runlist is for starting a new conversation that knows where the work stands. You
+ask for one note about this piece of work, with the next step in it. It is a file
+in the project: you can read it and correct it, it does not expire, and Git can take
+it to another computer or another person. It holds only what was written down, not
+the conversation.
+
 ## Handoffs in 3 steps
 
 A saved note is called a *handoff*; the command that saves one is `baton`.
@@ -33,29 +53,58 @@ There is no setup step.
    plugins** (or **Plugins**, then **Browse plugins**). Choose **Add marketplace**,
    enter `reowens/runlist`, and install **runlist** from the list.
 
-   Then start a new session. The plugin brings its own copy of `runlist`; it needs
-   [Node.js](https://nodejs.org) 22 or newer, and says so when a session starts
-   without it. `npm install -g runlist` is only for running `runlist` in your own
-   terminal. A copy installed that way is the one Claude uses too.
+   Then start a new session, or run `/reload-plugins` in one that is already open.
+   The plugin brings its own copy of `runlist`; it needs [Node.js](https://nodejs.org)
+   22 or newer, and says so when a session starts without it. To run
+   `runlist` in your own terminal as well, use `npm install -g runlist@latest`. A copy
+   installed that way is the one Claude uses too.
 
-   Terminal sessions, Claude Desktop's **Code** tab (local sessions) and VS Code
-   read the same plugin settings, so one install covers them all. It covers
-   every project because it installs at user scope, the default; a
-   `--scope project` or `--scope local` install covers only that project. Start
-   a new session afterwards, or run `/reload-plugins` in one that is already open.
+   One install covers every project on this computer, in terminal sessions, Claude
+   Desktop's **Code** tab (local sessions) and VS Code. Installing with
+   `--scope project` or `--scope local` covers only that project.
 
    The `claude` command comes with the Claude Code CLI
    ([install it](https://code.claude.com/docs/en/setup)). If it is missing,
-   `npx runlist install claude` prints these same commands and where to get it.
-   The plugin browser is not available in cloud or WSL sessions.
-2. **Stop with a handoff.** In a Claude Code session in your project's Git
-   repository (terminal or Desktop's Code tab), say "baton" or "save where we
-   are", or type `/runlist:baton`. Claude may ask before it uses Runlist or saves the
-   note; allow it. The first handoff in a project also writes a small
+   `npx runlist@latest install claude` prints these same commands and where to get it.
+   The plugin browser is not available in cloud or WSL sessions; for those, see
+   [Where Runlist works](#where-runlist-works).
+2. **Stop with a handoff.** In a Claude Code session in your project's folder
+   (terminal or Desktop's Code tab), say "baton" or "save where we
+   are", or type `/runlist:baton`. Claude may ask before it uses Runlist, or before
+   it writes a draft in a temporary folder; allow it. The folder does not have to use
+   Git: without it, Claude asks once whether to save there. The first handoff in a project also writes a small
    `runlist.config.mjs`. Runlist keeps one saved place in `docs/prompts/`: saving
    again replaces it and archives the old one.
 3. **Pick it up next time.** In a new session, type `/runlist:pickup` or say "pick up
    where we left off".
+
+### Check that it works
+
+- **After installing,** type `/runlist:` in a new session. The menu shows Runlist's
+  commands, such as `/runlist:baton`. In a terminal,
+  `claude plugin list` shows `runlist@runlist` with `Status: ✔ enabled`.
+- **When a session starts,** you see nothing new. Runlist tells Claude about a
+  waiting note, not you.
+- **After you save,** the command Claude ran prints this, and the note is in
+  `docs/prompts/`:
+
+  ```text
+  Saved your place: checkout-totals
+  Next time, say "pick up where we left off" in this folder.
+  ```
+
+- **To see what is waiting,** ask "What handoffs are waiting?" Claude runs
+  `runlist prompts`, which prints:
+
+  ```text
+  1 handoff waiting
+
+  TODAY
+    resume-checkout-totals
+      Add the discount line to the checkout totals test.
+  ```
+
+### What to commit
 
 After the first handoff, `git status` shows `runlist.config.mjs` and
 `docs/prompts/` as untracked (just `docs/` when that folder is new). Commit the
@@ -63,6 +112,11 @@ config so everyone gets handoffs. Leave the prompts out of commits: the config
 sets `promptTracking: 'untracked'`, which recommends that but does not ignore
 them, so stage files by name rather than with `git add -A`. The local `.runlist/`
 folder hides itself with its own `.gitignore`.
+
+**In a cloud session, commit the handoff and push it.** The session works on a
+temporary copy of your project, and a handoff that is not pushed is lost with it.
+The same goes for a handoff you want on another computer. See
+[Where Runlist works](#where-runlist-works).
 
 Planning is optional: when you want plans, docs and an index, run `runlist
 setup` in the project (see the [beginner setup guide](GETTING_STARTED.md)). It
@@ -88,9 +142,8 @@ handoffs live in `docs/prompts/`.
 
 What works:
 
-- Saving: say "baton" or "save where we are", or type `/runlist:baton`.
-- Picking up: `/runlist:pickup`, or `runlist use [<name>]` in a session, consumes a
-  handoff (archives it and prints it).
+- Saving and picking up, as above. Picking up archives the handoff. In a terminal,
+  `runlist use [<name>]` only prints it.
 - `runlist prompts` lists the saved handoffs; `runlist prompts show <name>`
   reads one without consuming it.
 - `runlist check` checks the saved handoffs, and `runlist doctor` says which are
@@ -102,10 +155,9 @@ What works:
   (`promptTracking: 'tracked'`), keep them in each checkout. A sandboxed session,
   which is Codex's default, asks before it saves or loads one from a worktree.
 - One saved handoff is kept. A second one waiting, from a pull say, stops the
-  next save until you say which to keep. To keep every handoff until it is
-  resumed, run `runlist config set handoffs list`; `single` switches back once at
-  most one is waiting. Projects whose config has no `handoffs` line, and
-  projects that use plans, keep the list.
+  next save until you say which to keep. `runlist config set maxPrompts 3` keeps
+  three, and `none` keeps each one until it is resumed. The setting is the same
+  with planning on or off ([how many prompts can wait](#how-many-prompts-can-wait)).
 
 What says planning is off (`Planning is off in this project; runlist setup
 turns it on`):
@@ -146,17 +198,17 @@ Desktop does not read PowerShell profiles (see Anthropic's
 
 This quick path uses Claude Code (the Code tab in Claude Desktop, or a terminal)
 running on your own machine, because that is where the plugin's hooks and the
-local `runlist` command live. For what Chat, Cowork, Codex and remote sessions
-can run, see [Which assistant can run setup?](#which-assistant-can-run-setup).
+local `runlist` command live. For cloud sessions, your phone, chat, Cowork and
+Codex, see [Where Runlist works](#where-runlist-works).
 The separate Runlist desktop app is optional and comes after this path:
 `runlist desktop install` on a supported Mac.
 
 ## Install
 
 ```bash
-npm install -g runlist      # `runlist` in your terminal, and for Codex and OpenCode
-npm install -D runlist      # project scripts via node_modules/.bin
-npx runlist setup           # guided project setup without a permanent CLI install
+npm install -g runlist@latest      # `runlist` in your terminal, and for Codex and OpenCode
+npm install -D runlist@latest      # project scripts via node_modules/.bin
+npx runlist@latest setup           # guided project setup without a permanent CLI install
 ```
 
 `runlist` is the canonical executable, `rl` is its short convenience alias, and
@@ -181,8 +233,8 @@ controls are experimental; live retrieval depends on a compatible external
 provider. Local chat and push are deferred.
 
 <!-- runlist:release:start -->
-CLI and desktop release version: **0.125.0**.
-[Mac installer and release notes](https://github.com/reowens/runlist/releases/tag/desktop-v0.125.0).
+CLI and desktop release version: **0.126.0**.
+[Mac installer and release notes](https://github.com/reowens/runlist/releases/tag/desktop-v0.126.0).
 Normal product releases publish both components. Local app installation is separate from release acceptance.
 <!-- runlist:release:end -->
 
@@ -281,7 +333,7 @@ Node installation is selected; source edits take effect immediately. npm globals
 and links belong to each Node installation. If entering a repo switches Node
 through NVM, link the checkout using that Node's npm too. Check
 `command -v rl` and `npm ls -g --depth=0 runlist` inside the target repo.
-A normal `npm install -g runlist` instead
+A normal `npm install -g runlist@latest` instead
 installs a separate copy of the published package. Merely editing or pulling the
 checkout does not update that copy. The version number alone cannot distinguish
 an unreleased checkout from an installed release.
@@ -298,7 +350,7 @@ one because both packages provide the same executable names:
 
 ```bash
 npm uninstall -g dotmd-cli
-npm install -g runlist
+npm install -g runlist@latest
 ```
 
 ### Agent host setup
@@ -330,39 +382,53 @@ The Claude Code plugin carries its own copy of `runlist` and needs only Node.js 
 or newer. Codex and OpenCode need a persistent `runlist` executable on their
 `PATH`; an ephemeral `npx` run alone does not provide it.
 
-### Which assistant can run setup?
+### Where Runlist works
 
-Use a shell in the checkout you want to configure. These surfaces have different
-execution environments:
+Runlist needs a project folder and a way to run commands in it.
 
-- **Claude Code (the working path in Claude Desktop):** open the **Code** tab, or
-  use a terminal session, with the intended checkout selected. A local Code
-  session reads the same plugin settings as the terminal, and hooks fire there.
-  Install the plugin with the [three-step quick path](#handoffs-in-3-steps) and
-  start a new session. Desktop Code also supports cloud and SSH environments; those
-  execute elsewhere. See
-  [Claude Code desktop environments](https://code.claude.com/docs/en/desktop).
-  Install and verify the plugin in that environment; follow the host's
-  [plugin activation or reload result](https://code.claude.com/docs/en/discover-plugins).
-- **Claude Desktop Chat:** a conversation alone does not provide Runlist's CLI
-  or the Runlist Claude Code plugin. An assistant without a suitable shell can
-  give you the terminal commands below, but cannot report them as executed.
-  Desktop extensions and connectors are separate integrations; this plugin
-  supplies no Desktop Chat execution bridge. See Anthropic's
-  [connector and desktop-extension guidance](https://support.claude.com/en/articles/11725091-when-to-use-desktop-and-web-connectors).
-- **Claude Cowork:** verify the actual workspace and shell first. Current
-  sessions run in the cloud by default; legacy local sessions execute code in
-  an isolated VM. Connected local-folder access does not establish that shell
-  commands run on your Mac or PC. See the official
-  [Cowork architecture](https://support.claude.com/en/articles/14479288-claude-cowork-architecture-overview).
+- **Claude Code on your computer: yes.** That is a terminal, VS Code, or a local
+  session in Claude Desktop's **Code** tab. Install the plugin with the
+  [three-step quick path](#handoffs-in-3-steps). An SSH session runs on the other
+  computer, so install it there. Claude Desktop's
+  [WSL sessions](https://code.claude.com/docs/en/desktop#install-plugins) have no
+  plugins.
+- **Claude Code cloud sessions: only if you commit and push.** Runlist has not been
+  tested in one.
+  - Plugins from your computer are not there. Anthropic says to
+    [add the plugin to your claude.ai account](https://code.claude.com/docs/en/plugins/install)
+    at [claude.ai/customize/plugins](https://claude.ai/customize/plugins), then start
+    a new session. If your computer already has the plugin, its own copy is still the
+    one that runs there.
+  - The session works on a temporary copy of your repository. Before you leave,
+    ask Claude to commit `runlist.config.mjs` and `docs/prompts/` **and push the
+    branch**. A handoff that is only saved, or only committed, is lost when that copy
+    is removed.
+  - Start the next session from that branch. Other branches do not have the
+    handoff until you merge. Picking it up moves the note to
+    `docs/prompts/archived/`, so commit and push that too, or it shows as waiting
+    again.
+  - A handoff saved on your computer reaches a cloud session the same way: commit
+    it and push.
+- **Your phone:** the Claude app shows sessions that run somewhere else. With
+  [Remote Control](https://code.claude.com/docs/en/remote-control) that is Claude
+  Code on your computer, so handoffs stay there. Runlist has not been tested this
+  way. Say "save where we are" rather than typing `/runlist:baton`: Anthropic's list
+  of commands that work from a phone does not name plugin commands. A session you
+  start on the phone is usually a cloud session, so the rules above apply.
+- **claude.ai chat: no.** A chat has no project folder to save a handoff in.
+- **Cowork: not tested.** It [loads a plugin's skills, commands and
+  hooks](https://claude.com/docs/plugins/platform-support). But new tasks usually
+  [run in the cloud](https://claude.com/docs/cowork/surfaces), and reach a folder on
+  your computer only if you connect it and Claude Desktop is open. Use the **Code**
+  tab instead.
 - **Codex:** Local and Worktree sessions use your computer; Cloud uses a remote
-  workspace. Choose the intended project and execution mode before setup. See
-  the official [Codex environments documentation](https://learn.chatgpt.com/docs/environments/modes).
+  workspace, so commit and push a handoff saved there too. See the official
+  [Codex environments documentation](https://learn.chatgpt.com/docs/environments/modes).
 
 A successful `npm install` in a cloud, SSH, container, or Cowork shell installs
 into that environment's npm scope. It does not prove that your local computer's
-CLI, host plugin, or GUI was installed. Report the paths actually changed.
-With no shell or checkout access, run the bootstrap in a local terminal yourself.
+CLI, host plugin, or GUI was installed. An assistant with no shell can give you
+the commands to run in your own terminal, but cannot run them.
 The optional [Runlist desktop GUI](#optional-desktop-gui) is installed separately
 with `runlist desktop install` on supported Macs; `setup` never downloads it.
 
@@ -376,8 +442,7 @@ a plugin's hooks whenever the plugin changes, so hooks kept in the plugin would
 turn off at every update. Start a new thread after installation and trust them
 once in `/hooks`; updating runlist does not change them, so they stay trusted.
 Codex therefore does not ask you to review the hook scripts again when an update
-changes them. To remove them, run `runlist install codex --remove`; `codex plugin
-remove` alone leaves them running. The hooks use
+changes them. To remove them, see [Uninstall](#uninstall). The hooks use
 the globally installed `runlist` CLI; a missing CLI produces one install hint
 and otherwise leaves tool calls alone. `CODEX_THREAD_ID` stays the ownership
 source. The CLI refuses to overwrite a plugin directory it did not generate.
@@ -399,10 +464,20 @@ Existing `dotmd@dotmd` installs can be migrated with `runlist install claude`
 or `runlist update --plugin-only`. The command installs `runlist@runlist` and
 then uninstalls the old plugin, so its hooks do not run twice.
 
-The plugin provides SessionStart and SubagentStart orientation, a
-UserPromptSubmit hint that gives the exact `runlist baton` form when you ask for
-a handoff, a PreToolUse guard, the canonical workflow skill, and `/runlist:plans`,
-`/runlist:docs`, `/runlist:prompts`, and `/runlist:baton` commands.
+The plugin adds the workflow skill, a setup skill, five commands
+(`/runlist:baton`, `/runlist:pickup`, `/runlist:prompts`, `/runlist:plans` and
+`/runlist:docs`) and hooks, which are small checks Claude Code runs by itself:
+
+- **When a session or subagent starts, or the folder changes,** Claude gets a few
+  lines about waiting notes and plans in use.
+- **When you send a message,** one that asks to save or resume gets a hint with the
+  command to use.
+- **Before Claude runs a command or opens or changes a file,** Runlist stops it
+  from changing a document's status by hand, or from committing notes in a project
+  set to keep them local. It warns about reading a saved note directly.
+
+[What it runs](plugins/runlist/README.md#what-it-runs) has the details, the logs
+and how to turn the stops off. To remove it all, see [Uninstall](#uninstall).
 
 #### Optional raised questions in Claude Code
 
@@ -482,6 +557,48 @@ if an installed host fails to update. Uninstalled hosts are not added.
 
 Restart the affected host sessions to load updated integrations; Claude Code also
 supports `/reload-plugins`.
+
+### Uninstall
+
+Remove the plugin and its marketplace, in a terminal:
+
+```bash
+claude plugin uninstall runlist@runlist
+claude plugin marketplace remove runlist
+```
+
+If you installed it for one project, add `--scope project` or `--scope local` to
+the first command and run it in that project. Without a terminal, in the **Code**
+tab: click **+**, then **Plugins**, then **Manage plugins**. If you added Runlist to
+your claude.ai account, turn it off at
+[claude.ai/customize/plugins](https://claude.ai/customize/plugins) too, or it keeps
+loading. Start a new session afterwards.
+
+If you also installed Runlist with npm, or for Codex or OpenCode, remove those
+integrations first, because they need the `runlist` command:
+
+```bash
+runlist install codex --remove                # Codex: its hooks
+codex plugin remove runlist-codex@personal    # Codex: its plugin
+runlist install opencode --remove             # OpenCode
+npm uninstall -g runlist                      # last
+```
+
+Codex keeps `~/plugins/runlist-codex/` and its entry in
+`~/.agents/plugins/marketplace.json`. The optional Mac app is separate: move it from
+Applications to the Trash.
+
+This stays until you delete it:
+
+- **In each project:** `runlist.config.mjs`, your notes in `docs/prompts/`, and
+  `.runlist/`, which holds local working state. If you turned planning on, your
+  plans and docs stay too. The notes and documents are ordinary Markdown, readable
+  without Runlist, so check them before you delete them.
+- **In `~/.claude/logs/`:** `runlist-errors.log` and `runlist-misuse.log`, and
+  numbered copies of both.
+- **In `~/.claude/plugins/cache/runlist/`:** a copy of the plugin that no longer
+  runs. Claude Code [cleans it up](https://code.claude.com/docs/en/plugins/loading)
+  after 14 days or more, but not while you have no other plugin installed.
 
 ## Host health and selected repairs
 
@@ -571,7 +688,7 @@ cd /path/to/your/project
 runlist setup                   # terminal: collect choices, preview, confirm
 runlist setup --handoffs --yes  # only save your place between sessions: no plans
 # Or bootstrap without a permanent CLI install:
-npx runlist setup
+npx runlist@latest setup
 ```
 
 An interactive terminal without `--yes`, `--json`, or `--dry-run` collects missing choices and asks you to
@@ -680,6 +797,22 @@ This adds missing runtime-state rules and, unless `tracked` is selected, prompt
 rules; it preserves unrelated rules. Selecting `tracked` does not remove rules
 that already ignore prompts.
 
+#### How many prompts can wait
+
+`maxPrompts` limits how many saved prompts wait at once, with or without plans:
+
+```bash
+runlist config set maxPrompts 1      # or any number; none keeps them all
+```
+
+Saving past the limit archives the oldest one and names it. Nothing is deleted:
+it moves to the prompt folder's `archived/`. A prompt saved by another session
+that is still open is left alone, and held prompts and subagents' handoffs do not
+count. If more are waiting than the new limit, the command lists which would stay
+and which would be archived, and changes nothing until you add `--archive`. A
+project that has only saved handoffs starts at 1, and turning planning on keeps
+the number; a project set up for plans starts with no limit.
+
 Runtime state in `.runlist/`, such as the parse cache, also remains unignored by
 default and can be staged by `git add -A`. Review the selected files before
 committing. The explicit ignore option covers `.runlist/` and `.dotmd/` (the
@@ -688,7 +821,7 @@ legacy state directory, still readable for compatibility).
 `config show` also reports `root`, resolved `docsRoots`, `index.path`,
 `archiveDir`, and the resolved `promptDirectory`. Sources distinguish configured
 values, defaults, the legacy `readme` index alias, and derived paths. Only
-`promptTracking` supports CLI writes; other keys return specific manual-edit
+`promptTracking` and `maxPrompts` support CLI writes; other keys return specific manual-edit
 guidance. These commands import the trusted project's JavaScript config but do
 not invoke document hooks. The GUI uses the same project configuration; it is
 not required to inspect or choose prompt policy.
@@ -1203,7 +1336,8 @@ scratch path alone is not a durable handoff.
 
 Baton refuses when a handoff for the same work is already pending, under the same
 name or for the same plan, so one piece of work never has two resume prompts. Use
-`--separate` for other work on that plan. Inspect the pending handoff with
+`--separate` for other work on that plan (a project that keeps one saved handoff
+refuses it). Inspect the pending handoff with
 `runlist prompts show <slug>`. Keep it if current; if stale, pass `--replace`
 with a new draft. Baton archives the previous text and refreshes the pending
 prompt in the same operation as any plan release. The date the work was started is
@@ -1775,7 +1909,7 @@ duplicating the complete command catalog.
 
 Run `runlist setup` to create `runlist.config.mjs` (a legacy `dotmd.config.mjs` is still read). A minimal typed configuration:
 
-`runlist config show|get|set` currently supports only `promptTracking`. It reports
+`runlist config set` supports `promptTracking` and `maxPrompts`; `show` and `get` report
 the effective value, source and config path. Writes accept validated values,
 preserve unrelated JavaScript and hooks, and refuse symlinks, computed or ambiguous exports
 with instructions for a manual edit. Other settings are edited in the JavaScript

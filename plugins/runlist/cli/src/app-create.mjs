@@ -68,8 +68,10 @@ export function createAppDocuments({config,actor,library}) {
   const guards=()=>{const current=config.configPath?hash(readFileSync(config.configPath)):null;if(current!==initialConfig)fail('creation-review-stale','Configuration changed. Reopen the checkout before creating a document.');return {templates:readTemplateStore(config).revision,config:current};};
   async function options(){
     const catalog=appDocumentTemplates(config),roots=(config.docsRoots??[config.docsRoot]).map(root=>path.relative(config.repoRoot,root).split(path.sep).join('/'));
-    // Where planning is off (a handoffs-only project) only prompts are
-    // created, and the record folders belong to plans.
+    // Where planning is off (a handoffs-only project) plans, docs and records
+    // are not offered. That leaves nothing: the app has no prompt template. One
+    // added here must save as the command line does, for a worktree in the main
+    // checkout (src/worktree-handoffs.mjs).
     const handoffs=isHandoffsMode(config);
     const templates=catalog.templates.filter(t=>config.validTypes.has(t.type)&&(!handoffs||t.type==='prompt')).map(t=>{
       const target=t.type==='plan'?(config.docsRoots??[config.docsRoot]).find(r=>path.basename(r)==='plans'):null;

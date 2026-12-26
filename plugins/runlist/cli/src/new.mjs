@@ -16,7 +16,7 @@ import { authorizeManagedDestination } from './managed-path.mjs';
 import { createFileExclusive, mutateFileSet, MutationConflictError } from './atomic-mutation.mjs';
 import { resolveDocArg } from './index.mjs';
 import { PARENT_GUIDANCE, parentConflict, upsertFrontmatterField } from './parent-plan.mjs';
-import { keepsOneHandoff } from './handoffs-scope.mjs';
+import { isWaitingHandoff, keepsOneHandoff } from './handoffs-scope.mjs';
 import { assertPublishedPromptFolder, carriedOnto, carryLegacyPrompts, isHandoffsMode, planHandoffsConfig, planningRefusal, publishHandoffsConfig } from './handoffs-mode.mjs';
 import { PROMPT_DIR, rootIsWorkingFolder } from './naming.mjs';
 
@@ -1148,7 +1148,7 @@ export async function runNew(argv, config, opts = {}) {
   if (typeName === 'prompt' && !opts.handoffsPlanned && keepsOneHandoff(config)) {
     const { pendingSingleHandoffs } = await import('./single-handoff.mjs');
     const waiting = pendingSingleHandoffs(config).filter(item => item.own);
-    if (waiting.length) die(`Nothing saved: this project keeps one saved handoff, and ${waiting[0].repoPath} is waiting.\nTo save over it (the old one is archived): runlist baton <slug> @<draft-file>\nTo keep both, and any more: runlist config set handoffs list, then rerun.`);
+    if (waiting.length) die(`Nothing saved: this project keeps one saved handoff, and ${waiting[0].repoPath} is waiting.\nTo save over it (the old one is archived): runlist baton <slug> @<draft-file>\nTo keep both: runlist config set maxPrompts 2 (or none, for no limit), then rerun.`);
   }
 
   const promptFolderOnly = typeName === 'prompt' && (!config.configFound || isHandoffsMode(config));
@@ -1329,7 +1329,11 @@ export async function runNew(argv, config, opts = {}) {
   // resolved policy, then flag an actually ignored target for any type.
   if (typeName === 'prompt') {
     if (!handoffsLine) process.stdout.write(unconfiguredPromptHint(config));
-    if (keepsOneHandoff(config) && !opts.handoffsPlanned) process.stdout.write('This project keeps one saved handoff, now this one: the next `runlist baton` archives and replaces it. To queue several, run `runlist config set handoffs list`.\n');
+    if (keepsOneHandoff(config) && !opts.handoffsPlanned) process.stdout.write('This project keeps one saved handoff, now this one: the next `runlist baton` archives and replaces it. To queue several, run `runlist config set maxPrompts <number|none>`.\n');
+    else if (!opts.handoffsPlanned && !opts.parentPrompt && isWaitingHandoff(path.basename(filePath), content)) {
+      const { keepWithinLimit, limitLines } = await import('./prompt-limit.mjs');
+      for (const line of limitLines(keepWithinLimit(repoPath, config, { testHooks: opts.testHooks }))) process.stdout.write(`${line}\n`);
+    }
     const tracking = config.promptTracking ?? 'local';
     const policy = tracking === 'tracked' ? 'Prompt commits are allowed.'
       : tracking === 'untracked' ? 'Leave untracked to reduce commit churn; git add -A can still stage it.'

@@ -1,4 +1,5 @@
 // Guarded ordinary porcelain commits; unqualified execution profiles stay gated.
+import {gitAnswer} from './git-process.mjs';
 import {commitPlatformQualified,commitVersionQualified} from './git-commit-support.mjs';
 import {spawnSync,spawn} from 'node:child_process';
 import {readFileSync,writeFileSync,existsSync,lstatSync,statSync,fstatSync,realpathSync,openSync,closeSync,fsyncSync,linkSync,renameSync,unlinkSync,mkdirSync,constants} from 'node:fs';
@@ -21,7 +22,7 @@ export function run(r,args,{input,env={},allow=[0],max=16*1024*1024}={}){
  const timeout=Math.min(10000,(r.deadline??Date.now()+10000)-Date.now());if(timeout<=0)fail('git-timeout','The Git job timed out. Inspect its retained operation.');
  // Private index preparation is not a user commit and must never run hooks.
  const internal=['add','read-tree','write-tree','update-index'].includes(args[0])?['-c','core.hooksPath=/dev/null',...args]:args;
- const result=spawnSync(r.binary??'git',argumentsFor(internal),{cwd:r.root,env:{...gitEnvironment(),...env},input,timeout,maxBuffer:max,windowsHide:true});
+ const result=gitAnswer(spawnSync(r.binary??'git',argumentsFor(internal),{cwd:r.root,env:{...gitEnvironment(),...env},input,timeout,maxBuffer:max,windowsHide:true}));
  if(result.error&&r.material?.filters?.length&&r.workerOwner?.pid===process.pid){const store=commitStore(r.root,r.actor);store.update(r.id,d=>{d.failure={code:'git-filter-limits',message:'The filtered Git step exceeded its limits. Its process group was stopped; no review was accepted.'};if(d.action==='preview')d.state='failed';});process.kill(-process.pid,'SIGKILL');}
  if(result.error)fail(result.error.code==='ETIMEDOUT'?'git-timeout':'git-unavailable','Git stopped or exceeded its job limits. Inspect the retained operation.');
  if(!allow.includes(result.status))fail('git-command-failed',`Git refused the ${args.find(arg=>!arg.startsWith('-'))??'local'} step. The receipt was kept; use Git to inspect this checkout.`);
