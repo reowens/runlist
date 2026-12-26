@@ -3,7 +3,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { assertSnapshotCurrent, replaceSnapshot, snapshotFile } from './atomic-mutation.mjs';
 import { assertSettingValue, renderSetting, SETTINGS } from './config-setting.mjs';
-import { HANDOFFS_LINE } from './handoffs-mode.mjs';
+import { EARLIER_MAX_PROMPTS_COMMENT, HANDOFFS_LINE, MAX_PROMPTS_COMMENT } from './handoffs-mode.mjs';
 import { promptDirectory, promptRouting } from './new.mjs';
 
 const TRACKING = 'promptTracking';
@@ -108,7 +108,7 @@ export async function runConfig(argv, config, { dryRun = false, out = process.st
     const file = assertRegularConfig(configPath, configBoundary(config));
     const snapshot = snapshotFile(file);
     checkSyntax(snapshot.content, key);
-    const edit = renderSetting(key === 'maxPrompts' ? snapshot.content.replace(HANDOFFS_LINE, '') : snapshot.content, key, value);
+    const edit = renderSetting(key === 'maxPrompts' ? snapshot.content.replace(HANDOFFS_LINE, '').replace(EARLIER_MAX_PROMPTS_COMMENT, MAX_PROMPTS_COMMENT) : snapshot.content, key, value);
     if (key === 'maxPrompts') edit.previousValue = config.maxPrompts === null ? 'none' : String(config.maxPrompts);
     checkSyntax(edit.content, key);
     const changed = edit.content !== snapshot.content;

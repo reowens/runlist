@@ -101,7 +101,6 @@ There is no setup step.
 
   TODAY
     resume-checkout-totals
-      Add the discount line to the checkout totals test.
   ```
 
 ### What to commit
@@ -155,8 +154,8 @@ What works:
   (`promptTracking: 'tracked'`), keep them in each checkout. A sandboxed session,
   which is Codex's default, asks before it saves or loads one from a worktree.
 - One saved handoff is kept. A second one waiting, from a pull say, stops the
-  next save until you say which to keep. `runlist config set maxPrompts 3` keeps
-  three, and `none` keeps each one until it is resumed. The setting is the same
+  next save until you say which to keep. `runlist config set maxPrompts 3` lets
+  three wait, and `none` sets no limit. The setting is the same
   with planning on or off ([how many prompts can wait](#how-many-prompts-can-wait)).
 
 What says planning is off (`Planning is off in this project; runlist setup
@@ -233,8 +232,8 @@ controls are experimental; live retrieval depends on a compatible external
 provider. Local chat and push are deferred.
 
 <!-- runlist:release:start -->
-CLI and desktop release version: **0.126.1**.
-[Mac installer and release notes](https://github.com/reowens/runlist/releases/tag/desktop-v0.126.1).
+CLI and desktop release version: **0.126.2**.
+[Mac installer and release notes](https://github.com/reowens/runlist/releases/tag/desktop-v0.126.2).
 Normal product releases publish both components. Local app installation is separate from release acceptance.
 <!-- runlist:release:end -->
 
@@ -805,10 +804,11 @@ that already ignore prompts.
 runlist config set maxPrompts 1      # or any number; none keeps them all
 ```
 
-Saving past the limit archives the oldest one and names it. Nothing is deleted:
-it moves to the prompt folder's `archived/`. A prompt saved by another session
-that is still open is left alone, and held prompts and subagents' handoffs do not
-count. If more are waiting than the new limit, the command lists which would stay
+With 1, saving archives the last one and names it. Nothing is deleted: it moves
+to the prompt folder's `archived/`. One saved by another session that is still
+open is left alone. With a higher number, saving past the limit archives nothing:
+it says how many are waiting, names the oldest, and gives the command that archives
+it. Held prompts and subagents' handoffs do not count. If more are waiting than the new limit, the command lists which would stay
 and which would be archived, and changes nothing until you add `--archive`. A
 project that has only saved handoffs starts at 1, and turning planning on keeps
 the number; a project set up for plans starts with no limit.

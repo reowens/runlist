@@ -708,7 +708,8 @@ export async function runBaton(argv, config, opts = {}) {
     catch (err) { warn(`Hook 'onNew' threw: ${err.message}`); }
   }
 
-  // More waiting than the project keeps: the oldest is archived, now that this one is saved.
+  // More waiting than the project's limit: a limit of 1 archives the last one, now
+  // that this one is saved; a higher one only says so.
   const limited = single || subagent || parentPrompt ? null : keepWithinLimit(promptRepoPath, config, { added: !replacement, dryRun, testHooks: opts.testHooks });
 
   const normalizeRepoPath = candidate => {

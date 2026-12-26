@@ -2,7 +2,7 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
-## Unreleased
+## 0.126.2 — 2026-12-26
 
 - Saving past a `maxPrompts` limit above 1 no longer archives the oldest prompt, which could still be wanted. The save goes through, says how many are waiting, names the oldest and gives the command that archives it. A limit of 1 works as before: saving archives the last one.
 - `runlist prompts` gives each handoff 1 line: its name, the day it was saved when that is before yesterday, and its plan when the name does not say it. It no longer adds a line of text picked out of the handoff. `runlist prompts show <name>` prints the handoff.

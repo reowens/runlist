@@ -28,7 +28,8 @@ const DEFAULTS = {
   // and refuses plan verbs. `runlist setup` flips it to 'plans'.
   mode: 'plans',
   // How many saved prompts can wait at once, with or without plans; null keeps
-  // them all. Saving past it archives the oldest (src/prompt-limit.mjs).
+  // them all. With 1 a save archives the last one; past a higher number it says
+  // so and archives nothing (src/prompt-limit.mjs).
   maxPrompts: null,
   // The earlier way to say it, in handoffs mode only: 'single' reads as
   // `maxPrompts: 1`, 'list' as no limit. `maxPrompts` wins where both are set.
