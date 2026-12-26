@@ -17,6 +17,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 - `runlist baton --separate` no longer archives the waiting handoff in a project that keeps one. It refuses and names the setting that keeps several.
 - `runlist use --dry-run` of a handoff in a worktree's old `prompts/` folder shows where it will move, and no longer ends in an error.
 - The desktop app finds a gmax installed with npm for its experimental search by meaning. It said gmax was not installed.
+- For maintainers: a release picks a supported Git and checks the GitHub sign-in before it changes anything, and `node scripts/stamp-release-docs.mjs <version>` writes a finished release's validation notes for review.
 - In Codex's sandbox, plan commands no longer treat an answer from Git as a failure when Node adds a permission error to it.
 
 ## 0.125.0 — 2026-12-25
