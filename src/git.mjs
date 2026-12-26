@@ -990,3 +990,40 @@ export function gitDiffSince(relPath, sinceDate, repoRoot, opts = {}) {
   const result = spawnGit(diffArgs, { cwd: repoRoot, encoding: 'utf8' });
   return result.stdout || null;
 }
+
+/** Whether `repoRoot` is inside a Git working tree. */
+export function insideGitRepo(repoRoot) {
+  ensureGit();
+  const result = spawnGit(['rev-parse', '--is-inside-work-tree'], { cwd: repoRoot, encoding: 'utf8' });
+  return !result.error && result.status === 0 && result.stdout.trim() === 'true';
+}
+
+/** The last commit this branch had before `time` (a Date), or null. A merged branch counts from its merge. */
+export function lastCommitBefore(time, repoRoot) {
+  const age = Math.floor(time.getTime() / 1000) - 1;
+  const result = spawnGit(['rev-list', '-1', '--first-parent', `--min-age=${age}`, 'HEAD', '--'], { cwd: repoRoot, encoding: 'utf8' });
+  return (!result.error && result.status === 0 && result.stdout.trim()) || null;
+}
+
+/**
+ * The Markdown files under `repoRoot` that `commit` holds and that have a line
+ * matching one of `patterns`, as [{ path, raw }] with paths from `repoRoot`.
+ * Git's own search picks them, so a large repository is not read whole.
+ */
+export function markdownAtCommit(commit, patterns, repoRoot, { fixed = false } = {}) {
+  const options = { cwd: repoRoot, maxBuffer: Infinity };
+  const found = spawnGit([
+    '-c', 'grep.fullName=false', 'grep', '--no-color', '--no-recurse-submodules', '-l', '-z', '-i', fixed ? '-F' : '-E',
+    ...patterns.flatMap(pattern => ['-e', pattern]), commit, '--', '*.md',
+  ], { ...options, encoding: 'utf8' });
+  // Exit 1 is Git's answer that no file matches.
+  if (found.error || (found.status !== 0 && found.status !== 1)) {
+    throw new Error(`git grep failed: ${found.error?.message ?? found.stderr.trim()}`);
+  }
+  const paths = found.stdout.split('\0').filter(Boolean).map(name => name.slice(commit.length + 1)).filter(name => !name.includes('\n'));
+  if (!paths.length) return [];
+  const read = spawnGit(['cat-file', '--batch'], { ...options, input: paths.map(name => `${commit}:./${name}\n`).join('') });
+  const texts = !read.error && read.status === 0 ? parseBatchObjects(read.stdout, paths.length) : null;
+  if (!texts) throw new Error(`git cat-file failed: ${read.error?.message ?? String(read.stderr).trim()}`);
+  return paths.map((name, i) => ({ path: name, raw: texts[i] })).filter(file => file.raw !== null);
+}

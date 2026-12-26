@@ -178,6 +178,9 @@ const definitions = [
   command('blockers', none, 'read', [
     form('', { options: [flag('--json')] }),
   ], { ...VIEW }),
+  command('boxes', none, 'read', [
+    form('[file...]', { args: positionals(0, Infinity), options: [value('--label'), value('--since'), value('--status'), flag('--count'), flag('--json')] }),
+  ], { ...VIEW }),
   command('children', none, 'read', [
     form('<plan>', { args: positionals(1, 1), options: [flag('--json')] }),
   ], { ...VIEW, aliases: ['child'] }),
