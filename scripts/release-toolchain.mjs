@@ -33,6 +33,8 @@ function read(file, args, env) {
 }
 
 function real(file) {
+  // No answer is no install: realpath reads '' as the current folder.
+  if (!file) return null;
   try { return realpathSync(file); } catch { return null; }
 }
 

@@ -80,7 +80,14 @@ test('the macOS system Git is judged by the developer tools it starts', posixOnl
   script(f.mac.xcrun, `[ "$*" = "--find git" ] && echo ${path.join(real, 'git')}`);
   assert.equal(withReleaseGit(f.env(), { ...f.mac, systemGit }, env => realpathSync(firstGit(env))), systemGit);
   script(f.mac.xcrun, 'exit 1');
-  assert.throws(() => withReleaseGit(f.env(), { ...f.mac, systemGit }, () => assert.fail('must not run')), /needs Git/);
+  // Also from a folder beside the helpers, which no answer must not stand for.
+  const from = process.cwd(), beside = path.join(tools, 'any/folder');
+  mkdirSync(beside, { recursive: true });
+  t.after(() => process.chdir(from));
+  for (const folder of [from, beside]) {
+    process.chdir(folder);
+    assert.throws(() => withReleaseGit(f.env(), { ...f.mac, systemGit }, () => assert.fail('must not run')), /needs Git/);
+  }
 });
 
 test('a host with no qualified version at all keeps the Git on its PATH', posixOnly, t => {
