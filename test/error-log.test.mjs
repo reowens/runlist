@@ -232,7 +232,7 @@ describe('global error log: always-on on failure', () => {
     strictEqual(JSON.parse(r.stdout).length, 1);
   });
 
-  it('rotates on version change so active error log starts at current version', () => {
+  it('appends after an entry of another version', () => {
     mkdirSync(logDir, { recursive: true });
     writeFileSync(errorLogFile, JSON.stringify({
       schema: 2,
@@ -249,13 +249,11 @@ describe('global error log: always-on on failure', () => {
 
     const r = run(['definitely-not-a-command']);
     ok(r.status !== 0, 'command should fail');
-    ok(existsSync(errorLogBackup), 'old-version error log should be backed up');
-    const backup = JSON.parse(readFileSync(errorLogBackup, 'utf8').trim().split('\n')[0]);
-    strictEqual(backup.v, '0.0.0');
-
+    ok(!existsSync(errorLogBackup), 'a version change does not rotate');
     const lines = readFileSync(errorLogFile, 'utf8').trim().split('\n');
-    strictEqual(lines.length, 1);
-    const entry = JSON.parse(lines[0]);
+    strictEqual(lines.length, 2);
+    strictEqual(JSON.parse(lines[0]).v, '0.0.0');
+    const entry = JSON.parse(lines[1]);
     strictEqual(entry.argv[0], 'definitely-not-a-command');
     ok(entry.v && entry.v !== '0.0.0', `expected current package version, got ${entry.v}`);
   });

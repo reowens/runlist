@@ -796,6 +796,18 @@ This adds missing runtime-state rules and, unless `tracked` is selected, prompt
 rules; it preserves unrelated rules. Selecting `tracked` does not remove rules
 that already ignore prompts.
 
+#### Handoffs that are already done
+
+Another session may finish the work a handoff names. `runlist prompts` then
+marks it `[LOOKS FINISHED]`, and picking it up says why: its plan is archived,
+or no open box is left where it points. The place comes from the handoff's
+`Owning plan: <path> § <heading>` line, or is the whole plan when no section is
+named. A section with no boxes, or one Runlist cannot find, is never marked.
+
+Picking up a handoff also lists the plan's commits and the boxes ticked since it
+was saved. The boxes need a plan that Git tracks, and one committed in the first
+5 minutes after the save counts as the saving session's own work.
+
 #### How many prompts can wait
 
 `maxPrompts` limits how many saved prompts wait at once, with or without plans:
@@ -1863,7 +1875,7 @@ how many of the new boxes may be older ones reworded. `runlist boxes --help` has
 Every runlist command that fails, by an error or a non-zero exit, appends one
 line to `~/.claude/logs/runlist-errors.log` (`RUNLIST_ERROR_LOG_DIR` moves it)
 with the time, the command with secrets redacted, and the error's one-line
-message. It rotates at 5 MB, a new runlist version, or 30 days of active
+message. It rotates at 5 MB or 30 days of active
 history, retaining up to eight numbered backups for 30 days. Readers include
 the retained backups. Dry runs and the session-start `hud` are never logged.
 
@@ -1979,7 +1991,13 @@ afterwards and take `--fix-refs`. Only the full repo-relative path matches,
 never a bare basename, and only that segment is replaced, so a trailing `§` or
 `#` anchor survives. A citation inside a string literal waits for `--strings`,
 a file in `codeRefsUntouched` is never written, and with no `codeRoots` set
-nothing is scanned.
+no source file is scanned.
+
+Markdown links in files a move does not edit are listed by file and line
+afterwards: files outside the doc roots such as a README or
+`.claude/commands/`, files with no frontmatter, and a record below its header. The same `--fix-refs` and `runlist refs <old> <new> --fix`
+repoint them. A file whose SHA-256 is written down in the repository or beside
+it is never edited.
 
 Configuration supports multiple roots, custom types and templates, taxonomy,
 reference fields, presets, rendering, lifecycle hooks, validation hooks, and

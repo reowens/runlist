@@ -832,6 +832,9 @@ Options:
                          your plan template (or the standard one) in place
                          and stop. Fill it in, then rerun archive.
                          A completed closeout is preserved when archiving.
+  --fix-refs             Also repoint what the move only lists: Markdown links
+                         in files it does not edit, and code references (see
+                         \`runlist refs --help\`).
   --dry-run, -n          Preview changes without writing anything.`,
 
   yardstick: `runlist yardstick — compare a plan with the owner's product goal
@@ -1205,7 +1208,13 @@ a parentless child ranked by multiple hubs as ambiguous.
 Reference repair inside the doc roots is what archive and rename already do.
 This is the other half: a source comment, docstring or string literal that
 cites a document by its repo-relative path, in the roots \`codeRoots\` names.
-Absent that key, nothing is scanned and nothing changes.
+Absent that key, no source file is scanned.
+
+It also covers Markdown links to the old path that a move does not edit: files
+outside the doc roots (a README, \`.claude/commands/\`), files with no
+frontmatter, and the text of a record below its header. These need no \`codeRoots\`, only Git. \`--fix\`
+repoints them, except in a file whose SHA-256 is written down in the
+repository or beside it. \`refs repair\` does not read them.
 
 What it matches:
   - The full repo-relative path only (\`docs/plans/<slug>.md\`). Never a bare
@@ -1461,10 +1470,11 @@ child. Without --apply it previews.`,
 
   rename: `runlist rename <old> <new> — rename doc and update references
 
-Renames a document using git mv and updates all frontmatter references
-in other docs that point to the old filename.
+Renames a document using git mv and updates the frontmatter references and
+body links in other docs that point to the old filename.
 
-Body markdown links are warned about but not auto-fixed.
+Links in Markdown it does not edit, and code references, are listed.
+\`--fix-refs\` repoints them too; see \`runlist refs --help\`.
 Use --dry-run (-n) to preview changes without writing anything.`,
 
   migrate: `runlist migrate <field> <old-value> <new-value> [files...] — batch update a frontmatter field
@@ -1629,6 +1639,11 @@ runs to consume it; the prompt stays pending and its plan unclaimed.
 
 \`runlist prompt\` (singular) is an alias for \`runlist prompts\` — every
 subcommand below works under either spelling.
+
+The list marks a handoff [LOOKS FINISHED] when its plan is archived, or when
+no open box is left where it points: the section on its
+\`Owning plan: <path> § <heading>\` line, or the whole plan. Consuming one
+says so too, with the plan's commits and the boxes ticked since the save.
 
 Subcommands:
   list                       List pending prompts (default)

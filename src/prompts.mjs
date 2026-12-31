@@ -20,7 +20,8 @@ import {
   unclaimedAdoptionNotice,
 } from './pickup.mjs';
 import { actionablePromptStatuses, comparePromptDocs, promptSavedAt } from './status-metadata.mjs';
-import { handoffPlan } from './handoff-draft.mjs';
+import { handoffPart, handoffPlan } from './handoff-draft.mjs';
+import { formatHandoffProgress, handoffProgress } from './handoff-progress.mjs';
 import { promptListLines } from './prompt-list.mjs';
 import { LEGACY_STATE_DIR, STATE_DIR } from './naming.mjs';
 import { formatPlanChanges, planChangesSince, summarizePlanChanges } from './plan-changes.mjs';
@@ -184,7 +185,8 @@ function promptListIndex(config) {
     if (asString(fm.type) === 'prompt') {
       const plan = asString(fm.plan);
       docs.push({ ...parseDocFile(file, config, { fast: true, source }), plan, origin: promptOrigin(source),
-        about: plan ? null : handoffPlan(text, path.dirname(file), config) });
+        about: plan ? null : handoffPlan(text, path.dirname(file), config),
+        named: plan ? null : handoffPlan(text, path.dirname(file), config, { gone: true }), part: handoffPart(text) });
     }
   }
   return { docs };
@@ -255,10 +257,13 @@ function renderPromptQueueList(index, config) {
   const standalone = groups.filter(group => isAgentHandoff(group.doc));
   const visible = groups.filter(group => !isAgentHandoff(group.doc));
   const childCount = count => `[+${count} subagent]`;
+  let finishedCount = 0;
   const entries = visible.map(({ doc, children }) => {
     const name = path.basename(doc.path, '.md');
     const target = findPromptTarget(doc, config) ?? doc.about;
     const plan = target ? path.posix.basename(target.replaceAll('\\', '/'), '.md') : null;
+    const finished = looksFinished(doc, target ?? doc.named, config);
+    if (finished) finishedCount++;
     return {
       name,
       // `resume-<plan>` already says its plan.
@@ -267,6 +272,7 @@ function renderPromptQueueList(index, config) {
       tags: [
         doc.status === 'pending' ? null : `[${(doc.status ?? 'unknown').toUpperCase()}]`,
         children.length ? childCount(children.length) : null,
+        finished ? '[LOOKS FINISHED]' : null,
         doc.origin && !savedHere(doc.origin, config) ? originLabel(doc.origin, config) : null,
       ].filter(Boolean),
     };
@@ -279,6 +285,7 @@ function renderPromptQueueList(index, config) {
   const own = waiting.filter(item => savedHere(item.origin, config));
   const newer = own.length === 1 ? newerElsewhere(waiting, config) : null;
   if (newer) process.stdout.write(`\n${own[0].name} was saved here, and ${newer.name} (${originLabel(newer.origin, config)}) is newer. Ask the user which one to resume.\n`);
+  if (finishedCount) process.stdout.write(`\n${finishedCount} look${finishedCount === 1 ? 's' : ''} finished: the plan is archived, or no open box is left where the handoff points.\n`);
   // A person whose Runlist is only the plugin has no `runlist` command to run.
   if (visible.length) process.stdout.write(dim(agentSessionSource()
     ? '\nWhen the user asks to resume one, run `runlist use <name>`. Do not tell the user to run it: they can say "pick up <name>".\n'
@@ -286,6 +293,12 @@ function renderPromptQueueList(index, config) {
   if (standalone.length || visible.some(group => group.children.length)) {
     process.stdout.write(dim('Use `rl prompts --verbose` to expand subagent prompts.\n'));
   }
+}
+
+// Advice only, so a plan that cannot be read says nothing.
+function looksFinished(doc, plan, config) {
+  try { return handoffProgress({ plan, part: doc.part, since: promptSavedAt(doc) }, config, { finishedOnly: true }).finished; }
+  catch { return null; }
 }
 
 const ageText = age => age === null ? 'age unknown' : `${age}d old`;
@@ -367,9 +380,11 @@ function renderPromptsVerbose(index, config, { hasStatusFlag, includeArchived })
     prompts = prompts.filter(d => d.status !== 'archived');
   }
   prompts = prompts.map(doc => {
-    const header = readPromptHeader(path.resolve(config.repoRoot, doc.path));
+    const file = path.resolve(config.repoRoot, doc.path);
+    const { header, text } = readPromptStart(file);
     const fm = parseSimpleFrontmatter(extractFrontmatter(header).frontmatter);
-    return { ...doc, plan: asString(fm.plan), origin: promptOrigin(header) };
+    return { ...doc, plan: asString(fm.plan), origin: promptOrigin(header),
+      named: fm.plan ? null : handoffPlan(text, path.dirname(file), config, { gone: true }), part: handoffPart(text) };
   });
   if (prompts.length === 0) {
     process.stdout.write('No prompts.\n');
@@ -392,7 +407,8 @@ function renderPromptsVerbose(index, config, { hasStatusFlag, includeArchived })
     const indent = child ? '    - ' : '  ';
     const { age, target: linked, change, text } = freshness.get(p);
     const from = savedHere(p.origin, config) ? '' : `${originLabel(p.origin, config)} · `;
-    const head = `${indent}${green(slug)}  [${status}] · ${from}`;
+    const mark = p.status !== 'archived' && looksFinished(p, target ?? p.named, config) ? ' [LOOKS FINISHED]' : '';
+    const head = `${indent}${green(slug)}  [${status}]${mark} · ${from}`;
     const columns = process.stdout.columns;
     if (linked && columns > 0 && visibleWidth(head + text) > columns) {
       const prefix = `${child ? '    ' : ''}  ${dim('→')} `;
@@ -633,12 +649,18 @@ export async function consumePrompt(filePath, config, opts) {
   }
   if (claimSkipReason) process.stderr.write(`${yellow('→ Not claimed')}: ${claimSkipReason}\n`);
   process.stderr.write(`${green('✓ Consumed')}: ${consumedPath}\n`);
-  if (planRef) {
-    try {
-      const linked = linkedClaim?.repoPath ?? linkedPlanRepoPath(planRef, filePath, config);
-      for (const line of formatPlanChanges(linked ? planChangesSince(linked, promptSavedAt({ created: asString(parsed.created), updated: asString(parsed.updated) }), config) : null)) process.stderr.write(`${line}\n`);
-    } catch { /* what changed is advice; the consume already happened */ }
-  }
+  try {
+    const linked = linkedClaim?.repoPath ?? (planRef
+      ? linkedPlanRepoPath(planRef, filePath, config) ?? toRepoPath(path.resolve(config.repoRoot, planRef), config.repoRoot)
+      : handoffPlan(body, path.dirname(filePath), config, { gone: true }));
+    if (linked) {
+      const since = promptSavedAt({ created: asString(parsed.created), updated: asString(parsed.updated) });
+      for (const line of [
+        ...formatPlanChanges(planChangesSince(linked, since, config)),
+        ...formatHandoffProgress(handoffProgress({ plan: linked, part: handoffPart(body), since }, config)),
+      ]) process.stderr.write(`${line}\n`);
+    }
+  } catch { /* what changed is advice; the consume already happened */ }
   const ownershipRecordPath = linkedClaim?.prepared?.recordPath ?? (linkedClaim ? readPlanOwnership(linkedClaim.repoPath, config)?.recordPath : null);
   const ownershipPath = ownershipRecordPath ? toRepoPath(ownershipRecordPath, config.repoRoot) : null;
   const normalize = candidate => path.isAbsolute(candidate) ? toRepoPath(candidate, config.repoRoot) : candidate.split(path.sep).join('/');

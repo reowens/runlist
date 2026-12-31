@@ -238,25 +238,43 @@ describe('journal: concurrent writes', () => {
 describe('journal: rotation', () => {
   beforeEach(() => setupProject());
 
-  it('retains and reads bounded multi-version cohorts without overwriting the prior release', () => {
+  it('keeps every entry in one file when versions write in turn', () => {
     const config = { repoRoot: tmpDir, journal: true };
     const inherited = process.env.RUNLIST_JOURNAL;
     process.env.RUNLIST_JOURNAL = '1';
     try {
       for (let i = 0; i < TELEMETRY_BACKUPS + 3; i++) {
-        appendJournalEntry(config, { ts:new Date().toISOString(), sid:'s', argv:['plans'], exit:0, v:`test-${i}` });
+        appendJournalEntry(config, { ts:new Date().toISOString(), sid:'s', argv:['plans'], exit:0, v:`test-${i % 2}` });
       }
     } finally {
       if (inherited === undefined) delete process.env.RUNLIST_JOURNAL;
       else process.env.RUNLIST_JOURNAL = inherited;
     }
     const entries = readJournalEntries(config);
-    strictEqual(entries.length, TELEMETRY_BACKUPS + 1);
-    deepStrictEqual(entries.map(e => e.v), Array.from({length:TELEMETRY_BACKUPS + 1},(_,i) => `test-${i+2}`));
+    deepStrictEqual(entries.map(e => e.v), Array.from({ length: TELEMETRY_BACKUPS + 3 }, (_, i) => `test-${i % 2}`));
+    ok(!existsSync(journalBackup));
+  });
+
+  it('keeps a bounded number of rotated files and drops a stale one', () => {
+    const config = { repoRoot: tmpDir, journal: true };
+    const inherited = process.env.RUNLIST_JOURNAL;
+    process.env.RUNLIST_JOURNAL = '1';
+    const aged = new Date(Date.now() - 31 * 86400000).toISOString();
+    try {
+      // Each entry is older than the age limit, so the next one rotates it.
+      for (let i = 0; i < TELEMETRY_BACKUPS + 3; i++) {
+        appendJournalEntry(config, { ts: aged, sid: 's', argv: ['plans'], exit: 0, v: `test-${i}` });
+      }
+    } finally {
+      if (inherited === undefined) delete process.env.RUNLIST_JOURNAL;
+      else process.env.RUNLIST_JOURNAL = inherited;
+    }
+    const entries = readJournalEntries(config);
+    deepStrictEqual(entries.map(e => e.v), Array.from({ length: TELEMETRY_BACKUPS + 1 }, (_, i) => `test-${i + 2}`));
     ok(existsSync(`${journalFile}.${TELEMETRY_BACKUPS}`));
     ok(!existsSync(`${journalFile}.${TELEMETRY_BACKUPS + 1}`));
     const stale = new Date(Date.now() - 45 * 86400000);
-    utimesSync(`${journalFile}.2`,stale,stale);
+    utimesSync(`${journalFile}.2`, stale, stale);
     strictEqual(readJournalEntries(config).length, TELEMETRY_BACKUPS);
     ok(!existsSync(`${journalFile}.2`));
   });
@@ -276,32 +294,6 @@ describe('journal: rotation', () => {
     ok(existsSync(journalBackup), 'backup should be created');
     const newSize = statSync(journalFile).size;
     ok(newSize < before, `new file should be small (got ${newSize})`);
-  });
-
-  it('rotates on version change so active journal starts at current version', () => {
-    mkdirSync(path.dirname(journalFile), { recursive: true });
-    writeFileSync(journalFile, JSON.stringify({
-      schema: 2,
-      ts: new Date().toISOString(),
-      sid: 'pre',
-      pid: 0,
-      argv: ['old'],
-      exit: 0,
-      ms: 1,
-      v: '0.0.0',
-    }) + '\n');
-
-    const r = run(['plans'], { DOTMD_JOURNAL: '1' });
-    strictEqual(r.status, 0, r.stderr);
-    ok(existsSync(journalBackup), 'old-version journal should be backed up');
-    const oldLines = readFileSync(journalBackup, 'utf8').trim().split('\n');
-    strictEqual(JSON.parse(oldLines[0]).v, '0.0.0');
-
-    const lines = readFileSync(journalFile, 'utf8').trim().split('\n');
-    strictEqual(lines.length, 1, `expected only current-version entry, got:\n${readFileSync(journalFile, 'utf8')}`);
-    const entry = JSON.parse(lines[0]);
-    strictEqual(entry.argv[0], 'plans');
-    ok(entry.v && entry.v !== '0.0.0', `expected current package version, got ${entry.v}`);
   });
 
   it('prunes stale rotation backups on write', () => {

@@ -19,6 +19,7 @@ import { withPathLocks, snapshotFile, replaceSnapshot, moveFileAtomic, mutateFil
 import { configuredReferenceFields, createReferenceIdentitySet, rewriteDocumentReferences } from './reference-planner.mjs';
 import { reportMovedCodeRefs } from './code-refs.mjs';
 import { excludedRecordsNaming, rewriteRecordHeader } from './record-dirs.mjs';
+import { reportLeftoverLinks } from './leftover-links.mjs';
 import {
   assertPlanMutationAuthorized,
   assertHookDeliveryTakeoverSafe,
@@ -603,6 +604,7 @@ export async function runStatus(argv, config, opts = {}) {
       const refCount = countRefsToUpdate(filePath, finalPath, config);
       if (refCount > 0) process.stdout.write(`${prefix} Would update references in ${refCount} file(s)\n`);
       for (const record of recordLinksToUpdate(filePath, finalPath, config)) process.stdout.write(`${prefix} Would repoint links in record ${record}\n`);
+      reportLeftoverLinks(config, toRepoPath(filePath, config.repoRoot), toRepoPath(finalPath, config.repoRoot), { dryRun: true, prefix: `${prefix} ` });
     }
     if ((isArchiving || isUnarchiving || isFiling || isUnfiling) && config.indexPath) {
       process.stdout.write(`${prefix} Would regenerate index\n`);
@@ -651,6 +653,7 @@ export async function runStatus(argv, config, opts = {}) {
   process.stdout.write(`${green(toRepoPath(finalPath, config.repoRoot))}: ${oldStatus ?? 'unknown'} → ${newStatus}\n`);
   if (selfRefsFixed) process.stdout.write('Updated references in moved file.\n');
   if (inboundRefCount > 0) process.stdout.write(`Updated references in ${inboundRefCount} file(s).\n`);
+  if (finalPath !== filePath) reportLeftoverLinks(config, toRepoPath(filePath, config.repoRoot), toRepoPath(finalPath, config.repoRoot));
 
   if (showFiles) {
     const touched = [filePath];
@@ -980,6 +983,7 @@ export function runArchive(argv, config, opts = {}) {
     }
 
     if (!opts.skipInboundRefs) {
+      reportLeftoverLinks(config, oldRepoPath, newRepoPath, { fix: fixCodeRefs, dryRun: true, out, prefix: `${prefix} ` });
       reportMovedCodeRefs(config, oldRepoPath, newRepoPath, { dryRun: true, out, prefix: `${prefix} ` });
     }
 
@@ -1020,16 +1024,18 @@ export function runArchive(argv, config, opts = {}) {
   }
   if (selfRefsFixed) out.write('Updated references in archived file.\n');
   if (updatedRefCount > 0) out.write(`Updated references in ${updatedRefCount} file(s).\n`);
-  // The doc-root repair above is committed. The code roots are a separate
-  // sweep outside the move transaction, so the count is reported and the
-  // write waits for --fix-refs.
+  // The doc-root repair above is committed. Links in other Markdown and the
+  // code roots are separate sweeps outside the move transaction, so they are
+  // reported and the write waits for --fix-refs.
+  let leftoverWritten = [];
   if (!opts.skipInboundRefs) {
+    leftoverWritten = reportLeftoverLinks(config, oldRepoPath, newRepoPath, { fix: fixCodeRefs, out }).written;
     reportMovedCodeRefs(config, oldRepoPath, newRepoPath, { fix: fixCodeRefs, strings: codeRefStrings, out });
   }
   if (config.indexPath && indexRegenerated) out.write('Index regenerated.\n');
   if (config.indexPath && noIndex) out.write(dim('(index not regenerated — run `runlist index` to refresh)\n'));
 
-  const touched = [oldRepoPath, newRepoPath, ...refTouchedPaths];
+  const touched = [oldRepoPath, newRepoPath, ...refTouchedPaths, ...leftoverWritten];
   if (config.indexPath && indexRegenerated) touched.push(config.indexPath);
   if (showFiles) emitFilesFooter(touched, config);
 

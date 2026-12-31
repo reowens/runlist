@@ -2,6 +2,20 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+### Added
+
+- A handoff whose work is already done says so. `runlist prompts` marks it `[LOOKS FINISHED]`, and picking it up says why: its plan is archived, or no open box is left where it points. Runlist reads the section from the `Owning plan: <path> § <heading>` line, or the whole plan when no section is named. It only tells you: nothing is archived for you.
+- Picking up a handoff lists the plan's boxes ticked since it was saved, when Git tracks the plan. This and the plan's commits now also show for a handoff that names its plan only in its text.
+
+### Fixed
+
+- Archiving, renaming or moving a document no longer leaves these links broken without saying so:
+  - A link after an inline tag at the start of a line, such as `<a id="x"></a>[Plan](plan.md)`, is repointed. This works in the moved document and in documents that link to it.
+  - Links in Markdown that Runlist does not manage are listed by file and line: files outside the doc roots such as a README or `.claude/commands/`, files with no frontmatter, and a record below its header. `--fix-refs`, or `runlist refs <old> <new> --fix` afterwards, repoints them. A file whose SHA-256 is written down is never edited.
+- The error, misuse and journal logs no longer start a new file each time a different Runlist version writes. Two versions used in turn pushed out all the kept files within hours.
+
 ## 0.127.0 — 2026-12-26
 
 - `runlist boxes` lists every open box in live documents, by document, with the total and how many are blocked and partway.

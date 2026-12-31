@@ -302,6 +302,8 @@ function rewriteMarkdownLine(line, masked, args) {
     .reduce((next, edit) => next.slice(0, edit.start) + edit.value + next.slice(edit.end), line);
 }
 
+const INLINE_OPENER = /^<(?:(?:a|abbr|b|bdi|bdo|br|cite|data|del|dfn|em|i|img|input|ins|kbd|label|mark|q|s|samp|small|span|strong|sub|sup|time|u|var|wbr)(?=[\s>/])|https?:|mailto:)/i;
+
 // Which lines of a Markdown body are prose a link can sit in: not fenced
 // code, an HTML block or indented code. A list item's content column is the
 // left edge its nested lines are measured from, so `     - item` under
@@ -364,7 +366,10 @@ export function markdownProseLines(body) {
       htmlBlock = 'generic';
       return false;
     }
-    if (trimmed.startsWith('<')) return false;
+    // A paragraph may open with an inline tag or an autolink (`<a id="x"></a>`
+    // before a link, most often). Other tags could be a custom element whose
+    // content is not Markdown, so those lines stay as written.
+    if (trimmed.startsWith('<') && !INLINE_OPENER.test(trimmed)) return false;
     const container = containerContext(line);
     if (indentedCode) {
       if (container.content === '' || /^(?: {4}|\t)/.test(container.content)) return false;

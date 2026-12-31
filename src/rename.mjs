@@ -15,6 +15,7 @@ import { isHandoffsMode, readsAsPrompt } from './handoffs-scope.mjs';
 import { promptDirectory } from './new.mjs';
 import { PROMPT_DIR } from './naming.mjs';
 import { excludedRecordsNaming, rewriteRecordHeader } from './record-dirs.mjs';
+import { reportLeftoverLinks } from './leftover-links.mjs';
 
 export async function runRename(argv, config, opts = {}) {
   const { dryRun } = opts;
@@ -86,6 +87,7 @@ export async function runRename(argv, config, opts = {}) {
       if (renderRecord(record)(raw) !== raw) process.stdout.write(`${prefix} Would repoint links in record ${toRepoPath(record, config.repoRoot)}\n`);
     }
     if (ownership) process.stdout.write(`${prefix} Would migrate this session's ownership record.\n`);
+    reportLeftoverLinks(config, oldRepoPath, newRepoPath, { fix: fixCodeRefs, dryRun: true, prefix: `${prefix} ` });
     reportMovedCodeRefs(config, oldRepoPath, newRepoPath, { dryRun: true, prefix: `${prefix} ` });
     return;
   }
@@ -121,9 +123,10 @@ export async function runRename(argv, config, opts = {}) {
   regenIndex(config);
   process.stdout.write(`${green('Renamed')}: ${oldRepoPath} → ${newRepoPath}\n`);
   if (result.updatedPaths.length) process.stdout.write(`Updated references in ${result.updatedPaths.length} file(s).\n`);
-  // The doc-root repair above is committed. The code roots are a separate
-  // sweep outside the move transaction, so the count is reported and the
-  // write waits for --fix-refs.
+  // The doc-root repair above is committed. Links in other Markdown and the
+  // code roots are separate sweeps outside the move transaction, so they are
+  // reported and the write waits for --fix-refs.
+  reportLeftoverLinks(config, oldRepoPath, newRepoPath, { fix: fixCodeRefs });
   reportMovedCodeRefs(config, oldRepoPath, newRepoPath, { fix: fixCodeRefs, strings: codeRefStrings });
   try { config.hooks.onRename?.({ oldPath: oldRepoPath, newPath: newRepoPath, referencesUpdated: result.updatedPaths.length }); }
   catch (err) { warn(`Hook 'onRename' threw: ${err.message}`); }
