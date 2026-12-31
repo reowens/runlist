@@ -2070,6 +2070,10 @@ Metadata and lifecycle changes continue through the CLI. Ctrl+C stops the app.
                                 suffixes kept, at most 40 files
       --json                    { operation, origin, path, heading,
                                 lines: { from, to }, commit, paths, brief }
+  runlist show <file> --agent-brief
+                                no section named: the file's own outline, with
+                                the command that briefs from one section. With
+                                --json it is refused
   --agent-brief takes no --card, --all, --frontmatter or --from, and one file.
   A repository can replace the outline in runlist.templates.json under
   handoff:brief, where {{paths}} and {{section}} mark what is filled in.

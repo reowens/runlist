@@ -8,6 +8,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 
 - A handoff whose work is already done says so. `runlist prompts` marks it `[LOOKS FINISHED]`, and picking it up says why: its plan is archived, or no open box is left where it points. Runlist reads the section from the `Owning plan: <path> § <heading>` line, or the whole plan when no section is named. It only tells you: nothing is archived for you.
 - Picking up a handoff lists the plan's boxes ticked since it was saved, when Git tracks the plan. This and the plan's commits now also show for a handoff that names its plan only in its text.
+- `runlist show <file> --agent-brief` with no section prints the file's outline and the command that briefs from one section, instead of refusing.
 
 ### Fixed
 

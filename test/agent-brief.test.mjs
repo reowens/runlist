@@ -146,10 +146,24 @@ describe('runlist show --agent-brief', () => {
     deepStrictEqual({ ...bare, brief: null }, { operation: 'agent-brief', origin: 'Built-in', path: null, heading: null, lines: { from: null, to: null }, commit: null, paths: null, brief: null });
   });
 
+  it('prints the outline of a file named without a section, and the command that briefs from one', () => {
+    setup();
+    const res = run(['show', 'shelf', '--agent-brief']);
+    strictEqual(res.status, 0, res.stderr);
+    match(res.stdout, /^A brief quotes one section, so name one: runlist show docs\/plans\/shelf\.md --section "<heading>" --agent-brief$/m);
+    const plain = run(['show', 'shelf']).stdout.split('\n').filter(line => !line.startsWith('One section:'));
+    deepStrictEqual(res.stdout.split('\n').filter(line => !line.startsWith('A brief quotes')), plain);
+    write('docs/plans/shelf.md', PLAN.replace('## Phase 2: Hang', '### Phase 2: Hang'));
+    match(run(['show', 'shelf', '--agent-brief']).stdout, /--section "Phase 2: Hang" --agent-brief$/m);
+  });
+
   it('refuses the forms it does not take, and fails a missing heading as --section does', () => {
     setup();
     for (const args of [
-      ['shelf', '--agent-brief'],
+      ['shelf', '--agent-brief', '--json'],
+      ['shelf', '--agent-brief', '--card'],
+      ['shelf', '--agent-brief', '--from', '8'],
+      ['shelf', 'docs/notes/beta.md', '--agent-brief'],
       ['shelf', 'docs/notes/beta.md', '--section', 'Phase 1', '--agent-brief'],
       ['shelf', '--section', 'Phase 1', '--agent-brief', '--card'],
       ['shelf', '--section', 'Phase 1', '--agent-brief', '--all'],

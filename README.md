@@ -1823,7 +1823,9 @@ changes (outside Git, or for an untracked file, no commit is named). Code map
 lists the files the section cites that exist: Markdown link targets, backticked
 paths and bare paths with a `/` and an extension, resolved from the repo root
 and then the document's folder, each file once where it is first cited with its
-`:line` suffixes kept (`a.mjs:1-2, :9`), at most 40 files. It refuses `--card`,
+`:line` suffixes kept (`a.mjs:1-2, :9`), at most 40 files. With a file and no
+`--section` it prints that file's outline and the command that briefs from one
+section; with `--json` too, that is refused. It refuses `--card`,
 `--all`, `--frontmatter`, `--from` and a second file. `--json` returns
 `{ operation, origin, path, heading, lines: { from, to }, commit, paths, brief }`.
 
