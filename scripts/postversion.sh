@@ -231,5 +231,7 @@ fi
 node scripts/release-intent.mjs clear
 trap - ERR
 echo "✓ released ${PACKAGE}@${VERSION}; CLI and desktop published, CLI installations and host integrations updated on every listed host"
-echo "→ still to do: write the validation notes, in the checkout where you will review and commit them:"
-echo "    node scripts/stamp-release-docs.mjs ${VERSION}"
+# The release is complete, so notes that cannot be recorded do not fail it: the
+# script names what is left to do.
+echo "→ recording the release in its validation notes"
+node scripts/stamp-release-docs.mjs "${VERSION}" --push || true

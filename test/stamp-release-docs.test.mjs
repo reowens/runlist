@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { inspectPublicText } from '../scripts/public-content.mjs';
-import { prepareValidationNotes } from '../scripts/stamp-release-docs.mjs';
+import { prepareValidationNotes, publishValidationNotes } from '../scripts/stamp-release-docs.mjs';
 
 const START = '<!-- runlist:release:start -->', END = '<!-- runlist:release:end -->';
 const BEFORE = '# Validation\n\nIntro $& stays.\n\n', AFTER = '\n\n## Mac release 1.0.0 — 2026-01-01\n\nOlder text.\n';
@@ -106,4 +107,59 @@ test('an unfinished or inconsistent release gets no notes', t => {
   assert.throws(() => notes(root, undefined), /usage/);
   writeFileSync(path.join(root, 'desktop/VALIDATION.md'), 'no markers');
   assert.throws(() => notes(root, '1.2.0'), /Missing unique release-version markers/);
+});
+
+// A checkout on main whose origin is a bare repository beside it.
+function checkout(t) {
+  const { root, file } = fixture(t), remote = mkdtempSync(path.join(os.tmpdir(), 'runlist-release-remote-'));
+  t.after(() => rmSync(remote, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote]);
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'Fixture'); git('config', 'user.email', 'fixture@example.invalid');
+  git('remote', 'add', 'origin', remote);
+  git('add', '-A'); git('commit', '-qm', 'start'); git('push', '-q', 'origin', 'main');
+  const github120 = github('1.2.0');
+  const exec = (command, args, options) => (command === 'git' && args[1] !== '--verify' ? execFileSync(command, args, options) : github120(command, args));
+  return { root, file, git, remote, publish: () => publishValidationNotes(root, '1.2.0', { exec, readIntent: () => null, retryMs: 1 }) };
+}
+
+test('a finished release commits its notes alone and pushes them', t => {
+  const { root, git, publish } = checkout(t);
+  writeFileSync(path.join(root, 'mine.txt'), 'not yours'); git('add', 'mine.txt');
+  const { commit, pushError } = publish();
+  assert.equal(pushError, undefined);
+  assert.equal(git('ls-remote', 'origin', 'refs/heads/main').split('\t')[0], commit);
+  assert.equal(git('log', '-1', '--format=%s', '--name-only'), 'Record the 1.2.0 release\n\ndesktop/VALIDATION.md');
+  assert.equal(git('status', '--porcelain'), 'A  mine.txt');
+  assert.equal(publish().changed, false, 'a resumed release records nothing twice');
+});
+
+test('notes never carry unpushed commits along, or land on another branch or over an edit', t => {
+  const { root, file, git, publish } = checkout(t), original = readFileSync(file, 'utf8'), pushed = git('rev-parse', 'HEAD');
+  git('commit', '-q', '--allow-empty', '-m', 'unpushed');
+  assert.throws(publish, /commits that are not on origin\/main/);
+  git('push', '-q', 'origin', 'main');
+  git('switch', '-qc', 'other');
+  assert.throws(publish, /must be on main/);
+  git('switch', '-q', 'main');
+  writeFileSync(file, `${original}edit`);
+  assert.throws(publish, /changes of its own/);
+  assert.equal(readFileSync(file, 'utf8'), `${original}edit`);
+  assert.notEqual(git('rev-parse', 'HEAD'), pushed);
+  assert.equal(git('log', '--format=%s', '-1'), 'unpushed');
+});
+
+test('a refused commit leaves a clean checkout, and a refused push keeps the commit', { skip: process.platform === 'win32' && 'release automation is POSIX-only' }, t => {
+  const { root, git, remote, publish } = checkout(t);
+  const hook = (folder, name) => { mkdirSync(folder, { recursive: true }); writeFileSync(path.join(folder, name), '#!/bin/sh\nexit 1\n'); chmodSync(path.join(folder, name), 0o755); return path.join(folder, name); };
+  const refuse = hook(path.join(root, '.git/hooks'), 'pre-commit');
+  assert.throws(publish);
+  assert.equal(git('status', '--porcelain'), '');
+  rmSync(refuse);
+  hook(path.join(remote, 'hooks'), 'pre-receive');
+  const { commit, pushError } = publish();
+  assert.ok(pushError);
+  assert.equal(git('rev-parse', 'HEAD'), commit);
+  assert.equal(git('status', '--porcelain'), '');
 });

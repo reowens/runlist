@@ -404,15 +404,15 @@ Build/sign/publication receipts remain private under `.runlist/desktop-release/`
 A standalone retry is `node scripts/release-desktop.mjs VERSION SOURCE_SHA` from
 the clean matching release checkout.
 
-A finished release ends by printing `node scripts/stamp-release-docs.mjs
-VERSION`. Run it in the checkout where you will review the result; it needs the
-release tag and a signed-in `gh`. It reads the published manifest, release and
+A finished release ends with `node scripts/stamp-release-docs.mjs VERSION
+--push`, which needs the release tag and a signed-in `gh`. It reads the published manifest, release and
 Publish run, checks that they agree with the tag, and writes the entry between
 the `runlist:release` markers in [VALIDATION.md](VALIDATION.md), moving the
-previous entry to the top of the dated history below. It commits and pushes
-nothing. It is not part of the release, which needs a clean checkout at both
-ends and may run on another machine, so a failure there changes nothing about
-the release.
+previous entry to the top of the dated history below. It commits that file alone
+and pushes it to main. It refuses when local commits are not on origin/main, so
+it never pushes them along. A failure there changes nothing about the release
+and prints what is left to do. Without `--push` it only writes the notes, for
+you to review and commit.
 
 ## Build, sign and notarize
 

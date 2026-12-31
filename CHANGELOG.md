@@ -15,6 +15,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
   - A link after an inline tag at the start of a line, such as `<a id="x"></a>[Plan](plan.md)`, is repointed. This works in the moved document and in documents that link to it.
   - Links in Markdown that Runlist does not manage are listed by file and line: files outside the doc roots such as a README or `.claude/commands/`, files with no frontmatter, and a record below its header. `--fix-refs`, or `runlist refs <old> <new> --fix` afterwards, repoints them. A file whose SHA-256 is written down is never edited.
 - The error, misuse and journal logs no longer start a new file each time a different Runlist version writes. Two versions used in turn pushed out all the kept files within hours.
+- For maintainers: a finished release records itself in `desktop/VALIDATION.md` and pushes that one commit to main, instead of leaving it to be done by hand.
 
 ## 0.127.0 — 2026-12-26
 

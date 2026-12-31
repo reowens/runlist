@@ -1,9 +1,8 @@
 // The generated `runlist:release` blocks. The version commit stamps the current
 // version into both READMEs. `node scripts/stamp-release-docs.mjs <version>`
 // writes the validation notes of a finished release into desktop/VALIDATION.md
-// from what GitHub published. It is a command of its own, because a release
-// starts and ends on a clean checkout, and may run on another machine than the
-// one where someone reviews and commits these notes.
+// from what GitHub published, for review. With `--push`, as a finished release
+// runs it, it also commits that one file and pushes it to main.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -105,9 +104,56 @@ fresh-host checks have their own records.`;
   return { file, content, changed: content !== text, totals };
 }
 
-if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
-  const version = process.argv[2];
+/**
+ * Write the notes, commit them alone and push them to main. Everything that can
+ * refuse is checked before the file changes, and a refused commit puts it back,
+ * so the checkout stays clean for the next release. Commits that are not on
+ * origin/main are someone's own work: they are never pushed along.
+ */
+export function publishValidationNotes(root, version, { exec = execFileSync, readIntent = readReleaseIntent, retryMs = 3000 } = {}) {
+  const git = (...args) => exec('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const branch = git('branch', '--show-current');
+  if (branch !== 'main') throw new Error(`this checkout must be on main (current: ${branch || 'detached'})`);
+  if (git('status', '--porcelain=v1', '--', NOTES)) throw new Error(`${NOTES} has changes of its own`);
+  git('fetch', '--quiet', 'origin', 'main');
+  if (git('rev-list', '--count', 'FETCH_HEAD..HEAD') !== '0') throw new Error('local main has commits that are not on origin/main');
+  git('merge', '--quiet', '--ff-only', 'FETCH_HEAD');
+
+  const { file, content, changed, totals } = prepareValidationNotes(root, version, { exec, readIntent });
+  if (!changed) return { changed, totals };
+  const original = readFileSync(file);
+  writeFileSync(file, content);
   try {
+    git('commit', '--quiet', '--only', '-m', `Record the ${version} release`, '--', NOTES);
+  } catch (error) {
+    writeFileSync(file, original);
+    throw error;
+  }
+  const commit = git('rev-parse', 'HEAD');
+  for (let attempt = 1; ; attempt++) {
+    try {
+      git('push', '--quiet', '--no-follow-tags', 'origin', `${commit}:refs/heads/main`);
+      return { changed, totals, commit };
+    } catch (error) {
+      if (attempt < 3) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, retryMs); continue; }
+      return { changed, totals, commit, pushError: error.stderr?.trim() || error.message };
+    }
+  }
+}
+
+if (path.resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
+  const push = process.argv.includes('--push');
+  const version = process.argv.slice(2).find(arg => arg !== '--push');
+  if (push) try {
+    const { changed, commit, pushError } = publishValidationNotes(process.cwd(), version);
+    if (!changed) console.log(`${NOTES} already has the ${version} notes; nothing changed.`);
+    else if (pushError) {
+      console.error(`The ${version} notes are committed here as ${commit.slice(0, 8)} but not pushed: ${pushError}\nThe release itself is not affected. Push them with: git push origin main`);
+    } else console.log(`Recorded the ${version} release in ${NOTES} and pushed it to main as ${commit.slice(0, 8)}.`);
+  } catch (error) {
+    console.error(`The ${version} notes were not recorded, and the release itself is not affected: ${error.stderr?.trim() || error.message}\nWrite them for review with: node scripts/stamp-release-docs.mjs ${version}\nThen commit and push ${NOTES}.`);
+    process.exitCode = 1;
+  } else try {
     const { file, content, changed, totals } = prepareValidationNotes(process.cwd(), version);
     if (changed) writeFileSync(file, content);
     if (!totals) console.log('The Publish run has no readable test totals, so the notes leave them out.');
