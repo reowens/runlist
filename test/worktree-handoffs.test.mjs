@@ -790,7 +790,7 @@ test('an exact name goes before a similar one, in either place', () => {
 test('every command that takes arguments says whether they are files', () => {
   // These run in a handoffs-only project and take something else.
   const none = new Set(['help', 'completions', 'watch', 'query', 'grep', 'model measure', 'model use', 'model cap', 'baton', 'install', 'ship', 'new', 'refs', 'prompts new', 'config get', 'config set',
-    'statuses add', 'statuses set', 'statuses remove', 'statuses migrate', 'unpickup', 'release', 'finish']);
+    'statuses add', 'statuses set', 'statuses remove', 'statuses migrate', 'unpickup', 'release', 'finish', 'sessions changing', 'sessions done']);
   const missing = [];
   for (const command of Object.values(COMMAND_SCHEMA)) for (const entry of command.forms) {
     if (entry.positionals.max === 0 || (entry.planning ?? command.planning)) continue;

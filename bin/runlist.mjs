@@ -215,7 +215,9 @@ Rules:
                        The same command again within 10 minutes goes through
                        (others-files-repeat)
   others-file-open     a line when opening a file another live session changed
-                       \`guard: { sessions: false }\` turns these three off
+  others-folder-open   a line when opening a file in a folder another session
+                       said it is changing (\`runlist sessions changing\`)
+                       \`guard: { sessions: false }\` turns these four off
 
 \`guard: { deny: false }\` in runlist.config.mjs drops edit-status back to
 warn-only. Every catch is appended to the cross-repo misuse log. Disable the
@@ -446,6 +448,7 @@ Setup:
   completions <shell>               Shell completion script (bash, zsh)
   sessions [--mine|--file <path>|--all|--json]
                                     Agent sessions in this checkout and whose uncommitted files are whose
+  sessions changing <folder>...    Tell the others what you are about to change; \`sessions done\` ends it
   journal [--tail N|--errors|--by-command|--session id|--since iso|--json]
                                     View opt-in JSONL command journal (enable: RUNLIST_JOURNAL=1 or journal: true)
   errors [--limit N] [--json]       The newest failed runlist commands, from the cross-repo error log
@@ -570,6 +573,8 @@ Usage:
   runlist sessions                 # live sessions, their plans and uncommitted files
   runlist sessions --mine          # this session's files to commit, one per line
   runlist sessions --file <path>   # who changed one file, and when
+  runlist sessions changing <folder|file>...   # tell the others what you are about to change
+  runlist sessions done [<folder|file>...]     # you are finished there (default: everywhere)
 
 The guard hook records each file an agent session edits, or changes with a
 shell command that names it, in .runlist/sessions/ on this machine. Git says
@@ -581,6 +586,15 @@ stops a commit or discard that would include one: see \`runlist guard --help\`.
   (maybe)      the file was committed after the session's edit, and differs again
   Unclaimed    no session is recorded. A script or formatter can change files its
                command does not name, so this never means "free to take"
+  Likely       nobody is recorded, but one session said it is changing that folder
+               and the file changed after it said so
+
+\`changing\` is for work whose files no command names: a script, a formatter, or
+several agents in one folder. Any other session that opens a file there gets one
+line about it, and a commit or discard of a likely file is stopped like one of
+theirs. It ends with \`done\`, when the session ends, or after 4 hours; saying it
+again starts the 4 hours over. It also shows who else is working there. It
+reserves nothing, and it never makes a file count as yours without a check.
 
 --mine leaves out shared and maybe files and names them on stderr: read their
 diff first. It also names there the files it credits to a shell command. A session that ended is listed while a file it changed is

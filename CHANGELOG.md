@@ -4,6 +4,10 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 
 ## Unreleased
 
+### Added
+
+- `runlist sessions changing <folder>` tells other sessions what this one is about to change, for work whose files no command names: a script, a formatter or several agents. Others get one line when they open a file there. A file that changes there afterwards with nobody recorded is listed as likely that session's, and a commit or discard of it is stopped once. It ends with `runlist sessions done`, when the session ends, or after 4 hours.
+
 ### Fixed
 
 - A file a command changed in the same millisecond as `runlist sessions` looked is credited at once, not only at the next look.

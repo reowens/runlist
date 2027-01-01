@@ -152,7 +152,11 @@ const definitions = [
   command('modules', none, 'read', [form('', { options: [value('--sort'), value('--limit'), flag('--all'), flag('--json')] })], VIEW),
   command('module', none, 'read', [form('<name>', { args: positionals(1, 1), options: [value('--sort'), flag('--json')] })], VIEW),
   command('surfaces', none, 'read', [form('', { options: [flag('--json')] })], VIEW),
-  command('sessions', mutates('local session logs; removes ones unused for 14 days'), 'read', [form('', { options: [flag('--mine'), value('--file'), flag('--all'), flag('--json')] })]),
+  command('sessions', mutates('local session logs and what sessions said they are changing; removes logs unused for 14 days'), 'read', [
+    form('', { options: [flag('--mine'), value('--file'), flag('--all'), flag('--json')] }),
+    form('changing <path...>', { subcommands: ['changing'], args: positionals(1, Infinity), options: [flag('--json')] }),
+    form('done [path...]', { subcommands: ['done'], args: positionals(0, Infinity), options: [flag('--json')] }),
+  ]),
   command('journal', none, 'read', [form('', { options: [value('--tail'), flag('--errors'), value('--session'), value('--since'), flag('--by-command'), flag('--help-topics'), flag('--json')] })]),
   command('errors', none, 'read', [form('', { options: [flag('--json'), flag('--by-family'), value('--limit'), value('--tail'), value('--repo')] })]),
   command('misuse', none, 'read', [form('', { options: [flag('--json'), value('--tail'), flag('--by-rule'), value('--repo')] })]),

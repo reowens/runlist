@@ -90,8 +90,8 @@ That last check can stop four things, and nothing else:
 - **Committing or discarding changes that may be another session's,** when several
   sessions share the folder, as with `git add -A` or `git stash`. It lists the files, and
   the same command run again within 10 minutes goes through. Opening a file that another
-  session has changed and not committed adds a line that says so, and never stops. To turn
-  both off: `export const guard = { sessions: false }`.
+  session has changed and not committed, or in a folder it said it is changing, adds a
+  line that says so, and never stops. To turn both off: `export const guard = { sessions: false }`.
 
 Those settings go in `runlist.config.mjs`. Setting `RUNLIST_GUARD=0` in your
 environment turns the whole check off, and the noting of file names with it. If it warns
@@ -129,7 +129,8 @@ a cloud session:
 - Local working state in `.runlist/`, in your project, which Git ignores. It includes
   the names of the files each Claude session edits, words in its commands that look
   like a file name, times and the session id, so `runlist sessions` can say whose
-  uncommitted changes are whose. It also includes which files that session was told about,
+  uncommitted changes are whose. It also includes folders a session said it is changing,
+  which are removed about a day later, which files that session was told about,
   and for a stopped command a fingerprint to recognize it if it is run again. The command
   itself is never kept. A session's list is removed 14 days after it was last used, the next time that
   command runs, unless a file on it is still uncommitted.

@@ -1902,6 +1902,8 @@ the plan each holds and the uncommitted files each changed:
 runlist sessions                  # everyone here, and changed files nobody is known to have made
 runlist sessions --mine           # this session's files to commit, one per line
 runlist sessions --file <path>    # who changed one file, and when
+runlist sessions changing src/ui  # tell the others you are about to change this folder
+runlist sessions done             # you are finished there
 ```
 
 The guard hook keeps the record, in `.runlist/sessions/` on your machine: names and
@@ -1911,6 +1913,13 @@ file a script or formatter changed without being named is listed as unclaimed.
 Codex sessions are recorded. Codex sessions show as "may have ended", because
 Codex names no process to check, and only Claude Code sessions have names. OpenCode
 sessions are not recorded, so their changes are listed as unclaimed.
+
+A script, or several agents at once, can change a folder without any command naming the
+files. `runlist sessions changing <folder>` says so first. Other sessions get one line when
+they open a file there, and a file that changes there later with nobody recorded is listed
+as likely that session's. If two sessions name the same folder, the second is told about the
+first, and files that change while both are there are credited to neither. It ends with `runlist sessions done`, when the session ends,
+or after 4 hours. It reserves nothing: others can still work there.
 
 Sessions are also told when they meet each other's work:
 
@@ -1931,7 +1940,7 @@ With no other session in the checkout nothing is stopped, unless a session that 
 left uncommitted files there. Claude Code and Codex sessions are told and stopped;
 OpenCode sessions are not. `export const guard = { sessions: false };` turns both off.
 `runlist misuse --by-rule` counts them: `others-files` for stops, `others-files-repeat`
-for commands run again, `others-file-open` for lines.
+for commands run again, `others-file-open` and `others-folder-open` for lines.
 
 The repository invocation journal remains opt-in through
 `export const journal = true;` in config or `RUNLIST_JOURNAL=1`. It uses the same retention policy.
