@@ -160,7 +160,7 @@ function isManagedDoc(p, config, deps) {
 
 // Minimal shell lexer: preserve quoted/escaped spaces and drop quote syntax so
 // command/path decisions operate on argument boundaries rather than whitespace.
-function shellTokens(command) {
+export function shellTokens(command) {
   if (typeof command !== 'string') return [];
   const tokens = [];
   let token = '';
@@ -217,7 +217,7 @@ function stripHeredocBodies(command) {
 // a pipe / && / || / ; / newline runs its own program, so a rule should only
 // fire on the segment whose program actually touches the prompt — `runlist check
 // docs/prompts/x.md; git commit -- docs/plans/y.md` commits no prompt.
-function shellSegments(command) {
+export function shellSegments(command) {
   const input = stripHeredocBodies(command);
   const segments = [];
   let segment = '';
@@ -233,6 +233,11 @@ function shellSegments(command) {
       continue;
     }
     if (char === '"' || char === "'") { quote = char; segment += char; continue; }
+    // A comment runs to the end of its line, and its words are not arguments.
+    if (char === '#' && (i === 0 || /[\s;&|(]/.test(input[i - 1]))) {
+      while (i + 1 < input.length && input[i + 1] !== '\n') i += 1;
+      continue;
+    }
     const pair = input.slice(i, i + 2);
     if (char === ';' || char === '\n' || char === '|' || pair === '&&') {
       if (segment.trim()) segments.push(segment.trim());
@@ -279,7 +284,9 @@ function executableIndex(tokens) {
   return i;
 }
 
-function parseGitInvocation(tokens, baseCwd) {
+// Any Git command with the folder it runs in; null for another program, or a
+// repository named on the command line.
+export function parseGit(tokens, baseCwd) {
   let i = executableIndex(tokens);
   if (path.basename(tokens[i] ?? '') !== 'git') return null;
   i += 1;
@@ -299,9 +306,12 @@ function parseGitInvocation(tokens, baseCwd) {
     } else if (valueOptions.has(option)) i += 2;
     else i += 1;
   }
-  const subcommand = tokens[i];
-  if (!/^(add|commit|stage)$/.test(subcommand ?? '')) return null;
-  return { subcommand, args: tokens.slice(i + 1), cwd };
+  return tokens[i] ? { subcommand: tokens[i], args: tokens.slice(i + 1), cwd } : null;
+}
+
+function parseGitInvocation(tokens, baseCwd) {
+  const git = parseGit(tokens, baseCwd);
+  return git && /^(add|commit|stage)$/.test(git.subcommand) ? git : null;
 }
 
 // Decision level for the status-edit rules. Hand-editing `status:` has no
@@ -655,19 +665,23 @@ export async function runGuard(argv, config, opts = {}) {
     result = null;
   }
 
-  if (!opts.dryRun && result?.decision !== 'deny' && readEnv('GUARD') !== '0') recordToolCall(payload, config);
-  if (result && !opts.dryRun) {
+  // A dry run writes nothing, and a stop that is not written down would repeat.
+  const shared = opts.dryRun || result?.decision === 'deny' ? null
+    : await import('./shared-checkout.mjs').then(module => module.evaluateSharedCheckout(payload, config), () => null);
+  if (!opts.dryRun && result?.decision !== 'deny' && shared?.decision !== 'deny' && readEnv('GUARD') !== '0') recordToolCall(payload, config);
+  for (const event of opts.dryRun ? [] : [result, shared].filter(Boolean)) {
     recordGuardEvent({
       repo: config?.repoRoot,
       tool: payload?.tool_name,
-      rule: result.rule,
-      decision: result.decision,
-      detail: result.detail,
+      rule: event.rule,
+      decision: event.decision,
+      detail: event.detail,
       version: pkg.version,
     });
   }
 
-  emit(result);
+  const said = [result, shared].filter(item => item && item.decision !== 'allow');
+  emit(said.find(item => item.decision === 'deny') ?? (said.length ? { ...said[0], reason: said.map(item => item.reason).join('\n[runlist] ') } : null));
   // A guard must never fail the tool dispatch; always exit 0 and let the JSON
   // carry the decision.
   process.exitCode = 0;

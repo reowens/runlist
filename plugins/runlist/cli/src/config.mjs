@@ -170,7 +170,8 @@ const DEFAULTS = {
 
   // PreToolUse guard behavior. `deny: false` drops status edits to warnings;
   // `promptReads: 'deny'` blocks direct reads of existing pending prompts.
-  guard: { deny: true, promptReads: 'warn' },
+  // `sessions: false` stops telling a session about other sessions' files.
+  guard: { deny: true, promptReads: 'warn', sessions: true },
 
   // A plan over warnKB is a warning in `check`, over problemKB an error; each
   // names its largest `sections`. A tier set to null is off; false turns both off.
@@ -961,6 +962,7 @@ export async function resolveConfig(cwd, explicitConfigPath, options = {}) {
     guard: {
       deny: config.guard?.deny !== false,
       promptReads: config.guard?.promptReads === 'deny' ? 'deny' : 'warn',
+      sessions: config.guard?.sessions !== false,
     },
     hooks,
     configWarnings,

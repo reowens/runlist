@@ -15,21 +15,24 @@ import { die, findGitRoot, warn } from './util.mjs';
 const STATES = { live: 'live', dead: 'ended', unverifiable: 'unknown' };
 
 // Other sessions share this checkout's index, so no Git call here may take its lock.
-const git = (top, args) => {
-  const result = spawnGit(args, { cwd: top, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
+const git = (cwd, args) => {
+  const result = spawnGit(args, { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
   return result.error || result.status !== 0 ? null : result.stdout;
 };
 
-/** Changed files from Git, `[{ path, was }]` from the checkout's top, or null where Git does not answer. */
-export function uncommittedFiles(top) {
-  const out = git(top, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+/**
+ * Changed files from Git, `[{ path, was, xy }]` from the checkout's top, or null
+ * where Git does not answer. `specs` are paths as Git reads them from `cwd`.
+ */
+export function uncommittedFiles(top, { cwd = top, specs = null, literal = false } = {}) {
+  const out = git(cwd, [...(literal ? ['--literal-pathspecs'] : []), 'status', '--porcelain=v1', '-z', '--untracked-files=all', ...(specs ? ['--', ...specs] : [])]);
   if (out === null) return null;
   const parts = out.split('\0');
   const files = [];
   for (let i = 0; i < parts.length; i++) {
     if (parts[i].length < 4) continue;
     const renamed = /[RC]/.test(parts[i].slice(0, 2));
-    files.push({ path: parts[i].slice(3), was: renamed ? parts[++i] : null });
+    files.push({ xy: parts[i].slice(0, 2), path: parts[i].slice(3), was: renamed ? parts[++i] : null });
   }
   return files;
 }
@@ -51,9 +54,9 @@ function commitTimes(top, since) {
 }
 
 /** Claude Code's own list of running sessions, for names and busy or idle. Empty where it does not answer. */
-export function claudeSessions({ run = spawnSync } = {}) {
+export function claudeSessions({ run = spawnSync, timeout = 3000 } = {}) {
   try {
-    const result = run('claude', ['agents', '--json'], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] });
+    const result = run('claude', ['agents', '--json'], { encoding: 'utf8', timeout, stdio: ['ignore', 'pipe', 'ignore'] });
     const rows = JSON.parse(result.stdout);
     return Array.isArray(rows) ? rows.filter(row => typeof row?.sessionId === 'string' && typeof row.cwd === 'string' && Number.isInteger(row.pid)) : [];
   } catch { return []; }
@@ -62,8 +65,11 @@ export function claudeSessions({ run = spawnSync } = {}) {
 const processKey = log => log.host === 'Claude Code' && log.owner
   ? `process ${log.owner.hostname} ${log.owner.pid} ${log.owner.processStartIdentity}` : `session ${log.sessionId}`;
 
-/** The sessions of this checkout with their uncommitted files, and the changed files no session explains. */
-export function surveySessions(config, { sessionId = availableSessionId(), running = claudeSessions(), claims = null } = {}) {
+/**
+ * The sessions of this checkout with their uncommitted files, and the changed
+ * files no session explains. `changed` limits it to files already asked about.
+ */
+export function surveySessions(config, { sessionId = availableSessionId(), running = claudeSessions(), claims = null, changed = undefined } = {}) {
   const top = checkoutTop(config);
   // Claude Code gives a cleared conversation a new id in the same process: its
   // files are still this session's. Other hosts can run many sessions in one.
@@ -111,7 +117,7 @@ export function surveySessions(config, { sessionId = availableSessionId(), runni
     session.files = [];
   }
 
-  const changed = uncommittedFiles(top);
+  if (changed === undefined) changed = uncommittedFiles(top);
   const unclaimed = [];
   if (changed) {
     const editOf = (session, file) => Math.max(session.edits.get(file.path) ?? 0, session.edits.get(file.was) ?? 0);
@@ -139,14 +145,14 @@ export function surveySessions(config, { sessionId = availableSessionId(), runni
   return { top, git: changed !== null, changed: changed?.length ?? null, sessions, unclaimed };
 }
 
-function ago(ms, now = Date.now()) {
+export function ago(ms, now = Date.now()) {
   const minutes = Math.max(0, Math.round((now - ms) / 60_000));
   if (minutes < 1) return 'just now';
   if (minutes < 60) return `${minutes}m ago`;
   return minutes < 48 * 60 ? `${Math.round(minutes / 60)}h ago` : `${Math.round(minutes / 1440)}d ago`;
 }
 
-const label = session => session.name ?? `${!session.host || session.host === 'explicit override' ? 'Session' : session.host} ${session.sessionId.slice(0, 8)}`;
+export const label = session => session.name ?? `${!session.host || session.host === 'explicit override' ? 'Session' : session.host} ${session.sessionId.slice(0, 8)}`;
 const stateLabel = session => session.state === 'live' && session.activity ? `live, ${session.activity}`
   : session.state === 'unknown' ? 'may have ended' : session.state;
 const publicSession = session => ({ sessionId: session.sessionId, name: session.name, host: session.host, state: session.state, activity: session.activity,

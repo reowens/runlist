@@ -232,8 +232,8 @@ controls are experimental; live retrieval depends on a compatible external
 provider. Local chat and push are deferred.
 
 <!-- runlist:release:start -->
-CLI and desktop release version: **0.128.0**.
-[Mac installer and release notes](https://github.com/reowens/runlist/releases/tag/desktop-v0.128.0).
+CLI and desktop release version: **0.129.0**.
+[Mac installer and release notes](https://github.com/reowens/runlist/releases/tag/desktop-v0.129.0).
 Normal product releases publish both components. Local app installation is separate from release acceptance.
 <!-- runlist:release:end -->
 
@@ -1910,6 +1910,21 @@ file a script or formatter changed without being named is listed as unclaimed.
 `--mine` leaves out a file another session also edited and says so. Claude Code and
 Codex sessions are recorded. Codex sessions show as "may have ended", because
 Codex names no process to check, and only Claude Code sessions have names.
+
+Sessions are also told when they meet each other's work:
+
+- **Opening a file** that another live session changed and has not committed adds one
+  line that says who and when. It never blocks.
+- **Taking or discarding files** is stopped once. `git add -A`, `git add .`,
+  `git commit -a`, `git stash`, `git reset --hard` and the like stop when they would
+  include a file not recorded as this session's. A file named on purpose stops only when
+  it is another session's. The stop lists the files and the session's own; the same
+  command run again goes through.
+
+With no other session in the checkout nothing is stopped, unless a session that ended
+left uncommitted files there. `export const guard = { sessions: false };` turns both off.
+`runlist misuse --by-rule` counts them: `others-files` for stops, `others-files-repeat`
+for commands run again, `others-file-open` for lines.
 
 The repository invocation journal remains opt-in through
 `export const journal = true;` in config or `RUNLIST_JOURNAL=1`. It uses the same retention policy.

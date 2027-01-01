@@ -80,6 +80,7 @@ const sameOwner = (a, b) => (a?.pid ?? null) === (b?.pid ?? null)
 // another one changes it in the meantime.
 const NAMED_LIMIT = 100;
 const MISSING_LIMIT = 30;
+const FOLDER_LIMIT = 20;
 const READERS = new Set(['cat', 'less', 'more', 'head', 'tail', 'bat', 'view', 'grep', 'egrep', 'fgrep', 'rg', 'wc', 'ls', 'stat', 'file', 'diff', 'cmp',
   'md5sum', 'sha1sum', 'sha256sum', 'shasum', 'uniq', 'cut', 'tr', 'jq', 'tree', 'du', 'echo', 'printf', 'test', '[', 'cd', 'pwd', 'which', 'open',
   'pytest', 'jest', 'vitest', 'mocha', 'tsc']);
@@ -105,23 +106,33 @@ function onlyReads(part) {
   return READERS.has(name);
 }
 
-export function namedFiles(command, bases, inside) {
+export function namedFiles(command, bases, inside, { reads = false } = {}) {
   // Tokens and passwords go first: a name that is kept may be any word that
   // looks like a file.
   const source = sanitizeTelemetryText(command);
   const folders = [...bases];
   for (const [, dir] of source.matchAll(/(?:^|[;&|(\n])\s*cd\s+["']?([^\s"';&|)$]+)/g)) folders.push(path.resolve(bases[0], dir));
-  const words = source.split(/\n|&&|\|\||[;|]/).filter(part => !onlyReads(part)).flatMap(part => part.split(/[\s'"`=:,;()<>|&{}[\]$*]+/));
+  const words = source.split(/\n|&&|\|\||[;|]/).filter(part => reads || !onlyReads(part)).flatMap(part => part.split(/[\s'"`=:,;()<>|&{}[\]$*]+/));
   const tokens = [...new Set(words)].filter(token => token && token.length < 300 && !token.startsWith('-')).slice(0, 2000);
+  // A script often keeps its folder apart: R = 'src/modules', then R + 'a.js'.
+  // Such a pair counts only for a file that is there: a new one is a guess.
+  const joined = new Set();
+  for (const token of tokens) {
+    if (joined.size >= FOLDER_LIMIT) break;
+    if (!token.includes('/')) continue;
+    const folder = bases.map(base => path.resolve(base, token)).find(dir => inside(dir) && isFolder(dir));
+    if (folder && !folders.includes(folder)) joined.add(folder);
+  }
   const present = new Set();
   const missing = new Set();
   for (const token of tokens) {
     if (present.size >= NAMED_LIMIT) break;
-    for (const base of path.isAbsolute(token) ? folders.slice(0, 1) : folders) {
+    const places = path.isAbsolute(token) ? folders.slice(0, 1) : EXTENSION.test(token) ? [...folders, ...joined] : folders;
+    for (const base of places) {
       const file = path.resolve(base, token);
       let stat = null;
       try { stat = statSync(file); } catch { /* not there, or not yet */ }
-      if (stat ? !stat.isFile() : missing.size >= MISSING_LIMIT || !EXTENSION.test(token) || !isFolder(path.dirname(file))) continue;
+      if (stat ? !stat.isFile() : missing.size >= MISSING_LIMIT || joined.has(base) || !EXTENSION.test(token) || !isFolder(path.dirname(file))) continue;
       const real = realPath(file);
       if (inside(real)) (stat ? present : missing).add(real);
     }
@@ -184,6 +195,61 @@ function otherTails(config, own) {
     .flatMap(name => { try { return readTail(path.join(dir, name)); } catch { return []; } });
 }
 
+const context = (config) => {
+  const top = checkoutTop(config);
+  const state = realPath(stateDir(config.repoRoot));
+  return { top, inside: file => file !== top && isPathInside(top, file) && !isPathInside(state, file) && !isPathInside(path.join(top, '.git'), file) };
+};
+const commandOf = payload => (payload?.tool_name === 'Bash' ? payload.tool_input?.command || payload.tool_input?.cmd : null);
+const folderOf = payload => [payload.tool_input.workdir, payload.cwd].find(dir => typeof dir === 'string' && path.isAbsolute(dir)) ?? process.cwd();
+
+/** Absolute paths of the files in this checkout a tool call opens, to read or to change. */
+export function filesInCall(payload, config) {
+  const { top, inside } = context(config);
+  const command = commandOf(payload);
+  if (typeof command === 'string') return namedFiles(command, [...new Set([folderOf(payload), top])], inside, { reads: true }).present;
+  return editedFiles(payload?.tool_name === 'Read' ? { ...payload, tool_name: 'Edit' } : payload).filter(inside);
+}
+
+/** Files other sessions changed lately, with when, from the ends of their logs. Cheap enough for every call; who and whether is asked only on a match. */
+export function recentEditsByOthers(config, sessionId) {
+  const found = new Map();
+  try {
+    for (const event of otherTails(config, logFile(config, sessionId))) {
+      if (event.t === 'edit') found.set(event.path, Math.max(found.get(event.path) ?? 0, Date.parse(event.at)));
+    }
+  } catch { /* no logs */ }
+  return found;
+}
+
+/** This session's own notes about what it was told. */
+export function ownNotes(config, sessionId) {
+  try { return readTail(logFile(config, sessionId)).filter(event => event.t === 'told' || event.t === 'stop'); } catch { return []; }
+}
+
+/** Add one note to this session's log. False when it could not be written. */
+export function noteInLog(config, note, { env = process.env } = {}) {
+  try {
+    const sessionId = availableSessionId(env);
+    const file = logFile(config, sessionId);
+    const at = new Date().toISOString();
+    let known = [];
+    try { known = readTail(file); } catch { /* nothing recorded yet */ }
+    write(file, [{ at, ...note }], known, { at, sessionId, env });
+    return true;
+  } catch { return false; }
+}
+
+function write(file, events, known, { at, sessionId, env }) {
+  const owner = sessionProcessOwner(env);
+  const start = known.findLast(event => event.t === 'start');
+  // A resumed session keeps its id and gets another process. A long log's
+  // start is out of the tail's reach, and saying it again does no harm.
+  const first = !start || !sameOwner(start.owner, owner) ? [{ t: 'start', at, sid: sessionId, host: hostSessionSource(env)?.host ?? null, owner }] : [];
+  mkdirStateSync(path.dirname(file), { recursive: true });
+  appendFileSync(file, [...first, ...events].map(event => `${JSON.stringify(event)}\n`).join(''));
+}
+
 /**
  * Record the files a tool call is about to change, and what the commands before
  * it changed. Called from a hook, so it throws nothing and does nothing where no
@@ -193,9 +259,7 @@ export function recordToolCall(payload, config, { env = process.env, now = new D
   try {
     const sessionId = availableSessionId(env);
     if (!sessionId || !config?.configFound) return;
-    const top = checkoutTop(config);
-    const state = realPath(stateDir(config.repoRoot));
-    const inside = file => file !== top && isPathInside(top, file) && !isPathInside(state, file) && !isPathInside(path.join(top, '.git'), file);
+    const { top, inside } = context(config);
     const file = logFile(config, sessionId);
     const at = now.toISOString();
     const agent = typeof payload?.agent_id === 'string' ? { agent: payload.agent_id } : {};
@@ -216,21 +280,12 @@ export function recordToolCall(payload, config, { env = process.env, now = new D
     }
 
     for (const edited of editedFiles(payload).filter(inside)) events.push({ t: 'edit', at, path: edited, ...agent });
-    const command = payload?.tool_name === 'Bash' ? payload.tool_input?.command || payload.tool_input?.cmd : null;
+    const command = commandOf(payload);
     if (typeof command === 'string') {
-      const cwd = [payload.tool_input.workdir, payload.cwd].find(dir => typeof dir === 'string' && path.isAbsolute(dir)) ?? process.cwd();
-      const { present, missing } = namedFiles(command, [...new Set([cwd, top])], inside);
+      const { present, missing } = namedFiles(command, [...new Set([folderOf(payload), top])], inside);
       if (present.length || missing.length) events.push({ t: 'run', at, run: randomUUID().slice(0, 8), present, missing, ...agent });
     }
-    if (!events.length) return;
-
-    const owner = sessionProcessOwner(env);
-    const start = known.findLast(event => event.t === 'start');
-    // A resumed session keeps its id and gets another process. A long log's
-    // start is out of the tail's reach, and saying it again does no harm.
-    if (!start || !sameOwner(start.owner, owner)) events.unshift({ t: 'start', at, sid: sessionId, host: hostSessionSource(env)?.host ?? null, owner });
-    mkdirStateSync(path.dirname(file), { recursive: true });
-    appendFileSync(file, events.map(event => `${JSON.stringify(event)}\n`).join(''));
+    if (events.length) write(file, events, known, { at, sessionId, env });
   } catch { /* a log never stands in the way of a tool */ }
 }
 
