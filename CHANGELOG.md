@@ -2,6 +2,14 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+### Fixed
+
+- A file a command changed in the same millisecond as `runlist sessions` looked is credited at once, not only at the next look.
+- The plugin README sends security problems to GitHub's private reporting instead of public issues, says the guard asks Claude Code which sessions are open, and no longer says the logs are set aside when the version changes. `runlist journal --help` no longer says that either.
+- The README says how long a repeated command counts as the answer to a stop, and that OpenCode sessions are neither recorded nor stopped. The Codex skill says how to work beside other sessions.
+
 ## 0.129.0 — 2026-12-31
 
 ### Added

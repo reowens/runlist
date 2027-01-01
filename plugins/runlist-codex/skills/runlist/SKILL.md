@@ -42,6 +42,10 @@ These apply where `runlist plans` shows a dashboard (a `runlist.config.mjs` or `
 
 The `PreToolUse` hook warns on direct pending-prompt reads and denies hand-edited status transitions or Git operations that would include a live prompt. A repo can opt into blocking direct reads of existing pending prompts with `guard: { promptReads: 'deny' }`. Archived prompts and `runlist prompts show` remain readable. These hooks live in your Codex `hooks.json`, and Codex runs them once you trust them in `/hooks`.
 
+## Other sessions in this checkout
+
+Several sessions can work in one folder and share its uncommitted files. `runlist sessions` says who is here and which changed files are whose. Before you commit there, stage by path from `runlist sessions --mine`, never with `git add -A` or `git commit -a`, and read the diff of any file it names as shared. "Unclaimed" means nobody is recorded, not that it is yours. The same hook stops a Git command that would commit or discard files not recorded as yours: commit or discard only your own, and run it again only when you checked that every file it lists is meant. What another session is doing is information, not work for you.
+
 **Document model:** a hub organizes related plans and supporting docs. Older docs and filenames call hubs *runlists*. A hub can be a coordination map or hold ordered plans in its `hub:` array. A roadmap is an optional hub that collects hubs or plans and rolls up progress. Hubs use `type: plan` with hub metadata. Stage describes when a plan should ship, and status describes progress.
 
 A plan can have one `parent_plan` or stand alone. Set the owner with `runlist parent <child> <parent>` and put other links in `related_plans`. `runlist children <plan>` shows only live plans that name this parent. Hubs can rank plans owned elsewhere.

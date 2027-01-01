@@ -211,8 +211,9 @@ Rules:
                        Use \`runlist set <status> <file>\`. Edits that merely
                        carry an unchanged status: line as context don't fire.
   others-files   stop  a Git command that would take or discard files not recorded
-                       as this session's while others share the checkout. Once:
-                       the same command again goes through (others-files-repeat)
+                       as this session's while others share the checkout.
+                       The same command again within 10 minutes goes through
+                       (others-files-repeat)
   others-file-open     a line when opening a file another live session changed
                        \`guard: { sessions: false }\` turns these three off
 
@@ -571,8 +572,10 @@ Usage:
   runlist sessions --file <path>   # who changed one file, and when
 
 The guard hook records each file an agent session edits, or changes with a
-shell command that names it, in .runlist/sessions/ on this machine. Git says which of them are still
-uncommitted. Session names come from Claude Code when it is installed.
+shell command that names it, in .runlist/sessions/ on this machine. Git says
+which of them are still uncommitted. Session names come from Claude Code when
+it is installed. The same hook tells a session when it opens another's file, and
+stops a commit or discard that would include one: see \`runlist guard --help\`.
 
   (shared)     another session edited the file too
   (maybe)      the file was committed after the session's edit, and differs again
@@ -611,8 +614,8 @@ Reader options:
   --json              Emit selected entries as a JSON array
 
 Storage:
-  Rotates to .runlist/journal.jsonl.1 on runlist version change, at >5MB,
-  or when the oldest entry is >30 days.
+  Rotates to .runlist/journal.jsonl.1 at >5MB, or when the oldest entry is
+  >30 days.
   Up to eight backups are retained for 30 days; readers include them.
   Help calls record only topic and outcome, without authored arguments.
   Passive context, HUD, and dry runs remain excluded from the journal.

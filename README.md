@@ -1909,20 +1909,27 @@ times of files a session edits, or changes with a shell command that names them.
 file a script or formatter changed without being named is listed as unclaimed.
 `--mine` leaves out a file another session also edited and says so. Claude Code and
 Codex sessions are recorded. Codex sessions show as "may have ended", because
-Codex names no process to check, and only Claude Code sessions have names.
+Codex names no process to check, and only Claude Code sessions have names. OpenCode
+sessions are not recorded, so their changes are listed as unclaimed.
 
 Sessions are also told when they meet each other's work:
 
 - **Opening a file** that another live session changed and has not committed adds one
-  line that says who and when. It never blocks.
-- **Taking or discarding files** is stopped once. `git add -A`, `git add .`,
+  line that says who and when, and again if that session changes it later. It never
+  blocks.
+- **Committing or discarding files** is stopped. `git add -A`, `git add .`,
   `git commit -a`, `git stash`, `git reset --hard` and the like stop when they would
   include a file not recorded as this session's. A file named on purpose stops only when
-  it is another session's. The stop lists the files and the session's own; the same
-  command run again goes through.
+  it is another session's. The stop lists the files and the session's own.
+
+The same command run again within 10 minutes goes through. After that answer a commit is
+not stopped again for the same files unless their session changes them. A discard is asked
+about every time, and committing only your own files does not count as an answer. A command
+that runlist cannot follow, such as one that names files through a variable, goes through.
 
 With no other session in the checkout nothing is stopped, unless a session that ended
-left uncommitted files there. `export const guard = { sessions: false };` turns both off.
+left uncommitted files there. Claude Code and Codex sessions are told and stopped;
+OpenCode sessions are not. `export const guard = { sessions: false };` turns both off.
 `runlist misuse --by-rule` counts them: `others-files` for stops, `others-files-repeat`
 for commands run again, `others-file-open` for lines.
 

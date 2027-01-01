@@ -86,5 +86,6 @@ test('the plugin README discloses what runs, what is kept and what goes online',
   assert.deepEqual([...at].sort((a, b) => a - b), at);
   const trust = readme.slice(at[3], at[4]);
   for (const text of ['runlist.config.mjs', 'is a program', 'every folder above', '.runlist/workspace.mjs', 'claude plugin disable runlist@runlist']) assert.ok(trust.includes(text), text);
-  for (const text of ['RUNLIST_GUARD=0', 'RUNLIST_ERROR_LOG_DIR', '.runlist/drafts/', 'runlist ship', 'runlist app', 'runlist install codex', 'runlist install opencode', 'search words', "Runlist's version changes"]) assert.ok(readme.includes(text), text);
+  for (const text of ['RUNLIST_GUARD=0', 'RUNLIST_ERROR_LOG_DIR', '.runlist/drafts/', 'runlist ship', 'runlist app', 'runlist install codex', 'runlist install opencode', 'search words', 'after 30 days or at 5 MB', 'claude agents', 'fingerprint', 'guard = { sessions: false }', 'security/advisories/new']) assert.ok(readme.includes(text), text);
+  assert.ok(!/version changes/.test(readme), 'logs are not set aside on a version change');
 });

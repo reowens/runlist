@@ -153,8 +153,9 @@ const finished = events => new Set(events.filter(event => event.t === 'done').ma
 function runChanges(run, until) {
   const found = [];
   const from = Date.parse(run.at);
-  // Coarse file clocks can put a write slightly before the note about it.
-  const during = at => at >= from - 20 && at <= Math.min(until, from + RUN_LIMIT_MS);
+  // Coarse file clocks can put a write slightly before the note about it. File
+  // times have fractions of a millisecond and `until` has none.
+  const during = at => at >= from - 20 && at < Math.min(until, from + RUN_LIMIT_MS) + 1;
   const changedAt = (file) => { try { const stat = statSync(file); return Math.max(stat.mtimeMs, stat.ctimeMs); } catch { return null; } };
   for (const file of Array.isArray(run.present) ? run.present : []) {
     const at = changedAt(file);

@@ -73,7 +73,8 @@ it with Node.js at these moments. If you installed `runlist` separately, that co
 - **Before Claude runs a command, or reads or edits a file:** it checks whether the
   action touches this project's Runlist files, and in a project that uses Runlist it
   notes the names of files Claude changes, so sessions sharing a folder can tell their
-  changes apart. In other projects, most actions stop at the shell check.
+  changes apart. To say whose a file is, it asks Git what is uncommitted and Claude Code,
+  with `claude agents`, which sessions are open. In other projects, most actions stop at the shell check.
 
 That last check can stop four things, and nothing else:
 
@@ -87,15 +88,15 @@ That last check can stop four things, and nothing else:
 - **Opening a waiting note directly,** only if the project sets
   `guard = { promptReads: 'deny' }`. Otherwise it warns.
 - **Committing or discarding changes that may be another session's,** when several
-  sessions share the folder, as with `git add -A` or `git stash`. It stops once and lists
-  the files; the same command run again goes through. Opening a file that another session
-  has changed and not committed adds a line that says so. To turn both off:
-  `export const guard = { sessions: false }`.
+  sessions share the folder, as with `git add -A` or `git stash`. It lists the files, and
+  the same command run again within 10 minutes goes through. Opening a file that another
+  session has changed and not committed adds a line that says so, and never stops. To turn
+  both off: `export const guard = { sessions: false }`.
 
 Those settings go in `runlist.config.mjs`. Setting `RUNLIST_GUARD=0` in your
-environment turns the whole check off, and the noting of file names with it. If it warns about or stops the same thing 3
-times in a week in one project, Claude is reminded of the right command when a session
-starts.
+environment turns the whole check off, and the noting of file names with it. If it warns
+about or stops the same thing 3 times in a week in one project, Claude is reminded of the
+right command when a session starts. Messages about other sessions' files do not count.
 
 While Claude follows one of the plugin's commands, it may run the `runlist` commands
 it needs without asking you. Saving also lets it write its draft, edit files in
@@ -127,8 +128,10 @@ a cloud session:
   or the note is lost with the copy. Start the next session from that branch.
 - Local working state in `.runlist/`, in your project, which Git ignores. It includes
   the names of the files each Claude session edits, words in its commands that look
-  like a file name, times and the session id, but never the command itself, so `runlist sessions` can say whose uncommitted changes are
-  whose. A session's list is removed 14 days after it was last used, the next time that
+  like a file name, times and the session id, so `runlist sessions` can say whose
+  uncommitted changes are whose. It also includes which files that session was told about,
+  and for a stopped command a fingerprint to recognize it if it is run again. The command
+  itself is never kept. A session's list is removed 14 days after it was last used, the next time that
   command runs, unless a file on it is still uncommitted.
 - The draft Claude fills in before a save, in `.runlist/drafts/`, or in your computer's
   temporary folder before the first save and in some worktrees. Saving removes it. One
@@ -138,8 +141,7 @@ a cloud session:
   actions the check above stopped or warned about. They hold the command, the project
   folder, the session id and the error, so file names and search words can be in them.
   Note text, and anything that looks like a password or key, is removed first. A log is
-  set aside after 30 days, at 5 MB or when Runlist's version changes, and deleted 30
-  days later, the next time that log is used. `RUNLIST_ERROR_LOG_DIR` moves both.
+  set aside after 30 days or at 5 MB, and deleted 30 days later, the next time that log is used. `RUNLIST_ERROR_LOG_DIR` moves both.
 - Only when you use these, in your home folder. `runlist install codex` writes
   `plugins/runlist-codex/`, `.agents/plugins/marketplace.json` and hooks in
   `.codex/hooks.json`. `runlist install opencode` writes one file, `runlist.js`, in
@@ -205,6 +207,7 @@ OpenCode.
   is saved.
 - **Several notes are waiting.** Ask "What handoffs are waiting?" and say which you want.
 
-Questions, bugs and security reports: [github.com/reowens/runlist/issues](https://github.com/reowens/runlist/issues).
+Questions and bugs: [github.com/reowens/runlist/issues](https://github.com/reowens/runlist/issues).
+Security problems: [report them privately](https://github.com/reowens/runlist/security/advisories/new), not in an issue.
 Full documentation: [the Runlist README](https://github.com/reowens/runlist#readme).
 MIT license.
