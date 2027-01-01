@@ -232,8 +232,8 @@ controls are experimental; live retrieval depends on a compatible external
 provider. Local chat and push are deferred.
 
 <!-- runlist:release:start -->
-CLI and desktop release version: **0.127.0**.
-[Mac installer and release notes](https://github.com/reowens/runlist/releases/tag/desktop-v0.127.0).
+CLI and desktop release version: **0.128.0**.
+[Mac installer and release notes](https://github.com/reowens/runlist/releases/tag/desktop-v0.128.0).
 Normal product releases publish both components. Local app installation is separate from release acceptance.
 <!-- runlist:release:end -->
 
@@ -795,6 +795,18 @@ preview `runlist init --gitignore --dry-run`, then run `runlist init --gitignore
 This adds missing runtime-state rules and, unless `tracked` is selected, prompt
 rules; it preserves unrelated rules. Selecting `tracked` does not remove rules
 that already ignore prompts.
+
+#### Handoffs that are already done
+
+Another session may finish the work a handoff names. `runlist prompts` then
+marks it `[LOOKS FINISHED]`, and picking it up says why: its plan is archived,
+or no open box is left where it points. The place comes from the handoff's
+`Owning plan: <path> § <heading>` line, or is the whole plan when no section is
+named. A section with no boxes, or one Runlist cannot find, is never marked.
+
+Picking up a handoff also lists the plan's commits and the boxes ticked since it
+was saved. The boxes need a plan that Git tracks, and one committed in the first
+5 minutes after the save counts as the saving session's own work.
 
 #### How many prompts can wait
 
@@ -1811,7 +1823,9 @@ changes (outside Git, or for an untracked file, no commit is named). Code map
 lists the files the section cites that exist: Markdown link targets, backticked
 paths and bare paths with a `/` and an extension, resolved from the repo root
 and then the document's folder, each file once where it is first cited with its
-`:line` suffixes kept (`a.mjs:1-2, :9`), at most 40 files. It refuses `--card`,
+`:line` suffixes kept (`a.mjs:1-2, :9`), at most 40 files. With a file and no
+`--section` it prints that file's outline and the command that briefs from one
+section; with `--json` too, that is refused. It refuses `--card`,
 `--all`, `--frontmatter`, `--from` and a second file. `--json` returns
 `{ operation, origin, path, heading, lines: { from, to }, commit, paths, brief }`.
 
@@ -1863,7 +1877,7 @@ how many of the new boxes may be older ones reworded. `runlist boxes --help` has
 Every runlist command that fails, by an error or a non-zero exit, appends one
 line to `~/.claude/logs/runlist-errors.log` (`RUNLIST_ERROR_LOG_DIR` moves it)
 with the time, the command with secrets redacted, and the error's one-line
-message. It rotates at 5 MB, a new runlist version, or 30 days of active
+message. It rotates at 5 MB or 30 days of active
 history, retaining up to eight numbered backups for 30 days. Readers include
 the retained backups. Dry runs and the session-start `hud` are never logged.
 
@@ -1878,6 +1892,24 @@ Validation findings remain non-zero results and remain in the raw chronological
 view. Grouping distinguishes those findings from command errors and unexpected
 exceptions. Failed `xref --check` entries include the first finding's file,
 line, and message.
+
+### Sessions that share a checkout
+
+When several agent sessions work in one folder, `runlist sessions` lists them,
+the plan each holds and the uncommitted files each changed:
+
+```bash
+runlist sessions                  # everyone here, and changed files nobody is known to have made
+runlist sessions --mine           # this session's files to commit, one per line
+runlist sessions --file <path>    # who changed one file, and when
+```
+
+The guard hook keeps the record, in `.runlist/sessions/` on your machine: names and
+times of files a session edits, or changes with a shell command that names them. A
+file a script or formatter changed without being named is listed as unclaimed.
+`--mine` leaves out a file another session also edited and says so. Claude Code and
+Codex sessions are recorded. Codex sessions show as "may have ended", because
+Codex names no process to check, and only Claude Code sessions have names.
 
 The repository invocation journal remains opt-in through
 `export const journal = true;` in config or `RUNLIST_JOURNAL=1`. It uses the same retention policy.
@@ -1979,7 +2011,13 @@ afterwards and take `--fix-refs`. Only the full repo-relative path matches,
 never a bare basename, and only that segment is replaced, so a trailing `§` or
 `#` anchor survives. A citation inside a string literal waits for `--strings`,
 a file in `codeRefsUntouched` is never written, and with no `codeRoots` set
-nothing is scanned.
+no source file is scanned.
+
+Markdown links in files a move does not edit are listed by file and line
+afterwards: files outside the doc roots such as a README or
+`.claude/commands/`, files with no frontmatter, and a record below its header. The same `--fix-refs` and `runlist refs <old> <new> --fix`
+repoint them. A file whose SHA-256 is written down in the repository or beside
+it is never edited.
 
 Configuration supports multiple roots, custom types and templates, taxonomy,
 reference fields, presets, rendering, lifecycle hooks, validation hooks, and

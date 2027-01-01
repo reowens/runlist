@@ -289,7 +289,7 @@ function runAgentBrief(opts, config) {
   }
   if (opts.from != null) die(`--agent-brief does not take --from: it quotes a section from its heading. Use ${AGENT_BRIEF_FORM}.`);
   if (opts.targets.length > 1) die(`--agent-brief quotes one file; name one: ${AGENT_BRIEF_FORM}.`);
-  if (opts.targets.length && opts.section == null) die(`--agent-brief with a file quotes one section of it: ${AGENT_BRIEF_FORM}. For the bare outline: runlist show --agent-brief.`);
+  if (opts.targets.length && opts.section == null) die(`--agent-brief --json with a file quotes one section of it: ${AGENT_BRIEF_FORM}. For the bare outline: runlist show --agent-brief.`);
   if (!opts.targets.length && opts.section != null) die(`--section needs the file it is in: ${AGENT_BRIEF_FORM}.`);
   let out;
   if (!opts.targets.length) out = bareBrief(config);
@@ -305,7 +305,11 @@ function runAgentBrief(opts, config) {
 
 export function runShow(args, config) {
   const opts = parseShowArgs(args);
-  if (opts.agentBrief) { runAgentBrief(opts, config); return; }
+  // A brief needs a section. A file named without one gets its outline, which is
+  // where the section is chosen, with the command that then writes the brief.
+  const chooseSection = opts.agentBrief && opts.targets.length === 1 && opts.section == null && opts.from == null
+    && !opts.json && !opts.card && !opts.all && !opts.frontmatter;
+  if (opts.agentBrief && !chooseSection) { runAgentBrief(opts, config); return; }
   if (!opts.targets.length) die('Usage: runlist show <file...> [--section "<heading>"] [--from <line>] [--all] [--card] [--frontmatter] [--json]\n       runlist show [<file> --section "<heading>"] --agent-brief [--json]');
   if (opts.section != null) {
     if (opts.targets.length > 1) die('--section reads one file; name one');
@@ -348,6 +352,7 @@ export function runShow(args, config) {
   const pointer = card => {
     const active = card.brief?.activePhase;
     const file = shellQuote(card.path);
+    if (chooseSection) return `A brief quotes one section, so name one: runlist show ${file} --section ${active ? shellQuote(sectionQuery(active.heading)) : '"<heading>"'} --agent-brief`;
     return active
       ? `Next: runlist show ${file} --section ${shellQuote(sectionQuery(active.heading))}`
       : `One section: runlist show ${file} --section "<heading>"`;

@@ -191,13 +191,9 @@ function maybeRotate(file, backup, nextEntry = null) {
   if (!existsSync(file)) return;
   let st;
   try { st = statSync(file); } catch { return; }
-  if (nextEntry?.v) {
-    const existingVersion = firstEntry(file)?.v;
-    if (existingVersion !== String(nextEntry.v)) {
-      try { rotateLog(file, backup); } catch {}
-      return;
-    }
-  }
+  // Not on a version change: every entry names its version, and two versions
+  // that write in turn (a pinned copy beside the installed one) would push the
+  // whole history out in a few commands.
   if (st.size > ROTATE_SIZE_BYTES) {
     try { rotateLog(file, backup); } catch {}
     return;

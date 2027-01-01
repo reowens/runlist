@@ -140,16 +140,32 @@ function headLines(body) {
 /**
  * The plan a handoff says it is about: `Plan: <path>` on a line of its own, or
  * "Owning plan: <path>" anywhere near the top. A path mentioned in passing is
- * not the plan. Returns a repo path, or null when none is named or it is gone.
+ * not the plan. Returns a repo path, or null when none is named or it is gone;
+ * `gone` returns the path of a missing one too.
  */
-export function handoffPlan(body, promptFolder, config) {
+export function handoffPlan(body, promptFolder, config, { gone = false } = {}) {
+  const ref = PLAN_REF.exec(planLine(body) ?? '')?.[1];
+  if (!ref) return null;
+  const file = resolveRefPath(ref, promptFolder, config.repoRoot);
+  if (file && existsSync(file)) return toRepoPath(file, config.repoRoot);
+  return gone ? toRepoPath(path.resolve(config.repoRoot, ref), config.repoRoot) : null;
+}
+
+const PLAN_REF = /^(?:\[[^\]]*\]\(|[`<])?([^\s`)<>#]+\.md)\b/;
+
+// What follows `Plan:` or "Owning plan:", from the first line that has it.
+function planLine(body) {
   for (const line of headLines(body)) {
     const said = /^(?:[-*][ \t]+)?\**Plan\**:\**[ \t]*(.+)$/.exec(line)?.[1] ?? /\bowning plans?\**:\**[ \t]*(.+)$/i.exec(line)?.[1];
-    if (!said) continue;
-    const ref = /^(?:\[[^\]]*\]\(|[`<])?([^\s`)<>#]+\.md)\b/.exec(said)?.[1];
-    if (!ref) return null;
-    const file = resolveRefPath(ref, promptFolder, config.repoRoot);
-    return file && existsSync(file) ? toRepoPath(file, config.repoRoot) : null;
+    if (said) return said;
   }
   return null;
+}
+
+/** The section of its plan a handoff names on that line, `<path> § <heading>`,
+ * or null. */
+export function handoffPart(body) {
+  const said = planLine(body);
+  if (!said || !PLAN_REF.test(said)) return null;
+  return /^[^§]*?§[ \t]*([^§]+?)[ \t.;,]*$/.exec(said)?.[1].replace(/[`*]/g, '').trim() || null;
 }

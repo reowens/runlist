@@ -21,6 +21,7 @@ import { accessSync, constants, readFileSync, readdirSync, realpathSync, statSyn
 import path from 'node:path';
 import { escapeRegex, toRepoPath } from './util.mjs';
 import { collectDocFiles } from './index.mjs';
+import { reportLeftoverLinks } from './leftover-links.mjs';
 import { bold, dim, green, yellow } from './color.mjs';
 
 // Supported source kinds include TypeScript, Swift, SQL, ESM scripts, TSX,
@@ -452,7 +453,11 @@ export function runRefs(argv, config, opts = {}) {
   const dryRun = Boolean(opts.dryRun);
   const positional = argv.filter(arg => !arg.startsWith('-'));
   const settings = codeRefsConfig(config);
-  if (!requireConfigured(settings, out)) return { enabled: false };
+  const pair = positional[0] !== 'repair' && positional.length >= 2;
+  const links = () => reportLeftoverLinks(config, normalizeInput(positional[0], config), normalizeInput(positional[1], config),
+    { fix, dryRun: dryRun && fix, out, prefix: dryRun && fix ? dim('[dry-run] ') : '' });
+  // Markdown links outside the doc roots need no `codeRoots`.
+  if (!requireConfigured(settings, out)) { if (pair) links(); return { enabled: false }; }
 
   if (positional[0] === 'repair') return repairAll(config, { fix, strings, dryRun, out });
 
@@ -463,7 +468,9 @@ export function runRefs(argv, config, opts = {}) {
   }
   const oldRepoPath = normalizeInput(oldInput, config);
   const newRepoPath = normalizeInput(newInput, config);
-  return reportOne(config, oldRepoPath, newRepoPath, { fix, strings, dryRun, out, showEmpty: true });
+  const result = reportOne(config, oldRepoPath, newRepoPath, { fix, strings, dryRun, out, showEmpty: true });
+  links();
+  return result;
 }
 
 function normalizeInput(input, config) {

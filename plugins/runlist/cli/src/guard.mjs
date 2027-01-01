@@ -7,6 +7,7 @@ import { recordGuardEvent } from './journal.mjs';
 import { readEnv } from './naming.mjs';
 import { promptDirectory, promptRouting } from './new.mjs';
 import { isHandoffsMode, managesFile } from './handoffs-scope.mjs';
+import { recordToolCall } from './session-log.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
@@ -654,6 +655,7 @@ export async function runGuard(argv, config, opts = {}) {
     result = null;
   }
 
+  if (!opts.dryRun && result?.decision !== 'deny' && readEnv('GUARD') !== '0') recordToolCall(payload, config);
   if (result && !opts.dryRun) {
     recordGuardEvent({
       repo: config?.repoRoot,

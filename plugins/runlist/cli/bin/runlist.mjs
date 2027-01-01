@@ -215,7 +215,11 @@ Rules:
 warn-only. Every catch is appended to the cross-repo misuse log. Disable the
 guard entirely with RUNLIST_GUARD=0. Read the log with \`runlist misuse\`; when one
 rule trips ≥3× in 7 days in a repo, \`runlist hud\` opens the next session there
-with a one-line recap naming the habit to break.`,
+with a one-line recap naming the habit to break.
+
+The guard also notes which files a session changes, for \`runlist sessions\`:
+file names, words in a command that look like one, and times, never the
+command itself, in .runlist/sessions/. RUNLIST_GUARD=0 stops that too.`,
 
   install: `runlist install [<host>] — install runlist's integration into an agent host
 
@@ -434,6 +438,8 @@ Setup:
   watch [command]                   Re-run a command on file changes
   desktop [install|--app <path>]    Install or open the optional native GUI
   completions <shell>               Shell completion script (bash, zsh)
+  sessions [--mine|--file <path>|--all|--json]
+                                    Agent sessions in this checkout and whose uncommitted files are whose
   journal [--tail N|--errors|--by-command|--session id|--since iso|--json]
                                     View opt-in JSONL command journal (enable: RUNLIST_JOURNAL=1 or journal: true)
   errors [--limit N] [--json]       The newest failed runlist commands, from the cross-repo error log
@@ -551,6 +557,30 @@ project-specific custom statuses) with their flags.`,
 Add to your shell config:
   bash: eval "$(runlist completions bash)"
   zsh:  eval "$(runlist completions zsh)"`,
+
+  sessions: `runlist sessions — who works in this checkout, and whose uncommitted files are whose
+
+Usage:
+  runlist sessions                 # live sessions, their plans and uncommitted files
+  runlist sessions --mine          # this session's files to commit, one per line
+  runlist sessions --file <path>   # who changed one file, and when
+
+The guard hook records each file an agent session edits, or changes with a
+shell command that names it, in .runlist/sessions/ on this machine. Git says which of them are still
+uncommitted. Session names come from Claude Code when it is installed.
+
+  (shared)     another session edited the file too
+  (maybe)      the file was committed after the session's edit, and differs again
+  Unclaimed    no session is recorded. A script or formatter can change files its
+               command does not name, so this never means "free to take"
+
+--mine leaves out shared and maybe files and names them on stderr: read their
+diff first. It also names there the files it credits to a shell command. A session that ended is listed while a file it changed is
+uncommitted. Its log is removed after 14 days without one.
+
+Options:
+  --all                  List every file (default: 10 for each session)
+  --json                 Output as JSON`,
 
   journal: `runlist journal — view opt-in command-usage journal
 
@@ -832,6 +862,9 @@ Options:
                          your plan template (or the standard one) in place
                          and stop. Fill it in, then rerun archive.
                          A completed closeout is preserved when archiving.
+  --fix-refs             Also repoint what the move only lists: Markdown links
+                         in files it does not edit, and code references (see
+                         \`runlist refs --help\`).
   --dry-run, -n          Preview changes without writing anything.`,
 
   yardstick: `runlist yardstick — compare a plan with the owner's product goal
@@ -1205,7 +1238,13 @@ a parentless child ranked by multiple hubs as ambiguous.
 Reference repair inside the doc roots is what archive and rename already do.
 This is the other half: a source comment, docstring or string literal that
 cites a document by its repo-relative path, in the roots \`codeRoots\` names.
-Absent that key, nothing is scanned and nothing changes.
+Absent that key, no source file is scanned.
+
+It also covers Markdown links to the old path that a move does not edit: files
+outside the doc roots (a README, \`.claude/commands/\`), files with no
+frontmatter, and the text of a record below its header. These need no \`codeRoots\`, only Git. \`--fix\`
+repoints them, except in a file whose SHA-256 is written down in the
+repository or beside it. \`refs repair\` does not read them.
 
 What it matches:
   - The full repo-relative path only (\`docs/plans/<slug>.md\`). Never a bare
@@ -1461,10 +1500,11 @@ child. Without --apply it previews.`,
 
   rename: `runlist rename <old> <new> — rename doc and update references
 
-Renames a document using git mv and updates all frontmatter references
-in other docs that point to the old filename.
+Renames a document using git mv and updates the frontmatter references and
+body links in other docs that point to the old filename.
 
-Body markdown links are warned about but not auto-fixed.
+Links in Markdown it does not edit, and code references, are listed.
+\`--fix-refs\` repoints them too; see \`runlist refs --help\`.
 Use --dry-run (-n) to preview changes without writing anything.`,
 
   migrate: `runlist migrate <field> <old-value> <new-value> [files...] — batch update a frontmatter field
@@ -1629,6 +1669,11 @@ runs to consume it; the prompt stays pending and its plan unclaimed.
 
 \`runlist prompt\` (singular) is an alias for \`runlist prompts\` — every
 subcommand below works under either spelling.
+
+The list marks a handoff [LOOKS FINISHED] when its plan is archived, or when
+no open box is left where it points: the section on its
+\`Owning plan: <path> § <heading>\` line, or the whole plan. Consuming one
+says so too, with the plan's commits and the boxes ticked since the save.
 
 Subcommands:
   list                       List pending prompts (default)
@@ -2055,6 +2100,10 @@ Metadata and lifecycle changes continue through the CLI. Ctrl+C stops the app.
                                 suffixes kept, at most 40 files
       --json                    { operation, origin, path, heading,
                                 lines: { from, to }, commit, paths, brief }
+  runlist show <file> --agent-brief
+                                no section named: the file's own outline, with
+                                the command that briefs from one section. With
+                                --json it is refused
   --agent-brief takes no --card, --all, --frontmatter or --from, and one file.
   A repository can replace the outline in runlist.templates.json under
   handoff:brief, where {{paths}} and {{section}} mark what is filled in.
@@ -3072,6 +3121,7 @@ async function main() {
   if (command === 'install') { const { runInstall } = await import('../src/install.mjs'); runInstall(restArgs, config, { dryRun }); return; }
   if (command === 'errors') { const { runErrors } = await import('../src/errors-read.mjs'); runErrors(restArgs); return; }
   if (command === 'misuse') { const { runMisuse } = await import('../src/misuse-read.mjs'); runMisuse(restArgs, config); return; }
+  if (command === 'sessions') { const { runSessions } = await import('../src/sessions.mjs'); runSessions(restArgs, config, { dryRun }); return; }
   if (command === 'journal') { const { runJournal } = await import('../src/journal-read.mjs'); runJournal(restArgs, config); return; }
   if (command === 'unpickup' || command === 'release' || command === 'finish') {
     if (config.mode === 'handoffs') die(`\`runlist ${command}\` was removed. Handoffs: \`runlist baton <slug> @<file>\` saves one, \`runlist use <name>\` resumes one, \`runlist prompts\` lists them.`);
