@@ -210,6 +210,11 @@ Rules:
                        stream editors (sed -i, perl -pi, awk -i inplace).
                        Use \`runlist set <status> <file>\`. Edits that merely
                        carry an unchanged status: line as context don't fire.
+  others-files   stop  a Git command that would take or discard files not recorded
+                       as this session's while others share the checkout. Once:
+                       the same command again goes through (others-files-repeat)
+  others-file-open     a line when opening a file another live session changed
+                       \`guard: { sessions: false }\` turns these three off
 
 \`guard: { deny: false }\` in runlist.config.mjs drops edit-status back to
 warn-only. Every catch is appended to the cross-repo misuse log. Disable the

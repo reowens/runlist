@@ -167,7 +167,7 @@ describe('plugin hook wrapper (dotmd present)', { skip: process.platform === 'wi
           deepStrictEqual(reached(), [], 'no config, no Node');
           const config = path.join(dir, 'project', name);
           writeFileSync(config, '');
-          deepStrictEqual(reached(), ['Edit', 'Write', 'MultiEdit', 'Bash', 'apply_patch'], name);
+          deepStrictEqual(reached(), ['Edit', 'Write', 'MultiEdit', 'Bash', 'apply_patch', 'Read'], name);
           rmSync(config);
         }
       }

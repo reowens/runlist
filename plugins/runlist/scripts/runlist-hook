@@ -135,11 +135,11 @@ if [ "$1" = "guard" ]; then
       ;;
   esac
   # `runlist sessions` needs every edit and shell command of a project that uses
-  # runlist, so there those go to Node too; reads do not. Elsewhere nothing more
-  # runs. This is the config search of src/config.mjs, with the names in
+  # runlist, and a read can open another session's work, so there those go to
+  # Node too. Elsewhere nothing more runs. This is the config search of src/config.mjs, with the names in
   # CONFIG_FILENAMES (src/naming.mjs).
   case "$payload" in
-    *'"tool_name"'*'"Edit"'*|*'"tool_name"'*'"Write"'*|*'"tool_name"'*'"MultiEdit"'*|*'"tool_name"'*'"Bash"'*|*'"tool_name"'*'"apply_patch"'*)
+    *'"tool_name"'*'"Read"'*|*'"tool_name"'*'"Edit"'*|*'"tool_name"'*'"Write"'*|*'"tool_name"'*'"MultiEdit"'*|*'"tool_name"'*'"Bash"'*|*'"tool_name"'*'"apply_patch"'*)
       dir=$PWD
       while :; do
         for name in runlist.config.mjs .runlist.config.mjs runlist.config.js dotmd.config.mjs .dotmd.config.mjs dotmd.config.js; do

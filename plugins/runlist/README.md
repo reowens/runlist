@@ -73,9 +73,9 @@ it with Node.js at these moments. If you installed `runlist` separately, that co
 - **Before Claude runs a command, or reads or edits a file:** it checks whether the
   action touches this project's Runlist files, and in a project that uses Runlist it
   notes the names of files Claude changes, so sessions sharing a folder can tell their
-  changes apart. Reads, and most actions in other projects, stop at the shell check.
+  changes apart. In other projects, most actions stop at the shell check.
 
-That last check can stop three things, and nothing else:
+That last check can stop four things, and nothing else:
 
 - **Changing the status at the top of a Runlist document by hand.** `runlist set` does
   that and keeps links and history right. A command that edits such a file in place
@@ -86,6 +86,11 @@ That last check can stop three things, and nothing else:
   instead. To allow it: `export const promptTracking = 'tracked'`.
 - **Opening a waiting note directly,** only if the project sets
   `guard = { promptReads: 'deny' }`. Otherwise it warns.
+- **Committing or discarding changes that may be another session's,** when several
+  sessions share the folder, as with `git add -A` or `git stash`. It stops once and lists
+  the files; the same command run again goes through. Opening a file that another session
+  has changed and not committed adds a line that says so. To turn both off:
+  `export const guard = { sessions: false }`.
 
 Those settings go in `runlist.config.mjs`. Setting `RUNLIST_GUARD=0` in your
 environment turns the whole check off, and the noting of file names with it. If it warns about or stops the same thing 3

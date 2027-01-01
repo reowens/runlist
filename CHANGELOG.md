@@ -2,6 +2,16 @@
 
 All notable changes to `runlist` are documented here. Older releases predate this file — see git tags and the GitHub Releases page for their notes.
 
+## Unreleased
+
+### Added
+
+- Sessions that share a checkout are told when they meet each other's work. Opening a file another live session changed and has not committed adds one line that says who and when. A Git command that would commit or discard files not recorded as this session's, such as `git add -A`, `git commit -a`, `git stash` or `git reset --hard`, is stopped once and lists them; the same command run again goes through. `guard: { sessions: false }` turns both off.
+
+### Fixed
+
+- `runlist sessions` credits a file to the session whose script changed it when the script keeps the folder and the file name apart, such as `R = 'src/'` and `R + 'a.js'`.
+
 ## 0.128.0 — 2026-12-31
 
 ### Added

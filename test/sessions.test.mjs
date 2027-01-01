@@ -198,6 +198,14 @@ test('a file only read, tested or committed is never credited, whoever changes i
   for (const command of writes) assert.deepEqual(namedFiles(command, [root], () => true).present, [path.join(root, 'src/b.js')], command);
 });
 
+test('a script that keeps its folder apart from the file name is followed', (t) => {
+  const { root } = project(t);
+  const named = command => namedFiles(command, [root], file => file.startsWith(root + path.sep));
+  const script = "python3 - <<'X'\nR = 'src/'\nfor name in ('a.js', 'new.js'):\n    edit(R + name)\nX";
+  assert.deepEqual(named(script), { present: [path.join(root, 'src/a.js')], missing: [path.join(root, 'a.js'), path.join(root, 'new.js')] });
+  assert.deepEqual(named('ls src/; node fix.js a.js').present, [], 'a folder that was only listed does not count');
+});
+
 test('a file deleted long after the command that named it is not credited', async (t) => {
   const { root, config } = project(t);
   recordToolCall(bash(root, 'node fix.js src/a.js'), config, { env: codex('one'), now: new Date(Date.now() - HOUR) });

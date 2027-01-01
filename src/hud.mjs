@@ -232,7 +232,8 @@ export function buildMisuseRecap(config, now = Date.now()) {
   const cutoff = now - MISUSE_RECAP_WINDOW_MS;
   const counts = new Map();
   for (const e of entries) {
-    if (!e?.rule || (e.repo || '') !== config.repoRoot) continue;
+    // Meeting another session's files is not a habit to break.
+    if (!e?.rule || e.rule.startsWith('others-') || (e.repo || '') !== config.repoRoot) continue;
     const t = new Date(e.ts).getTime();
     if (!Number.isFinite(t) || t < cutoff) continue;
     counts.set(e.rule, (counts.get(e.rule) ?? 0) + 1);

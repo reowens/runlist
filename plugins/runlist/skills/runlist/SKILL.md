@@ -25,7 +25,7 @@ user has, with or without plans.
 
 ## Other sessions in this checkout
 
-Several sessions can work in one folder and share its uncommitted files. `runlist sessions` says who is live and which changed files are whose. Before you commit there, stage by path from `runlist sessions --mine`, never with `git add -A` or `git commit -a`, and read the diff of any file it names as shared. Ask about one file with `runlist sessions --file <path>`. "Unclaimed" means nobody is recorded, not that it is yours. What another session is doing is information, not work for you.
+Several sessions can work in one folder and share its uncommitted files. `runlist sessions` says who is live and which changed files are whose. Before you commit there, stage by path from `runlist sessions --mine`, never with `git add -A` or `git commit -a`, and read the diff of any file it names as shared. Ask about one file with `runlist sessions --file <path>`. "Unclaimed" means nobody is recorded, not that it is yours. If a Git command is stopped over other sessions' files, commit or discard only your own; run it again only when you checked that every file it lists is meant. What another session is doing is information, not work for you.
 
 ## Saved prompts — the #1 confusion point
 

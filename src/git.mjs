@@ -407,11 +407,11 @@ function parseShortOptions(arg, valueOptions = new Set()) {
   return parsed;
 }
 
-function hasShortOption(args, option, valueOptions = new Set()) {
+export function hasShortOption(args, option, valueOptions = new Set()) {
   return args.some(arg => parseShortOptions(arg, valueOptions).options.has(option));
 }
 
-function gitPathspecs(args, subcommand) {
+export function gitPathspecs(args, subcommand) {
   const separator = args.indexOf('--');
   if (separator >= 0) return args.slice(separator + 1);
   const valueFlags = subcommand === 'commit'

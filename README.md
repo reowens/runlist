@@ -1911,6 +1911,21 @@ file a script or formatter changed without being named is listed as unclaimed.
 Codex sessions are recorded. Codex sessions show as "may have ended", because
 Codex names no process to check, and only Claude Code sessions have names.
 
+Sessions are also told when they meet each other's work:
+
+- **Opening a file** that another live session changed and has not committed adds one
+  line that says who and when. It never blocks.
+- **Taking or discarding files** is stopped once. `git add -A`, `git add .`,
+  `git commit -a`, `git stash`, `git reset --hard` and the like stop when they would
+  include a file not recorded as this session's. A file named on purpose stops only when
+  it is another session's. The stop lists the files and the session's own; the same
+  command run again goes through.
+
+With no other session in the checkout nothing is stopped, unless a session that ended
+left uncommitted files there. `export const guard = { sessions: false };` turns both off.
+`runlist misuse --by-rule` counts them: `others-files` for stops, `others-files-repeat`
+for commands run again, `others-file-open` for lines.
+
 The repository invocation journal remains opt-in through
 `export const journal = true;` in config or `RUNLIST_JOURNAL=1`. It uses the same retention policy.
 Top-level and per-command help calls record their topic and outcome without
