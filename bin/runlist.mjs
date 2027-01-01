@@ -215,7 +215,11 @@ Rules:
 warn-only. Every catch is appended to the cross-repo misuse log. Disable the
 guard entirely with RUNLIST_GUARD=0. Read the log with \`runlist misuse\`; when one
 rule trips ≥3× in 7 days in a repo, \`runlist hud\` opens the next session there
-with a one-line recap naming the habit to break.`,
+with a one-line recap naming the habit to break.
+
+The guard also notes which files a session changes, for \`runlist sessions\`:
+file names, words in a command that look like one, and times, never the
+command itself, in .runlist/sessions/. RUNLIST_GUARD=0 stops that too.`,
 
   install: `runlist install [<host>] — install runlist's integration into an agent host
 
@@ -434,6 +438,8 @@ Setup:
   watch [command]                   Re-run a command on file changes
   desktop [install|--app <path>]    Install or open the optional native GUI
   completions <shell>               Shell completion script (bash, zsh)
+  sessions [--mine|--file <path>|--all|--json]
+                                    Agent sessions in this checkout and whose uncommitted files are whose
   journal [--tail N|--errors|--by-command|--session id|--since iso|--json]
                                     View opt-in JSONL command journal (enable: RUNLIST_JOURNAL=1 or journal: true)
   errors [--limit N] [--json]       The newest failed runlist commands, from the cross-repo error log
@@ -551,6 +557,30 @@ project-specific custom statuses) with their flags.`,
 Add to your shell config:
   bash: eval "$(runlist completions bash)"
   zsh:  eval "$(runlist completions zsh)"`,
+
+  sessions: `runlist sessions — who works in this checkout, and whose uncommitted files are whose
+
+Usage:
+  runlist sessions                 # live sessions, their plans and uncommitted files
+  runlist sessions --mine          # this session's files to commit, one per line
+  runlist sessions --file <path>   # who changed one file, and when
+
+The guard hook records each file an agent session edits, or changes with a
+shell command that names it, in .runlist/sessions/ on this machine. Git says which of them are still
+uncommitted. Session names come from Claude Code when it is installed.
+
+  (shared)     another session edited the file too
+  (maybe)      the file was committed after the session's edit, and differs again
+  Unclaimed    no session is recorded. A script or formatter can change files its
+               command does not name, so this never means "free to take"
+
+--mine leaves out shared and maybe files and names them on stderr: read their
+diff first. It also names there the files it credits to a shell command. A session that ended is listed while a file it changed is
+uncommitted. Its log is removed after 14 days without one.
+
+Options:
+  --all                  List every file (default: 10 for each session)
+  --json                 Output as JSON`,
 
   journal: `runlist journal — view opt-in command-usage journal
 
@@ -3091,6 +3121,7 @@ async function main() {
   if (command === 'install') { const { runInstall } = await import('../src/install.mjs'); runInstall(restArgs, config, { dryRun }); return; }
   if (command === 'errors') { const { runErrors } = await import('../src/errors-read.mjs'); runErrors(restArgs); return; }
   if (command === 'misuse') { const { runMisuse } = await import('../src/misuse-read.mjs'); runMisuse(restArgs, config); return; }
+  if (command === 'sessions') { const { runSessions } = await import('../src/sessions.mjs'); runSessions(restArgs, config, { dryRun }); return; }
   if (command === 'journal') { const { runJournal } = await import('../src/journal-read.mjs'); runJournal(restArgs, config); return; }
   if (command === 'unpickup' || command === 'release' || command === 'finish') {
     if (config.mode === 'handoffs') die(`\`runlist ${command}\` was removed. Handoffs: \`runlist baton <slug> @<file>\` saves one, \`runlist use <name>\` resumes one, \`runlist prompts\` lists them.`);

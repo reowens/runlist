@@ -450,6 +450,8 @@ Notarization uses the API key, so a locked screen does not stop it. Release acce
 
 **Guard scope:** `src/guard.mjs` has a say only over this project's documents: under its doc roots, with a type or status in the header, and only for the status in that header. `docs/` and `prompts/` are common names, so never decide by a folder's name alone.
 
+**Session logs:** `src/session-log.mjs` records from the guard hook, `src/sessions.mjs` reads. One append-only file per session, since one session's hooks run at once. Edit tools are recorded before they run; for Bash the hook notes the files the command names and the session's next call looks at which changed, because agents often edit through the shell. Parts of a command that only read, test or commit are skipped, or a file another session changes meanwhile would be credited to the reader. Stored: names, words that look like one, and times, never the command. The hook reads only the end of a log, since it runs on every edit and command. Git decides what is uncommitted, always with `GIT_OPTIONAL_LOCKS=0`: other sessions share the index. A file no log explains is "unclaimed", never free. Only Claude Code sessions are grouped by process (`/clear` changes the id); an OpenCode process hosts many.
+
 **Mutation plumbing:** `atomic-mutation.mjs` (path locks, prepare-then-publish, transactional moves) and `durable-rename.mjs` (`commitRename`, the retrying rename every publish goes through). `durable-rename.mjs` is a deliberate leaf: `atomic-mutation.mjs` imports `git.mjs`, and `git.mjs` needs `commitRename` for its `.git/index` publish, so exporting it from `atomic-mutation.mjs` would close an import cycle. Don't move it there.
 
 ## Key Conventions

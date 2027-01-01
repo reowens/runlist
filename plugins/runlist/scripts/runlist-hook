@@ -110,7 +110,7 @@ run() {
 # needs a `.md` path AND either a prompts/ path (commit/cat/read-prompt) or the
 # word `status` (edit-status) somewhere in the payload — a cheap shell glob
 # decides that without leaving sh. Anything else gets the no-opinion reply
-# (`{}`) directly. False positives here just pay the old cost (Node runs and
+# (`{}`) directly, except where the session log needs it (below). False positives here just pay the old cost (Node runs and
 # returns {}); false negatives are impossible because the globs are strictly
 # weaker than the rules they gate.
 if [ "$1" = "guard" ]; then
@@ -132,6 +132,24 @@ if [ "$1" = "guard" ]; then
           exit $?
           ;;
       esac
+      ;;
+  esac
+  # `runlist sessions` needs every edit and shell command of a project that uses
+  # runlist, so there those go to Node too; reads do not. Elsewhere nothing more
+  # runs. This is the config search of src/config.mjs, with the names in
+  # CONFIG_FILENAMES (src/naming.mjs).
+  case "$payload" in
+    *'"tool_name"'*'"Edit"'*|*'"tool_name"'*'"Write"'*|*'"tool_name"'*'"MultiEdit"'*|*'"tool_name"'*'"Bash"'*|*'"tool_name"'*'"apply_patch"'*)
+      dir=$PWD
+      while :; do
+        for name in runlist.config.mjs .runlist.config.mjs runlist.config.js dotmd.config.mjs .dotmd.config.mjs dotmd.config.js; do
+          if [ -f "$dir/$name" ]; then
+            printf '%s' "$payload" | run "$@"
+            exit $?
+          fi
+        done
+        case "$dir" in */*) dir=${dir%/*} ;; *) break ;; esac
+      done
       ;;
   esac
   printf '{}\n'

@@ -71,7 +71,9 @@ it with Node.js at these moments. If you installed `runlist` separately, that co
 - **When you send a message:** only a message that asks to save or resume gets a hint.
   A small shell check drops most other messages before Runlist starts.
 - **Before Claude runs a command, or reads or edits a file:** it checks whether the
-  action touches this project's Runlist files. Most actions stop at the shell check.
+  action touches this project's Runlist files, and in a project that uses Runlist it
+  notes the names of files Claude changes, so sessions sharing a folder can tell their
+  changes apart. Reads, and most actions in other projects, stop at the shell check.
 
 That last check can stop three things, and nothing else:
 
@@ -86,7 +88,7 @@ That last check can stop three things, and nothing else:
   `guard = { promptReads: 'deny' }`. Otherwise it warns.
 
 Those settings go in `runlist.config.mjs`. Setting `RUNLIST_GUARD=0` in your
-environment turns the whole check off. If it warns about or stops the same thing 3
+environment turns the whole check off, and the noting of file names with it. If it warns about or stops the same thing 3
 times in a week in one project, Claude is reminded of the right command when a session
 starts.
 
@@ -118,7 +120,11 @@ a cloud session:
 - In a cloud session, that project is a temporary copy. Commit
   `runlist.config.mjs` and `docs/prompts/` **and push the branch** before you leave,
   or the note is lost with the copy. Start the next session from that branch.
-- Local working state in `.runlist/`, in your project, which Git ignores.
+- Local working state in `.runlist/`, in your project, which Git ignores. It includes
+  the names of the files each Claude session edits, words in its commands that look
+  like a file name, times and the session id, but never the command itself, so `runlist sessions` can say whose uncommitted changes are
+  whose. A session's list is removed 14 days after it was last used, the next time that
+  command runs, unless a file on it is still uncommitted.
 - The draft Claude fills in before a save, in `.runlist/drafts/`, or in your computer's
   temporary folder before the first save and in some worktrees. Saving removes it. One
   that is never saved is removed from `.runlist/drafts/` after 14 days, the next time a

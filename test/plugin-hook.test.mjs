@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { isHandoffAsk, isPickupAsk } from '../src/hud.mjs';
+import { CONFIG_FILENAMES } from '../src/naming.mjs';
 import { saveRequests, pickupRequests, mixedRequests, longRequest } from './fixtures/handoff-phrases.mjs';
 
 // The plugin's hooks all run through this wrapper. Its contract:
@@ -140,6 +141,38 @@ describe('plugin hook wrapper (dotmd present)', { skip: process.platform === 'wi
       match(windows.stdout, /FAKE-DOTMD: guard/);
     } finally {
       rmSync(binDir, { recursive: true, force: true });
+    }
+  });
+
+  it('sends edits and commands to Node only in a project with a config', () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'dotmd-fakebin-'));
+    try {
+      const fake = path.join(dir, 'runlist');
+      writeFileSync(fake, '#!/bin/sh\necho "FAKE-RUNLIST: $@"\n');
+      chmodSync(fake, 0o755);
+      const deep = path.join(dir, 'project', 'src', 'a b');
+      mkdirSync(deep, { recursive: true });
+      const calls = {
+        Edit: { file_path: '/x/a.js' }, Write: { file_path: '/x/a.js', content: '' }, MultiEdit: { file_path: '/x/a.js' },
+        Bash: { command: 'sed -i s/a/b/ a.js' }, apply_patch: { command: '*** Update File: a.js' }, Read: { file_path: '/x/a.js' },
+      };
+      for (const script of [wrapper, path.resolve(import.meta.dirname, '..', 'plugins', 'runlist-codex', 'bin', 'runlist-hook')]) {
+        const reached = () => Object.keys(calls).filter(tool => {
+          const result = spawnSync('sh', [script, 'guard'], { encoding: 'utf8', cwd: deep, env: { PATH: `${dir}:/usr/bin:/bin` },
+            input: JSON.stringify({ tool_name: tool, tool_input: calls[tool] }) });
+          strictEqual(result.status, 0, result.stderr);
+          return result.stdout !== '{}\n';
+        });
+        for (const name of CONFIG_FILENAMES) {
+          deepStrictEqual(reached(), [], 'no config, no Node');
+          const config = path.join(dir, 'project', name);
+          writeFileSync(config, '');
+          deepStrictEqual(reached(), ['Edit', 'Write', 'MultiEdit', 'Bash', 'apply_patch'], name);
+          rmSync(config);
+        }
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 

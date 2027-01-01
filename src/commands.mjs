@@ -152,6 +152,7 @@ const definitions = [
   command('modules', none, 'read', [form('', { options: [value('--sort'), value('--limit'), flag('--all'), flag('--json')] })], VIEW),
   command('module', none, 'read', [form('<name>', { args: positionals(1, 1), options: [value('--sort'), flag('--json')] })], VIEW),
   command('surfaces', none, 'read', [form('', { options: [flag('--json')] })], VIEW),
+  command('sessions', mutates('local session logs; removes ones unused for 14 days'), 'read', [form('', { options: [flag('--mine'), value('--file'), flag('--all'), flag('--json')] })]),
   command('journal', none, 'read', [form('', { options: [value('--tail'), flag('--errors'), value('--session'), value('--since'), flag('--by-command'), flag('--help-topics'), flag('--json')] })]),
   command('errors', none, 'read', [form('', { options: [flag('--json'), flag('--by-family'), value('--limit'), value('--tail'), value('--repo')] })]),
   command('misuse', none, 'read', [form('', { options: [flag('--json'), value('--tail'), flag('--by-rule'), value('--repo')] })]),
@@ -187,7 +188,7 @@ const definitions = [
   command('parent', mutates('managed source'), 'workflow', [form('<plan> [parent]', { planning: 'action', args: positionals(1, 2), options: [flag('--clear'), flag('--json')] })]),
 
   command('export', mutates('external output path intentionally unrestricted'), 'mutate', [form('[file]', { args: positionals(0, 1), options: [value('--format'), value('--output'), value('--status'), value('--module'), value('--root'), value('--type')] })]),
-  command('guard', mutates('global misuse log; no managed document writes'), 'mutate', [form('')]),
+  command('guard', mutates('global misuse log and local session logs; no managed document writes'), 'mutate', [form('')]),
   command('update', mutates('global CLI and installed host integrations; --check is offline and read-only'), 'mutate', [form('', { options: [flag('--check'), flag('--json'), flag('--cli-only'), flag('--plugin-only'), value('--host'), value('--claude-config'), value('--claude-bin')] })]),
   command('install', mutates('agent-host plugin directory outside the repo'), 'mutate', [
     form('[host]', { args: positionals(0, 1), options: [flag('--remove'), flag('--force'), flag('--json'), value('--path')] }),

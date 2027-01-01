@@ -1893,6 +1893,24 @@ view. Grouping distinguishes those findings from command errors and unexpected
 exceptions. Failed `xref --check` entries include the first finding's file,
 line, and message.
 
+### Sessions that share a checkout
+
+When several agent sessions work in one folder, `runlist sessions` lists them,
+the plan each holds and the uncommitted files each changed:
+
+```bash
+runlist sessions                  # everyone here, and changed files nobody is known to have made
+runlist sessions --mine           # this session's files to commit, one per line
+runlist sessions --file <path>    # who changed one file, and when
+```
+
+The guard hook keeps the record, in `.runlist/sessions/` on your machine: names and
+times of files a session edits, or changes with a shell command that names them. A
+file a script or formatter changed without being named is listed as unclaimed.
+`--mine` leaves out a file another session also edited and says so. Claude Code and
+Codex sessions are recorded. Codex sessions show as "may have ended", because
+Codex names no process to check, and only Claude Code sessions have names.
+
 The repository invocation journal remains opt-in through
 `export const journal = true;` in config or `RUNLIST_JOURNAL=1`. It uses the same retention policy.
 Top-level and per-command help calls record their topic and outcome without

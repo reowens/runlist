@@ -6,6 +6,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 
 ### Added
 
+- `runlist sessions` shows who works in a checkout and whose uncommitted files are whose, for when several agent sessions share one folder. It lists each session's name, plan and changed files, and the changed files no session is recorded for. `--mine` prints the files a session should commit and leaves out any another session also edited. `--file <path>` says who changed one file. The guard hook records file names and times in `.runlist/sessions/`, with words in a command that look like a file name, and never the command itself. Each edit or command in a project that uses Runlist takes about 0.1 s longer for it.
 - A handoff whose work is already done says so. `runlist prompts` marks it `[LOOKS FINISHED]`, and picking it up says why: its plan is archived, or no open box is left where it points. Runlist reads the section from the `Owning plan: <path> § <heading>` line, or the whole plan when no section is named. It only tells you: nothing is archived for you.
 - Picking up a handoff lists the plan's boxes ticked since it was saved, when Git tracks the plan. This and the plan's commits now also show for a handoff that names its plan only in its text.
 - `runlist show <file> --agent-brief` with no section prints the file's outline and the command that briefs from one section, instead of refusing.
