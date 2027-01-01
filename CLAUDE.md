@@ -446,6 +446,12 @@ Notarization uses the API key, so a locked screen does not stop it. Release acce
 
 **Reference rewriting:** `reference-planner.mjs` decides what a link means and what a move does to it. Note that it is not the only resolver — `resolveRefPath` in `util.mjs` is what validation uses to decide whether a link is broken, and the two disagreeing is a bug (it was: `check` called a differently-cased link valid while a move silently stranded it).
 
+**Links a move does not repoint:** the move transaction writes only documents runlist manages. `src/leftover-links.mjs` runs after it commits and lists the links still naming the old path: Markdown outside the doc roots, files with no frontmatter, and a record below its header. They are written only on request (`--fix-refs`, `runlist refs <old> <new> --fix`), and never in a file whose SHA-256 is written down.
+
+**Finished handoffs:** `src/handoff-progress.mjs` reads the plan, never the handoff's own words, and only says so: nothing is archived or refused because of it. A section it cannot find, one with no boxes, or a Git that does not answer means not marked. A plan commit within 5 minutes of the save counts as the saving session's own, because sessions save and then commit.
+
+**Shared logs:** `maybeRotate` in `src/journal.mjs` goes by size and age, never by version: two versions writing in turn would push the whole history out.
+
 **Git calls:** synchronous ones in `src/` go through `git-process.mjs` (`spawnGit`, `execGit`). In Codex's sandbox Node reports an `EPERM` beside Git's answer; an exit status outranks it there, and nowhere else. `test/git-process.test.mjs` fails on a direct call.
 
 **Guard scope:** `src/guard.mjs` has a say only over this project's documents: under its doc roots, with a type or status in the header, and only for the status in that header. `docs/` and `prompts/` are common names, so never decide by a folder's name alone.
