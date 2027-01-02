@@ -1571,7 +1571,11 @@ function acquirePathLocks(filePaths, options) {
       let holder = null;
       try {
         while (!publishLock(lock)) {
-          if (reclaimLock(lockPath, lockRoot) && Date.now() < deadline) continue;
+          if (reclaimLock(lockPath, lockRoot)) {
+            if (Date.now() < deadline) continue;
+            // Clearing a dead lock can use up the wait; nobody holds it now.
+            if (publishLock(lock)) break;
+          }
           const current = lockOwner(lockPath)?.token;
           if (holder && current && current !== holder) deadline = Math.min(limit, Date.now() + timeoutMs);
           holder = current ?? holder;

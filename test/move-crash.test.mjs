@@ -33,6 +33,9 @@ function template() {
   git(root, 'init', '-q');
   git(root, 'config', 'user.email', 'test@example.com');
   git(root, 'config', 'user.name', 'Test');
+  // A commit starts this in the background, and its lock file comes and goes in
+  // .git/objects while the copies below are made.
+  git(root, 'config', 'maintenance.auto', 'false');
   git(root, 'add', '.');
   git(root, 'commit', '-qm', 'initial');
   return root;

@@ -2454,6 +2454,16 @@ describe('transaction record and its Git index copy', () => {
     assertClean(root);
   });
 
+  // Windows may refuse the rename for a moment, and then the wait is needed.
+  it('takes a dead lock even when clearing it used up the wait', { skip: process.platform === 'win32' }, () => {
+    const root = repository();
+    const { source } = files(root);
+    const lock = path.join(root, '.runlist', 'locks', `${createHash('sha256').update(source).digest('hex')}.lock`);
+    mkdirSync(lock, { recursive: true });
+    writeFileSync(path.join(lock, 'owner.json'), JSON.stringify({ token: 'gone', pid: 99999999, hostname: os.hostname(), createdAt: new Date().toISOString(), path: source }));
+    strictEqual(withPathLocks([source], { repoRoot: root, timeoutMs: 0 }, () => 'taken'), 'taken');
+  });
+
   it('takes a lock whose owner was killed while creating, holding or reclaiming it', () => {
     const root = repository();
     const { source } = files(root);
@@ -2465,7 +2475,7 @@ describe('transaction record and its Git index copy', () => {
     // What an older runlist left when it was killed while reclaiming.
     writeFileSync(path.join(lockRoot, `${key}.lock`, 'reclaiming'), '');
     mkdirSync(path.join(lockRoot, `${key}.claim-99999999-never-published.lock`));
-    strictEqual(withPathLocks([source], { repoRoot: root, timeoutMs: 50 }, () => 'taken'), 'taken');
+    strictEqual(withPathLocks([source], { repoRoot: root }, () => 'taken'), 'taken');
     const kept = readdirSync(lockRoot);
     strictEqual(kept.length, 1);
 
