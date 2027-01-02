@@ -853,7 +853,8 @@ Options:
   archive: `runlist archive <file-or-slug> — archive a document
 
 Sets status to 'archived', moves to the archive directory, auto-updates
-references in other docs, and regenerates the index.
+references in other docs, and regenerates the index. Links to a saved prompt
+are left as they are; \`runlist fix-refs\` repoints them.
 
 For a plan, write what shipped or why it closed under \`## Closeout\` first.
 A history note, comments and blank template labels do not count. The same
@@ -886,7 +887,7 @@ Options:
                          A completed closeout is preserved when archiving.
   --fix-refs             Also repoint what the move only lists: Markdown links
                          in files it does not edit, and code references (see
-                         \`runlist refs --help\`).
+                         \`runlist refs --help\`). Not for a saved prompt.
   --dry-run, -n          Preview changes without writing anything.`,
 
   yardstick: `runlist yardstick — compare a plan with the owner's product goal
@@ -2238,10 +2239,11 @@ fix is to delete the explicit \`lifecycle\` block so flags take effect.`,
   bulk: `runlist bulk archive <f1> <f2> ... — archive multiple files at once
 
 Archives each file in an independent per-item transaction: sets status to
-archived, moves to archive directory, and updates references. This is explicitly
-not all-or-none; --json reports archived/failed for every item. The index is
-regenerated once after all item attempts. Plans without a completed
-\`## Closeout\` fail individually, including in previews.
+archived, moves to archive directory, and updates references (links to a saved
+prompt are left as they are). This is explicitly not all-or-none; --json
+reports archived/failed for every item. The index is regenerated once after
+all item attempts. Plans without a completed \`## Closeout\` fail individually,
+including in previews.
 
 Use --dry-run (-n) to preview changes without writing anything.`,
 

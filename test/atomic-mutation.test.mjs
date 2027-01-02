@@ -1,5 +1,5 @@
 import { afterEach, describe, it } from 'node:test';
-import { match, ok, strictEqual, throws } from 'node:assert';
+import { deepStrictEqual, match, ok, strictEqual, throws } from 'node:assert';
 import {
   chmodSync,
   existsSync,
@@ -23,12 +23,17 @@ import { createHash } from 'node:crypto';
 import {
   createFileExclusive,
   GIT_INDEX_STAGE_ATTEMPTS,
+  inspectTransactions,
   moveFileAtomic,
+  mutateFile,
   mutateFileSet,
   MutationConflictError,
   MUTATION_LOCK_TIMEOUT_MS,
+  PROCESS_STARTED_AT,
+  PROCESS_START_IDENTITY,
   recoverAbandonedTransactions,
   replaceSnapshot,
+  resolveTransactions,
   snapshotFile,
   withPathLocks,
 } from '../src/atomic-mutation.mjs';
@@ -36,7 +41,7 @@ import { RENAME_RETRY_SLEEP_BUDGET_MS } from '../src/durable-rename.mjs';
 import { resolveConfig } from '../src/config.mjs';
 import { runArchive } from '../src/lifecycle.mjs';
 import { consumePrompt } from '../src/prompts.mjs';
-import { captureGitIndexGeneration, captureGitIndexPaths } from '../src/git.mjs';
+import { captureGitIndexGeneration, captureGitIndexPaths, reclaimPreparedGitIndex } from '../src/git.mjs';
 
 const modulePath = pathToFileURL(path.resolve(import.meta.dirname, '..', 'src', 'atomic-mutation.mjs')).href;
 const gitModulePath = pathToFileURL(path.resolve(import.meta.dirname, '..', 'src', 'git.mjs')).href;
@@ -134,7 +139,7 @@ describe('atomic mutation substrate', () => {
     // A reference sweep locks every doc in the repo. At one directory flush per
     // lock (~6ms on APFS) a few thousand docs put MINUTES between the move's
     // Git index snapshot and its publication CAS, which is what made concurrent
-    // Git activity fail the whole move. Exclusion comes from mkdir's atomicity,
+    // Git activity fail the whole move. Exclusion comes from the rename's atomicity,
     // so the flush only has to cover the set before the callback mutates.
     const root = setup();
     const files = Array.from({ length: 25 }, (_, i) => {
@@ -847,7 +852,7 @@ describe('atomic mutation substrate', () => {
 
     // Hold the participant locks so recovery cannot acquire them. This process
     // is alive, so the lock is not reclaimable and acquisition times out.
-    const recovered = withPathLocks([source, target], { repoRoot: root }, () =>
+    const recovered = withPathLocks([source, target], { repoRoot: root, settle: false }, () =>
       recoverAbandonedTransactions(root, { timeoutMs: 50 }));
 
     strictEqual(recovered.length, 1);
@@ -951,7 +956,7 @@ describe('atomic mutation substrate', () => {
     strictEqual(manifests[0].status, 'failed-manual');
   });
 
-  it('preserves external staging before publication and during alternate-index preparation', async () => {
+  it('stages on top of a racer that stages during every attempt, and keeps its staging', async () => {
     for (const hookName of ['beforeGitIndexPrepare', 'afterGitIndexPrepared']) {
       const root = setup();
       mkdirSync(path.join(root, 'docs'));
@@ -969,24 +974,23 @@ describe('atomic mutation substrate', () => {
       writeFileSync(configPath, `export const root = 'docs';\n`);
       const config = await resolveConfig(root, configPath);
       const before = captureGitIndexGeneration(root);
+      // A racer that stages on every attempt wins the first one and is refused
+      // from then on, because the later attempts hold Git's own lock.
+      const answers = [];
       const stageExternal = () => {
-        writeFileSync(external, hookName);
-        strictEqual(spawnSync('git', ['add', 'external.txt'], { cwd: root }).status, 0);
+        writeFileSync(external, `${hookName}-${answers.length}`);
+        answers.push(spawnSync('git', ['add', 'external.txt'], { cwd: root }).status);
       };
-      // The hook re-stages on every attempt, so it wins the CAS race each time
-      // and the bounded re-stage budget is exhausted.
-      throws(() => moveFileAtomic(source, target, 'transaction', {
+      moveFileAtomic(source, target, 'transaction', {
         repoRoot: root, config, operation: 'rename', gitIndex: before, gitMove: true,
         testHooks: { [hookName]: stageExternal },
-      }), /Git index changed before transaction publication/);
-      strictEqual(readFileSync(source, 'utf8'), 'source');
-      strictEqual(existsSync(target), false);
-      const staged = spawnSync('git', ['diff', '--cached', '--name-only'], { cwd: root, encoding: 'utf8' }).stdout.trim().split('\n');
-      ok(staged.includes('external.txt'));
-      // Publication provably never happened, so the content rollback is
-      // complete and nothing is left for manual repair. Retaining the
-      // transaction here (as this once did) bricked every later mutation in
-      // the repo until `doctor --transactions --apply` ran.
+      });
+      deepStrictEqual(answers, [0, 128]);
+      strictEqual(existsSync(source), false);
+      strictEqual(readFileSync(target, 'utf8'), 'transaction');
+      const staged = spawnSync('git', ['diff', '--cached', '--name-only', '--no-renames'], { cwd: root, encoding: 'utf8' }).stdout.trim().split('\n');
+      deepStrictEqual(staged, ['docs/source.md', 'docs/target.md', 'external.txt']);
+      strictEqual(spawnSync('git', ['show', ':external.txt'], { cwd: root, encoding: 'utf8' }).stdout, `${hookName}-0`, 'the external staging survives');
       strictEqual(readdirSync(path.join(root, '.runlist', 'transactions')).length, 0);
       rmSync(root, { recursive: true, force: true });
       tmpDir = null;
@@ -1331,21 +1335,6 @@ describe('atomic mutation substrate', () => {
       await waitForFiles([ready]);
       proc.kill('SIGKILL');
       await done;
-      if (phase === 'git-index-post-subprocess') {
-        const recoveryError = captureThrown(() => recoverAbandonedTransactions(root), /unverified work.*manual recovery|\.runlist-index-/i);
-        const txRoot = path.join(root, '.runlist', 'transactions');
-        const manifestPath = path.join(txRoot, readdirSync(txRoot)[0], 'manifest.json');
-        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-        strictEqual(manifest.status, 'failed-manual');
-        strictEqual(manifest.gitIndex.retainedPaths.length, 1);
-        const retainedPath = manifest.gitIndex.retainedPaths[0];
-        ok(existsSync(retainedPath));
-        ok(recoveryError.message.includes(retainedPath));
-        throws(() => recoverAbandonedTransactions(root), /failed\/manual.*will not be retried|failed-manual/i);
-        rmSync(root, { recursive: true, force: true });
-        tmpDir = null;
-        continue;
-      }
       const recovery = recoverAbandonedTransactions(root)[0];
       strictEqual(recovery.result, 'rolled-forward');
       strictEqual(readFileSync(target, 'utf8'), 'new');
@@ -1673,6 +1662,818 @@ describe('atomic mutation substrate', () => {
     const repeated = recoverAbandonedTransactions(root)[0];
     strictEqual(repeated.result, 'rolled-back');
     ok(repeated.retainedDirectories.includes(directory));
+  });
+});
+
+// The copy of the Git index a move can put back is one file beside the record.
+// The record used to hold it, and was rewritten whole at every step.
+describe('transaction record and its Git index copy', () => {
+  const transactions = root => path.join(root, '.runlist', 'transactions');
+  const onlyTransaction = root => {
+    const entries = readdirSync(transactions(root));
+    strictEqual(entries.length, 1);
+    const directory = path.join(transactions(root), entries[0]);
+    const manifestPath = path.join(directory, 'manifest.json');
+    return { directory, manifestPath, manifest: JSON.parse(readFileSync(manifestPath, 'utf8')) };
+  };
+  const indexFile = root => path.join(root, '.git', 'index');
+  const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+  const copies = directory => readdirSync(directory).filter(name => name.startsWith('git-index-before'));
+  const stagedNames = root => spawnSync('git', ['ls-files', '--stage'], { cwd: root, encoding: 'utf8' }).stdout;
+  const git = (root, args, input) => {
+    const result = spawnSync('git', args, { cwd: root, encoding: 'utf8', input });
+    strictEqual(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+
+  function repository() {
+    const root = realpathSync(setup());
+    mkdirSync(path.join(root, 'docs'));
+    writeFileSync(path.join(root, 'dotmd.config.mjs'), `export const root = 'docs';\n`);
+    writeFileSync(path.join(root, 'docs', 'source.md'), 'old');
+    writeFileSync(path.join(root, 'docs', 'ref.md'), 'ref-old');
+    writeFileSync(path.join(root, 'external.txt'), 'initial');
+    git(root, ['init', '-q']);
+    git(root, ['config', 'user.email', 'test@example.com']);
+    git(root, ['config', 'user.name', 'Test']);
+    git(root, ['add', '.']);
+    git(root, ['commit', '-qm', 'initial']);
+    return root;
+  }
+
+  const files = root => ({
+    source: path.join(root, 'docs', 'source.md'),
+    target: path.join(root, 'docs', 'target.md'),
+    ref: path.join(root, 'docs', 'ref.md'),
+  });
+
+  const assertForward = root => {
+    const { source, target, ref } = files(root);
+    strictEqual(existsSync(source), false);
+    strictEqual(readFileSync(target, 'utf8'), 'new');
+    strictEqual(readFileSync(ref, 'utf8'), 'ref-new');
+    match(stagedNames(root), /docs\/target\.md/);
+    ok(!/docs\/source\.md/.test(stagedNames(root)));
+  };
+  const assertBack = root => {
+    const { source, target, ref } = files(root);
+    strictEqual(readFileSync(source, 'utf8'), 'old');
+    strictEqual(existsSync(target), false);
+    strictEqual(readFileSync(ref, 'utf8'), 'ref-old');
+  };
+  const assertClean = root => {
+    strictEqual(readdirSync(transactions(root)).length, 0);
+    strictEqual(readdirSync(path.join(root, '.git')).some(name => name.startsWith('.runlist-index-') || name === 'index.lock'), false);
+  };
+
+  // Runs a tracked move, or the recovery of one, and kills it at `at`. With
+  // `rebase`, other staging lands while the files are being written; with
+  // `rollback`, the move fails after its own staging was published.
+  async function killAt(root, options) {
+    const { proc, done } = await holdAt(root, options);
+    proc.kill('SIGKILL');
+    await done;
+  }
+
+  // The same, held at `at` until `go()`, for what a peer does meanwhile.
+  async function holdAt(root, { at, occurrence = 1, rebase = false, rollback = false, recover = false }) {
+    const ready = path.join(root, '.git', `ready-${at.replace(/\W/g, '-')}-${occurrence}-${recover}`);
+    const code = `
+      import { existsSync, writeFileSync } from 'node:fs';
+      import { execFileSync } from 'node:child_process';
+      import { moveFileAtomic, recoverAbandonedTransactions } from ${JSON.stringify(modulePath)};
+      import { captureGitIndexGeneration } from ${JSON.stringify(gitModulePath)};
+      const { root, source, target, ref, external, ready, at, occurrence, rebase, rollback, recover } = JSON.parse(process.argv[1]);
+      let seen = 0;
+      const stop = name => {
+        if (name !== at || ++seen !== occurrence) return;
+        writeFileSync(ready, name);
+        for (let waited = 0; waited < 60_000 && !existsSync(ready + '-go'); waited += 5) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+      };
+      const testHooks = {
+        afterMovePublish: () => {
+          if (!rebase) return;
+          writeFileSync(external, 'staged by a peer');
+          execFileSync('git', ['add', 'external.txt'], { cwd: root });
+        },
+        afterMoveFinalize: () => { if (rollback) throw new Error('roll back'); },
+        afterTransactionPhase: stop,
+        beforeDirectoryFsync: phase => stop('fsync:' + phase),
+        afterGitIndexPrepared: () => stop('index-prepared'),
+        afterGitRestoreArtifact: () => stop('restore-artifact'),
+        afterGitRestorePrepared: () => stop('restore-prepared'),
+      };
+      if (recover) recoverAbandonedTransactions(root, { testHooks });
+      else moveFileAtomic(source, target, 'new', {
+        repoRoot: root, operation: 'rename', gitMove: true, gitIndex: captureGitIndexGeneration(root),
+        updates: [{ path: ref, content: 'ref-new' }], testHooks,
+      });
+    `;
+    const proc = child(code, [JSON.stringify({
+      root, ...files(root), external: path.join(root, 'external.txt'), ready, at, occurrence, rebase, rollback, recover,
+    })]);
+    const done = completed(proc);
+    await waitForFiles([ready]);
+    return { proc, done, go: () => { writeFileSync(`${ready}-go`, ''); return done; } };
+  }
+
+  it('recovers a kill before, while and after the copy is first written', async () => {
+    for (const [at, named] of [['manifest', false], ['fsync:transaction-git-index-copy', false], ['git-index-copy', false], ['staging', true]]) {
+      const root = repository();
+      const before = readFileSync(indexFile(root));
+      await killAt(root, { at });
+      const { directory, manifest } = onlyTransaction(root);
+      strictEqual(manifest.schema, 3);
+      if (named) {
+        strictEqual(sha256(readFileSync(manifest.gitIndex.before.artifact)), sha256(before), 'the record names a whole copy');
+        strictEqual(manifest.gitIndex.before.content, undefined);
+      } else {
+        strictEqual(manifest.gitIndex.before, null, `${at}: nothing is named before it is on disk`);
+        // A torn copy, as a kill part way through the write leaves it.
+        for (const name of copies(directory)) writeFileSync(path.join(directory, name), 'torn');
+      }
+      strictEqual(recoverAbandonedTransactions(root)[0].result, 'rolled-back', at);
+      assertBack(root);
+      assertClean(root);
+      ok(readFileSync(indexFile(root)).equals(before));
+    }
+  });
+
+  it('recovers a kill at each step that replaces the copy', async () => {
+    for (const [at, kept] of [['git-index-rebase', 2], ['git-index-copy-delete', 1]]) {
+      const root = repository();
+      await killAt(root, { at, rebase: true });
+      const peer = readFileSync(indexFile(root));
+      const { directory, manifest } = onlyTransaction(root);
+      strictEqual(copies(directory).length, kept, at);
+      strictEqual(sha256(readFileSync(manifest.gitIndex.before.artifact)), sha256(peer), 'the record names the new copy');
+      strictEqual(recoverAbandonedTransactions(root)[0].result, 'rolled-forward', at);
+      assertForward(root);
+      strictEqual(git(root, ['show', ':external.txt']), 'staged by a peer');
+      assertClean(root);
+    }
+  });
+
+  it('keeps the named copy whole when killed before the new one is named, and stages on what a peer staged', async () => {
+    const root = repository();
+    const original = readFileSync(indexFile(root));
+    await killAt(root, { at: 'git-index-copy', occurrence: 2, rebase: true });
+    const { directory, manifest } = onlyTransaction(root);
+    strictEqual(copies(directory).length, 2);
+    strictEqual(sha256(readFileSync(manifest.gitIndex.before.artifact)), sha256(original));
+    // Nothing of the move is in the index, so its owner would have staged it on
+    // top of the peer's. Refusing here stopped every later change in the
+    // repository over a file nobody had touched.
+    strictEqual(recoverAbandonedTransactions(root)[0].result, 'rolled-forward');
+    assertForward(root);
+    strictEqual(git(root, ['show', ':external.txt']), 'staged by a peer');
+    assertClean(root);
+  });
+
+  it('puts the index back from the copy when a rollback is killed', async () => {
+    for (const rebase of [false, true]) {
+      for (const at of ['fsync:rollback-source-restore', 'restore-artifact', 'restore-prepared']) {
+        const root = repository();
+        const original = readFileSync(indexFile(root));
+        await killAt(root, { at, rebase, rollback: true });
+        ok(/docs\/target\.md/.test(stagedNames(root)), 'the move had published its staging');
+        const { manifest } = onlyTransaction(root);
+        const expected = readFileSync(manifest.gitIndex.before.artifact);
+        strictEqual(recoverAbandonedTransactions(root)[0].result, 'rolled-back', at);
+        assertBack(root);
+        assertClean(root);
+        ok(readFileSync(indexFile(root)).equals(expected));
+        if (rebase) strictEqual(git(root, ['show', ':external.txt']), 'staged by a peer');
+        else ok(expected.equals(original));
+      }
+    }
+  });
+
+  it('recovers again after the recovery itself was killed', async () => {
+    for (const [at, rollback] of [['index-prepared', false], ['restore-artifact', true], ['restore-prepared', true]]) {
+      const root = repository();
+      const original = readFileSync(indexFile(root));
+      await killAt(root, rollback ? { at: 'canonical-commit' } : { at: 'git-index-prepared' });
+      // One file back at its old content makes this a rollback.
+      if (rollback) writeFileSync(files(root).ref, 'ref-old');
+      await killAt(root, { at, recover: true });
+      strictEqual(recoverAbandonedTransactions(root)[0].result, rollback ? 'rolled-back' : 'rolled-forward', at);
+      if (rollback) {
+        assertBack(root);
+        ok(readFileSync(indexFile(root)).equals(original));
+      } else assertForward(root);
+      assertClean(root);
+    }
+  });
+
+  it('finishes a cleanup killed on either side of deleting the copy', async () => {
+    for (const [at, occurrence] of [
+      ['cleanup', 1], ['fsync:transaction-cleanup-artifact-delete', 1],
+      ['last-copy', null], ['fsync:transaction-cleanup-manifest-delete', 1],
+    ]) {
+      const root = repository();
+      if (at !== 'last-copy') await killAt(root, { at, occurrence, rebase: true });
+      else {
+        // Participant files go first, then the copy.
+        await killAt(root, { at: 'fsync:transaction-cleanup-artifact-delete', occurrence: 5, rebase: true });
+        strictEqual(copies(onlyTransaction(root).directory).length, 0);
+      }
+      ok(['rolled-forward', 'cleanup-completed'].includes(recoverAbandonedTransactions(root)[0].result), at);
+      assertForward(root);
+      assertClean(root);
+    }
+  });
+
+  it('asks for the copy only where it is written back', async () => {
+    const root = repository();
+    await killAt(root, { at: 'staging' });
+    // As an interrupted `doctor --transactions --apply` leaves it.
+    unlinkSync(onlyTransaction(root).manifest.gitIndex.before.artifact);
+    strictEqual(recoverAbandonedTransactions(root)[0].result, 'rolled-back');
+    assertBack(root);
+    assertClean(root);
+  });
+
+  it('checks the copy before it restores any file', async () => {
+    for (const damage of ['changed', 'missing']) {
+      const root = repository();
+      const { source, target, ref } = files(root);
+      await killAt(root, { at: 'canonical-commit' });
+      const index = readFileSync(indexFile(root));
+      // One file back at its old content makes this a rollback.
+      writeFileSync(ref, 'ref-old');
+      const copy = onlyTransaction(root).manifest.gitIndex.before.artifact;
+      if (damage === 'changed') writeFileSync(copy, Buffer.concat([readFileSync(copy).subarray(0, -1), Buffer.from('x')]));
+      else unlinkSync(copy);
+      const error = captureThrown(() => recoverAbandonedTransactions(root), /copy of the Git index cannot be used/);
+      ok(error.message.includes(copy));
+      strictEqual(existsSync(source), false, 'nothing was restored');
+      strictEqual(readFileSync(target, 'utf8'), 'new');
+      ok(readFileSync(indexFile(root)).equals(index));
+    }
+  });
+
+  it('never opens the copy while its owner is alive', () => {
+    const root = repository();
+    const { source, target } = files(root);
+    const seen = [];
+    moveFileAtomic(source, target, 'new', {
+      repoRoot: root, operation: 'rename', gitMove: true, gitIndex: captureGitIndexGeneration(root),
+      testHooks: {
+        afterMovePublish: () => {
+          writeFileSync(path.join(root, 'external.txt'), 'staged by a peer');
+          git(root, ['add', 'external.txt']);
+        },
+        afterTransactionPhase: phase => {
+          if (!['staging', 'git-index-copy', 'git-index-rebase', 'git-index-copy-delete'].includes(phase)) return;
+          seen.push(phase);
+          const named = onlyTransaction(root).manifest.gitIndex.before?.artifact;
+          // Gone, as a peer can find it between reading the record and looking.
+          if (named) renameSync(named, path.join(root, 'aside'));
+          try { strictEqual(recoverAbandonedTransactions(root).length, 0, phase); }
+          finally { if (named) renameSync(path.join(root, 'aside'), named); }
+        },
+      },
+    });
+    strictEqual(seen.join(), 'git-index-copy,staging,git-index-copy,git-index-rebase,git-index-copy-delete');
+    assertClean(root);
+  });
+
+  it('rolls back clean when the new copy cannot be written after a lost race', () => {
+    const root = repository();
+    const { source, target } = files(root);
+    let copiesWritten = 0;
+    let races = 0;
+    throws(() => moveFileAtomic(source, target, 'new', {
+      repoRoot: root, operation: 'rename', gitMove: true, gitIndex: captureGitIndexGeneration(root),
+      testHooks: {
+        afterGitIndexPrepared: () => {
+          if (races++) return;
+          writeFileSync(path.join(root, 'external.txt'), 'staged by a peer');
+          git(root, ['add', 'external.txt']);
+        },
+        beforeDirectoryFsync: phase => {
+          if (phase === 'transaction-git-index-copy' && ++copiesWritten === 2) throw new Error('disk full');
+        },
+      },
+    }), /disk full/);
+    strictEqual(copiesWritten, 2);
+    assertBack(root);
+    strictEqual(git(root, ['show', ':external.txt']), 'staged by a peer');
+    assertClean(root);
+  });
+
+  it('handles an index that does not exist yet', async () => {
+    for (const rollback of [false, true]) {
+      const root = repository();
+      rmSync(path.join(root, '.git'), { recursive: true, force: true });
+      git(root, ['init', '-q']);
+      if (rollback) {
+        await killAt(root, { at: 'restore-prepared', rollback });
+        strictEqual(onlyTransaction(root).manifest.gitIndex.before.artifact, null);
+        strictEqual(recoverAbandonedTransactions(root)[0].result, 'rolled-back');
+        assertBack(root);
+        strictEqual(existsSync(indexFile(root)), false);
+      } else {
+        await killAt(root, { at: 'git-index-rebase', rebase: true });
+        strictEqual(recoverAbandonedTransactions(root)[0].result, 'rolled-forward');
+        assertForward(root);
+        match(stagedNames(root), /external\.txt/);
+      }
+      assertClean(root);
+    }
+  });
+
+  it('keeps the record small and the same size whatever the size of the index', () => {
+    const measure = (entries, rollback) => {
+      const root = repository();
+      const { source, target } = files(root);
+      if (entries) {
+        const blob = git(root, ['hash-object', '-w', '--stdin'], 'bulk');
+        git(root, ['update-index', '--index-info'], Array.from({ length: entries }, (_, i) =>
+          `100644 ${blob}\tbulk/entry-${String(i).padStart(6, '0')}.txt\n`).join(''));
+      }
+      const sizes = [];
+      let copiesWritten = 0;
+      const move = () => moveFileAtomic(source, target, 'new', {
+        repoRoot: root, operation: 'rename', gitMove: true, gitIndex: captureGitIndexGeneration(root),
+        testHooks: {
+          afterMovePublish: () => {
+            writeFileSync(path.join(root, 'external.txt'), 'staged by a peer');
+            git(root, ['add', 'external.txt']);
+          },
+          afterMoveFinalize: () => { if (rollback) throw new Error('roll back'); },
+          // Every write of the record ends in this flush.
+          beforeDirectoryFsync: (phase, directory) => {
+            if (phase === 'transaction-manifest') sizes.push(statSync(path.join(directory, 'manifest.json')).size);
+            if (phase === 'transaction-git-index-copy') copiesWritten++;
+          },
+        },
+      });
+      if (rollback) throws(move, /roll back/);
+      else move();
+      assertClean(root);
+      return { record: Math.max(...sizes), writes: sizes.length, index: statSync(indexFile(root)).size, copiesWritten };
+    };
+    for (const rollback of [false, true]) {
+      const small = measure(0, rollback);
+      const large = measure(50_000, rollback);
+      ok(large.index > 3_000_000, `the index is large: ${large.index}`);
+      ok(large.record < 64 * 1024, `the record is ${large.record} bytes`);
+      // Sizes, inode numbers and times may have a few digits more.
+      ok(Math.abs(large.record - small.record) < 256, `${small.record} and ${large.record} bytes`);
+      strictEqual(large.writes, small.writes);
+      strictEqual(large.copiesWritten, 2, 'one copy, and one more for the rebase');
+    }
+  });
+
+  it('doctor --transactions knows the copy and clears it with its record', async () => {
+    const root = repository();
+    await killAt(root, { at: 'staging' });
+    const { directory, manifestPath, manifest } = onlyTransaction(root);
+    writeFileSync(manifestPath, JSON.stringify({ ...manifest, phase: 'failed-manual', result: 'failed-manual', status: 'failed-manual' }));
+    const copy = manifest.gitIndex.before.artifact;
+    ok(captureThrown(() => recoverAbandonedTransactions(root), /failed\/manual/).message.includes(copy), 'the repair message names it');
+    const doctor = args => {
+      const result = spawnSync(process.execPath, [bin, 'doctor', '--transactions', '--json', ...args], { cwd: root, encoding: 'utf8' });
+      strictEqual(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout);
+    };
+    const [report] = doctor([]).transactions;
+    strictEqual(report.readable, true, report.reason);
+    strictEqual(report.resolvable, true, report.reason);
+    // A file the record does not list still stops it.
+    writeFileSync(path.join(directory, 'git-index-before-z'), 'unknown');
+    strictEqual(doctor([]).transactions[0].resolvable, false);
+    unlinkSync(path.join(directory, 'git-index-before-z'));
+    strictEqual(doctor(['--apply']).cleared.length, 1);
+    assertBack(root);
+    assertClean(root);
+  });
+
+  it('refuses a record that names its copy anywhere but its own folder', async () => {
+    const root = repository();
+    await killAt(root, { at: 'staging' });
+    const { directory, manifestPath, manifest } = onlyTransaction(root);
+    for (const artifact of [path.join(root, 'docs', 'ref.md'), path.join(directory, 'manifest.json'), path.join(directory, '..', 'git-index-before-a'), null, undefined]) {
+      const changed = structuredClone(manifest);
+      changed.gitIndex.before.artifact = artifact;
+      writeFileSync(manifestPath, JSON.stringify(changed));
+      throws(() => recoverAbandonedTransactions(root), /Invalid Git index copy/);
+    }
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    strictEqual(recoverAbandonedTransactions(root)[0].result, 'rolled-back');
+  });
+
+  it('leaves a newer version its own live record and refuses it once the owner is dead', async () => {
+    const root = repository();
+    await killAt(root, { at: 'staging' });
+    const { manifestPath, manifest } = onlyTransaction(root);
+    const write = owner => writeFileSync(manifestPath, JSON.stringify({ ...manifest, schema: 99, owner }));
+    write({ pid: process.pid, hostname: os.hostname(), processStartedAt: PROCESS_STARTED_AT, processStartIdentity: PROCESS_START_IDENTITY });
+    strictEqual(recoverAbandonedTransactions(root).length, 0);
+    write(manifest.owner);
+    const content = readFileSync(manifestPath, 'utf8');
+    throws(() => recoverAbandonedTransactions(root), /newer runlist.*Update runlist/s);
+    strictEqual(readFileSync(manifestPath, 'utf8'), content);
+    strictEqual(inspectTransactions(root)[0].resolvable, false);
+  });
+
+  // A record as versions before schema 3 wrote it: every generation carries the
+  // whole index as base64. `stage` is how far its owner got.
+  function schemaTwo(stage) {
+    const root = repository();
+    const { source, target, ref } = files(root);
+    const index = indexFile(root);
+    const mode = statSync(index).mode & 0o7777;
+    const generation = bytes => ({ exists: true, hash: sha256(bytes), size: bytes.length, content: bytes.toString('base64'), mode, indexPath: index });
+    const before = readFileSync(index);
+    unlinkSync(source);
+    writeFileSync(target, 'new');
+    git(root, ['add', '-A', '--', 'docs/target.md', 'docs/source.md']);
+    const after = readFileSync(index);
+    if (stage === 'prepared') writeFileSync(index, before);
+    writeFileSync(ref, stage === 'rollback' ? 'ref-old' : 'ref-new');
+
+    const directory = path.join(transactions(root), 'older-version');
+    mkdirSync(directory, { recursive: true });
+    const artifact = (name, content) => { writeFileSync(path.join(directory, name), content, { mode }); return path.join(directory, name); };
+    const old = (name, content) => ({ exists: true, hash: sha256(content), mode: 0o644, artifact: artifact(name, content) });
+    const absent = { exists: false, artifact: null };
+    const participant = (file, label, oldGeneration, newGeneration) => ({ path: file, policy: 'managed', label, old: oldGeneration, new: newGeneration, transientHashes: [] });
+    const describeFile = file => {
+      const stat = statSync(file);
+      return { path: file, dev: stat.dev, ino: stat.ino, mode: stat.mode & 0o7777, size: after.length, hash: sha256(after), generation: generation(after) };
+    };
+    const working = path.join(root, '.git', '.runlist-index-older-version');
+    const preparedFile = artifact('git-index-prepared', after);
+    writeFileSync(working, after, { mode });
+    for (const file of [preparedFile, working]) chmodSync(file, mode);
+    const prepared = { ...describeFile(preparedFile), state: 'prepared', tempPath: working, work: describeFile(working) };
+    // Publication removed both files and the record went on describing them.
+    if (stage !== 'prepared') for (const file of [preparedFile, working]) unlinkSync(file);
+    writeFileSync(path.join(directory, 'manifest.json'), JSON.stringify({
+      schema: 2, id: 'older-version', operation: 'rename', sessionId: null,
+      owner: { pid: 99999999, hostname: os.hostname(), processStartedAt: 'dead', processStartIdentity: 'dead' },
+      createdAt: '2026-01-01T00:00:00.000Z', phase: stage === 'prepared' ? 'referrer-publication' : 'canonical-commit',
+      status: 'active', result: null, directory, directoryToken: 'older-token',
+      participants: [
+        participant(source, 'source', old('0-old', 'old'), absent),
+        participant(target, 'target', absent, old('1-new', 'new')),
+        participant(ref, 'referrer', old('2-old', 'ref-old'), old('2-new', 'ref-new')),
+      ],
+      gitIndex: { before: generation(before), prepared, ownedAfter: stage === 'prepared' ? null : generation(after), retainedPaths: [] },
+      gitMove: { source: 'docs/source.md', target: 'docs/target.md' },
+      recoveryArtifacts: ['source-backup', 'target-staged', 'git-index-prepared', 'git-index-restore'].map(name => path.join(directory, name)),
+      createdDirectories: [],
+    }, null, 2));
+    return { root, before, after };
+  }
+
+  it('recovers an older record that holds the index itself, forward and back', () => {
+    for (const stage of ['prepared', 'committed', 'rollback']) {
+      const { root, before, after } = schemaTwo(stage);
+      strictEqual(inspectTransactions(root)[0].readable, true);
+      strictEqual(recoverAbandonedTransactions(root)[0].result, stage === 'rollback' ? 'rolled-back' : 'rolled-forward', stage);
+      if (stage === 'rollback') {
+        assertBack(root);
+        ok(readFileSync(indexFile(root)).equals(before));
+      } else {
+        assertForward(root);
+        if (stage === 'committed') ok(readFileSync(indexFile(root)).equals(after));
+      }
+      assertClean(root);
+    }
+  });
+
+  it('recovers an older record again after its first recovery was killed', async () => {
+    for (const [stage, at] of [['prepared', 'index-prepared'], ['rollback', 'restore-artifact'], ['rollback', 'restore-prepared']]) {
+      const { root, before } = schemaTwo(stage);
+      await killAt(root, { at, recover: true });
+      const { manifest } = onlyTransaction(root);
+      strictEqual(manifest.schema, 2, 'the record keeps the shape its copy is in');
+      strictEqual(manifest.gitIndex.prepared.generation.content, undefined);
+      strictEqual(recoverAbandonedTransactions(root)[0].result, stage === 'rollback' ? 'rolled-back' : 'rolled-forward', at);
+      if (stage === 'rollback') {
+        assertBack(root);
+        ok(readFileSync(indexFile(root)).equals(before));
+      } else assertForward(root);
+      assertClean(root);
+    }
+  });
+
+  it('refuses an older record whose index copy is damaged or absent', () => {
+    for (const content of [Buffer.from('other').toString('base64'), undefined, null]) {
+      const { root, after } = schemaTwo('rollback');
+      const { manifestPath, manifest } = onlyTransaction(root);
+      manifest.gitIndex.before.content = content;
+      writeFileSync(manifestPath, JSON.stringify(manifest));
+      throws(() => recoverAbandonedTransactions(root), /gitIndex\.before/);
+      strictEqual(readFileSync(files(root).target, 'utf8'), 'new');
+      ok(readFileSync(indexFile(root)).equals(after));
+    }
+  });
+
+  it('does not clear a record while the Git index still holds the move it undid', async () => {
+    const damage = {
+      truncated: file => writeFileSync(file, readFileSync(file).subarray(0, 40)),
+      'one byte changed': file => { const bytes = readFileSync(file); bytes[bytes.length >> 1] ^= 1; writeFileSync(file, bytes); },
+      deleted: file => unlinkSync(file),
+    };
+    for (const [name, harm] of Object.entries(damage)) {
+      for (const rebase of [false, true]) {
+        const root = repository();
+        await killAt(root, { at: 'fsync:rollback-source-restore', rebase, rollback: true });
+        harm(onlyTransaction(root).manifest.gitIndex.before.artifact);
+        throws(() => recoverAbandonedTransactions(root), /Git index|copy/i, name);
+        const [report] = inspectTransactions(root);
+        strictEqual(report.resolvable, false, name);
+        match(report.reason, /git reset -q -- "docs\/source\.md" "docs\/target\.md"/);
+        strictEqual(resolveTransactions(root).length, 0);
+        strictEqual(onlyTransaction(root).manifest.status, 'active', 'the record is still there');
+
+        // The way out it names works.
+        git(root, ['reset', '-q', '--', 'docs/source.md', 'docs/target.md']);
+        strictEqual(inspectTransactions(root)[0].resolvable, true, name);
+        strictEqual(resolveTransactions(root).length, 1);
+        assertBack(root);
+        assertClean(root);
+        match(stagedNames(root), /docs\/source\.md/);
+        ok(!/docs\/target\.md/.test(stagedNames(root)));
+      }
+    }
+  });
+
+  it('does not clear a record while the Git index still lacks the move that was made', async () => {
+    for (const manual of [false, true]) {
+      const root = repository();
+      await killAt(root, { at: 'referrer-publication' });
+      const { manifestPath, manifest } = onlyTransaction(root);
+      if (manual) writeFileSync(manifestPath, JSON.stringify({ ...manifest, status: 'failed-manual', phase: 'failed-manual', result: 'failed-manual' }));
+      const [report] = inspectTransactions(root);
+      strictEqual(report.generation, 'new');
+      strictEqual(report.resolvable, false);
+      match(report.reason, manual ? /git add -f -A -- "docs\/target\.md" "docs\/source\.md"/ : /next archive or rename finishes/);
+      deepStrictEqual(resolveTransactions(root), []);
+      if (manual) {
+        // The way out it names works.
+        git(root, ['add', '-f', '-A', '--', 'docs/target.md', 'docs/source.md']);
+        strictEqual(resolveTransactions(root).length, 1);
+      } else strictEqual(recoverAbandonedTransactions(root)[0].result, 'rolled-forward');
+      assertForward(root);
+      assertClean(root);
+    }
+  });
+
+  it('recovers a stopped move before another change to one of its files', async () => {
+    const changes = {
+      mutateFile: root => mutateFile(files(root).ref, { repoRoot: root }, content => `${content} later`),
+      mutateFileSet: root => mutateFileSet({ updates: [{ path: files(root).ref, render: content => `${content} later` }] }, { repoRoot: root }),
+      withPathLocks: root => withPathLocks([files(root).ref], { repoRoot: root }, () => writeFileSync(files(root).ref, `${readFileSync(files(root).ref, 'utf8')} later`)),
+    };
+    for (const [at, forward] of [['manifest', false], ['source-move', false], ['referrer-publication', true]]) {
+      for (const [name, change] of Object.entries(changes)) {
+        const root = repository();
+        await killAt(root, { at });
+        change(root);
+        strictEqual(readFileSync(files(root).ref, 'utf8'), `${forward ? 'ref-new' : 'ref-old'} later`, `${name} after a kill at ${at}`);
+        strictEqual(existsSync(files(root).target), forward);
+        assertClean(root);
+      }
+    }
+  });
+
+  it('refuses a change while the move it would strand can still be recovered', async () => {
+    for (const at of ['git-index-prepared', 'referrer-publication']) {
+      const root = repository();
+      await killAt(root, { at });
+      const lockPath = `${indexFile(root)}.lock`;
+      writeFileSync(lockPath, 'held by another program');
+      const later = () => mutateFile(files(root).ref, { repoRoot: root }, content => `${content} later`);
+      throws(later, /Git index/, at);
+      strictEqual(readFileSync(files(root).ref, 'utf8'), 'ref-new', `${at}: nothing was written`);
+      strictEqual(onlyTransaction(root).manifest.status, 'active');
+      unlinkSync(lockPath);
+      later();
+      strictEqual(readFileSync(files(root).ref, 'utf8'), 'ref-new later');
+      strictEqual(git(root, ['ls-files', 'docs/source.md', 'docs/target.md']), 'docs/target.md');
+      assertClean(root);
+    }
+  });
+
+  it('goes on with a change to a file of a move that recovery has given up', async () => {
+    const root = repository();
+    await killAt(root, { at: 'source-move' });
+    writeFileSync(files(root).ref, 'edited by hand');
+    mutateFile(files(root).ref, { repoRoot: root }, content => `${content} later`);
+    strictEqual(readFileSync(files(root).ref, 'utf8'), 'edited by hand later');
+    strictEqual(onlyTransaction(root).manifest.status, 'active');
+  });
+
+  it('leaves a stopped move alone in a change to other files', async () => {
+    const root = repository();
+    await killAt(root, { at: 'source-move' });
+    const other = path.join(root, 'docs', 'unrelated.md');
+    writeFileSync(other, 'a');
+    mutateFile(other, { repoRoot: root }, () => 'b');
+    strictEqual(onlyTransaction(root).manifest.status, 'active');
+    strictEqual(recoverAbandonedTransactions(root)[0].result, 'rolled-back');
+  });
+
+  it('waits for the Git index before it locks a document', async () => {
+    const root = repository();
+    const { source, target } = files(root);
+    const index = indexFile(root);
+    const ready = path.join(root, '.git', 'ready');
+    const proc = child(`
+      import { existsSync, writeFileSync } from 'node:fs';
+      import { withPathLocks } from ${JSON.stringify(modulePath)};
+      const [index, root, ready] = process.argv.slice(1);
+      withPathLocks([index], { repoRoot: root }, () => {
+        writeFileSync(ready, '');
+        for (let i = 0; i < 6000 && !existsSync(ready + '-go'); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+      });
+    `, [index, root, ready]);
+    const done = completed(proc);
+    await waitForFiles([ready]);
+    const locked = [];
+    throws(() => moveFileAtomic(source, target, 'new', {
+      repoRoot: root, operation: 'rename', gitMove: true, gitIndex: captureGitIndexGeneration(root),
+      gitIndexLockTimeoutMs: 50, testHooks: { afterPathLocks: paths => locked.push(paths) },
+    }), /waiting for mutation lock on .*index/);
+    deepStrictEqual(locked, [], 'no document was locked meanwhile');
+    writeFileSync(`${ready}-go`, '');
+    await done;
+    assertBack(root);
+    ok(!existsSync(transactions(root)), 'and no record was begun');
+  });
+
+  it('does one Git command under the lock of the Git index', () => {
+    const root = repository();
+    const { source, target } = files(root);
+    const lockPath = `${indexFile(root)}.lock`;
+    let raced = false;
+    let seen = null;
+    moveFileAtomic(source, target, 'new', {
+      repoRoot: root, operation: 'rename', gitMove: true, gitIndex: captureGitIndexGeneration(root),
+      testHooks: {
+        afterGitIndexPrepared: () => {
+          if (raced) return;
+          raced = true;
+          writeFileSync(path.join(root, 'external.txt'), 'staged by a peer');
+          git(root, ['add', 'external.txt']);
+        },
+        afterTransactionPhase: phase => {
+          if (phase === 'git-index-hold') seen = [];
+          if (seen) seen.push(phase);
+        },
+        beforeGitIndexDirectoryFsync: ({ reason }) => { if (seen && reason === 'prepared-delete') seen.push(existsSync(lockPath) ? 'held' : 'free'); },
+      },
+    });
+    const published = seen.indexOf('git-index-publication');
+    strictEqual(seen.slice(0, published).filter(phase => phase === 'git-index-post-subprocess').length, 1);
+    ok(!seen.slice(0, published).includes('git-index-copy'), 'the copy was written before');
+    strictEqual(seen[published + 1], 'free', 'the files are tidied after it is let go');
+    strictEqual(git(root, ['show', ':external.txt']), 'staged by a peer');
+    assertClean(root);
+  });
+
+  it('stages a move as git add does, whichever attempt succeeds', () => {
+    for (const race of [false, true]) {
+      const root = repository();
+      const { source, target } = files(root);
+      writeFileSync(path.join(root, '.gitattributes'), 'docs/target.md filter=upper\n');
+      git(root, ['config', 'filter.upper.clean', 'tr a-z A-Z']);
+      writeFileSync(path.join(root, '.gitignore'), 'docs/target.md\n');
+      let raced = !race;
+      moveFileAtomic(source, target, 'new', {
+        repoRoot: root, operation: 'rename', gitMove: true, gitIndex: captureGitIndexGeneration(root),
+        testHooks: { afterGitIndexPrepared: () => { if (raced) return; raced = true; git(root, ['add', '-A', '.gitignore']); } },
+      });
+      strictEqual(git(root, ['show', ':docs/target.md']), 'NEW');
+      strictEqual(git(root, ['ls-files', 'docs/source.md']), '');
+    }
+  });
+
+  it('leaves a record that recovery can still finish to recovery', async () => {
+    const root = repository();
+    await killAt(root, { at: 'fsync:rollback-source-restore', rollback: true });
+    const [report] = inspectTransactions(root);
+    strictEqual(report.resolvable, false, 'the index still holds the move');
+    strictEqual(resolveTransactions(root).length, 0);
+    strictEqual(recoverAbandonedTransactions(root)[0].result, 'rolled-back');
+    assertBack(root);
+    assertClean(root);
+  });
+
+  it('never cleans up the record of a live owner', async () => {
+    const at = { 'creating its folder': 'fsync:transaction-directory-create', 'deleting its files': 'fsync:transaction-cleanup-artifact-delete' };
+    for (const [name, phase] of Object.entries(at)) {
+      const root = repository();
+      const owner = await holdAt(root, { at: phase });
+      const [id] = readdirSync(transactions(root));
+      const before = readdirSync(path.join(transactions(root), id));
+      deepStrictEqual(recoverAbandonedTransactions(root), [], name);
+      deepStrictEqual(readdirSync(path.join(transactions(root), id)), before, name);
+      const { status, stderr } = await owner.go();
+      strictEqual(status, 0, `${name}: ${stderr}`);
+      assertForward(root);
+      assertClean(root);
+    }
+  });
+
+  it('lets one process at a time recover a move', async () => {
+    for (const at of ['index-prepared', 'git-index-lock', 'git-index-post-subprocess']) {
+      const root = repository();
+      await killAt(root, { at: 'git-index-artifact' });
+      const first = await holdAt(root, { at, recover: true });
+      const peer = recoverAbandonedTransactions(root, { timeoutMs: 50, gitIndexLockTimeoutMs: 50 });
+      strictEqual(peer[0].result, 'deferred-locked', at);
+      const { status, stderr } = await first.go();
+      strictEqual(status, 0, `${at}: ${stderr}`);
+      assertForward(root);
+      assertClean(root);
+    }
+  });
+
+  it('does not take another process\'s index lock for its own because it got the same inode number', () => {
+    const root = repository();
+    const before = captureGitIndexGeneration(root);
+    const lockPath = path.join(root, '.git', 'index.lock');
+    writeFileSync(lockPath, 'written by git add');
+    const { dev, ino } = statSync(lockPath);
+    const gone = path.join(root, '.git', `.runlist-index-${process.pid}-gone`);
+    const publication = { path: gone, dev, ino, mode: before.mode, size: before.size, hash: before.hash };
+    const prepared = { ...publication, state: 'prepared', tempPath: gone, generation: before, work: publication };
+    deepStrictEqual(reclaimPreparedGitIndex({ before, prepared }, root), { cleaned: false, retainedPaths: [] });
+    strictEqual(readFileSync(lockPath, 'utf8'), 'written by git add');
+  });
+
+  it('tries again after one failed read of the copy', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+    const root = repository();
+    await killAt(root, { at: 'fsync:rollback-source-restore', rollback: true });
+    const { artifact } = onlyTransaction(root).manifest.gitIndex.before;
+    chmodSync(artifact, 0o000);
+    throws(() => recoverAbandonedTransactions(root), /EACCES/);
+    strictEqual(onlyTransaction(root).manifest.status, 'active');
+    chmodSync(artifact, 0o600);
+    strictEqual(recoverAbandonedTransactions(root)[0].result, 'rolled-back');
+    assertBack(root);
+    assertClean(root);
+  });
+
+  it('waits for one holder at a time, not for a whole queue', async () => {
+    const root = repository();
+    const { source } = files(root);
+    const code = `
+      import { writeFileSync } from 'node:fs';
+      import { withPathLocks } from ${JSON.stringify(modulePath)};
+      const [root, file, ready] = process.argv.slice(1);
+      withPathLocks([file], { repoRoot: root }, () => {
+        writeFileSync(ready, '');
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+      });
+    `;
+    const procs = [1, 2, 3, 4].map(i => child(code, [root, source, path.join(root, '.git', `held-${i}`)]));
+    const done = procs.map(completed);
+    await Promise.race([1, 2, 3, 4].map(i => waitForFiles([path.join(root, '.git', `held-${i}`)])));
+    // Two seconds of holders, none of them for as long as this waits for one.
+    strictEqual(withPathLocks([source], { repoRoot: root, timeoutMs: 1500 }, () => 'taken'), 'taken');
+    for (const { status, stderr } of await Promise.all(done)) strictEqual(status, 0, stderr);
+  });
+
+  it('puts the index back with its own mode under a stricter umask', { skip: process.platform === 'win32' }, async () => {
+    const root = repository();
+    chmodSync(indexFile(root), 0o664);
+    await killAt(root, { at: 'fsync:rollback-source-restore', rollback: true });
+    const umask = process.umask(0o077);
+    try { strictEqual(recoverAbandonedTransactions(root)[0].result, 'rolled-back'); }
+    finally { process.umask(umask); }
+    strictEqual(statSync(indexFile(root)).mode & 0o777, 0o664);
+    assertBack(root);
+    assertClean(root);
+  });
+
+  it('takes a lock whose owner was killed while creating, holding or reclaiming it', () => {
+    const root = repository();
+    const { source } = files(root);
+    const lockRoot = path.join(root, '.runlist', 'locks');
+    const key = createHash('sha256').update(source).digest('hex');
+    const dead = JSON.stringify({ token: 'gone', pid: 99999999, hostname: os.hostname(), createdAt: new Date().toISOString(), path: source });
+    mkdirSync(path.join(lockRoot, `${key}.lock`), { recursive: true });
+    writeFileSync(path.join(lockRoot, `${key}.lock`, 'owner.json'), dead);
+    // What an older runlist left when it was killed while reclaiming.
+    writeFileSync(path.join(lockRoot, `${key}.lock`, 'reclaiming'), '');
+    mkdirSync(path.join(lockRoot, `${key}.claim-99999999-never-published.lock`));
+    strictEqual(withPathLocks([source], { repoRoot: root, timeoutMs: 50 }, () => 'taken'), 'taken');
+    const kept = readdirSync(lockRoot);
+    strictEqual(kept.length, 1);
+
+    // A peer that judged the same dead lock moves what is there by now: the
+    // name it would use is taken, so a live lock stays.
+    withPathLocks([source], { repoRoot: root }, () => {
+      throws(() => renameSync(path.join(lockRoot, `${key}.lock`), path.join(lockRoot, kept[0])), /ENOTEMPTY|EEXIST|EPERM/);
+    });
   });
 });
 

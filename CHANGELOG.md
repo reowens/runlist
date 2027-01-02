@@ -13,6 +13,17 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 - A file a command changed in the same millisecond as `runlist sessions` looked is credited at once, not only at the next look.
 - The plugin README sends security problems to GitHub's private reporting instead of public issues, says the guard asks Claude Code which sessions are open, and no longer says the logs are set aside when the version changes. `runlist journal --help` no longer says that either.
 - The README says how long a repeated command counts as the answer to a stop, and that OpenCode sessions are neither recorded nor stopped. The Codex skill says how to work beside other sessions.
+- Archiving and renaming are faster in a large repository and no longer get in each other's way:
+  - A move locks only the documents it changes. Before, it locked every document for the whole move, so two archives at once, or an archive and a `runlist set`, could fail each other.
+  - Several moves at once take turns at the Git index, and one that waits keeps nobody from a document. Documents that all link each other can be archived at once.
+  - An archive no longer fails because another session runs `git add`. Runlist holds Git's own lock only when it lost that race, for about as long as one Git command; a `git add` in that moment still says the index is locked.
+- Archiving a saved prompt no longer searches every document for links to it, and finding one opens only the prompts. `--fix-refs` on a prompt says so and names the commands that repoint its links.
+- A move that was stopped part-way, by a closed terminal or a crash, is finished or taken back by the next command that touches one of its files, and by the next move. Before, a `runlist set` or a waiting archive could change a file first, and every later move then refused.
+- Each move keeps one copy of the Git index beside its record instead of many inside it, which made up most of the time in a repository with a large index. Update every runlist that shares a checkout together: an older one refuses to change documents while a newer one is moving one, and after a crash until a newer one runs. Records left by older versions are still recovered.
+- Code references are found with one Git search instead of reading every source file. A `.git` folder inside a code root is never searched or changed, even when `codeExcludes` does not name it.
+- `runlist doctor --transactions` keeps the record of a stopped move while the Git index still lists the old path, and says how to finish it.
+- Archiving or renaming a plan refuses when another session claims it meanwhile, instead of leaving that claim on a path that is gone.
+- A link added while its target is being moved is repointed even when the document it is in is moved too. One document that cannot be repaired no longer stops the others, and each one left is named. A link is left alone when a new document is at the old path.
 
 ## 0.129.0 — 2026-12-31
 

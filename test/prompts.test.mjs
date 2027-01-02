@@ -1,11 +1,12 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
-import { ok, strictEqual, match, rejects } from 'node:assert';
+import { deepStrictEqual, ok, strictEqual, match, rejects } from 'node:assert';
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync, existsSync, rmSync, chmodSync, utimesSync } from 'node:fs';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { resolveConfig } from '../src/config.mjs';
 import { readPromptHeader, runPrompts } from '../src/prompts.mjs';
 import { SESSION_ID_VARIABLES } from '../src/util.mjs';
@@ -1016,5 +1017,149 @@ describe('readPromptHeader', () => {
     const head = '---\ntitle: caf\u00e9 \u2014 \u{1F600}\n---\n';
     const body = 'a'.repeat(16 * 1024 - Buffer.byteLength(head) - 1) + '\u00e9\u00e9\n';
     strictEqual(header('utf8.md', head + body), head);
+  });
+});
+
+// A prompt is session-local: archiving one looks for no links to it, and
+// showing one looks for its children in headers. Both used to read every
+// document in the repo.
+describe('prompt commands leave the other documents alone', () => {
+  const link = '[prompt](prompts/seed-work.md)';
+  let other;
+  let preload;
+  let log;
+
+  beforeEach(() => {
+    setupProject();
+    preload = path.join(tmpDir, 'record-reads.mjs');
+    log = path.join(tmpDir, 'reads.log');
+    // Whole-file reads and plain opens of Markdown, one per line.
+    writeFileSync(preload, `
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
+const { appendFileSync, readFileSync, openSync } = fs;
+const record = (kind, file) => { if (typeof file === 'string' && /\\.md$|app\\.mjs$/.test(file)) appendFileSync(process.env.READS_LOG, kind + ' ' + file.replaceAll('\\\\', '/') + '\\n'); };
+fs.readFileSync = (file, ...rest) => { record('read', file); return readFileSync(file, ...rest); };
+fs.openSync = (file, ...rest) => { record('open', file); return openSync(file, ...rest); };
+syncBuiltinESMExports();
+`);
+    other = path.join(docsDir, 'reference.md');
+    writeFileSync(other, `---\ntype: doc\nstatus: active\nupdated: 2025-01-01\nrelated_docs: [prompts/seed-work.md]\n---\n# Reference\n\n${link}\n`);
+    writeFileSync(path.join(docsDir, 'guide.md'), '---\ntype: doc\nstatus: active\nupdated: 2025-01-01\n---\n# Guide\n');
+    // Something for each of the sweeps that follow a move to find.
+    writeFileSync(configPath, "export const root = 'docs';\nexport const codeRoots = ['src'];\n");
+    writeFileSync(path.join(tmpDir, 'README.md'), '[prompt](docs/prompts/seed-work.md)\n\n[guide](docs/guide.md)\n');
+    mkdirSync(path.join(tmpDir, 'src'));
+    writeFileSync(path.join(tmpDir, 'src', 'app.mjs'), '// See docs/prompts/seed-work.md\n// See docs/guide.md\n');
+    spawnSync('git', ['add', '-A'], { cwd: tmpDir });
+  });
+  afterEach(() => { rmSync(tmpDir, { recursive: true, force: true }); });
+
+  function recorded(args) {
+    writeFileSync(log, '');
+    const r = spawnSync(process.execPath, ['--import', pathToFileURL(preload).href, bin, ...args, '--config', configPath], {
+      // A warm parse cache would hide an index build.
+      cwd: tmpDir, encoding: 'utf8', env: { ...process.env, READS_LOG: log, RUNLIST_NO_PARSE_CACHE: '1' },
+    });
+    const reads = readFileSync(log, 'utf8').split('\n').filter(Boolean).map(line => {
+      const space = line.indexOf(' ');
+      return { kind: line.slice(0, space), name: path.posix.basename(line.slice(space + 1)) };
+    });
+    return { ...r, reads };
+  }
+
+  for (const [label, args] of [
+    ['prompts archive', ['prompts', 'archive', 'seed-work']],
+    ['archive', ['archive', 'docs/prompts/seed-work.md']],
+    ['set archived', ['set', 'archived', 'docs/prompts/seed-work.md']],
+    ['bulk archive', ['bulk', 'archive', 'docs/prompts/seed-work.md']],
+  ]) {
+    it(`\`${label}\` skips the link search`, () => {
+      const file = writePrompt('seed-work');
+      writePrompt('another');
+      const before = readFileSync(other, 'utf8');
+      const untouched = reads => reads.filter(read => !/^seed-work/.test(read.name));
+      const preview = recorded([...args, '--dry-run']);
+      strictEqual(preview.status, 0, preview.stderr);
+      ok(existsSync(file));
+      ok(!/reference|link/i.test(preview.stdout.replaceAll(tmpDir, '')), preview.stdout);
+      deepStrictEqual(untouched(preview.reads), []);
+      const done = recorded(args);
+      strictEqual(done.status, 0, done.stderr);
+      ok(!existsSync(file));
+      ok(existsSync(path.join(promptsDir, 'archived', 'seed-work.md')));
+      ok(done.reads.some(read => read.name === 'seed-work.md'), 'the recorder sees the reads');
+      deepStrictEqual(untouched(done.reads), []);
+      strictEqual(readFileSync(other, 'utf8'), before);
+      ok(!/reference|link/i.test(done.stdout.replaceAll(tmpDir, '')), done.stdout);
+    });
+  }
+
+  it('`bulk archive` still repoints links to a doc beside a prompt', () => {
+    writePrompt('seed-work');
+    writeFileSync(other, readFileSync(other, 'utf8') + '\n[guide](guide.md)\n');
+    const r = run(['bulk', 'archive', 'docs/prompts/seed-work.md', 'docs/guide.md']);
+    strictEqual(r.status, 0, r.stderr);
+    const after = readFileSync(other, 'utf8');
+    ok(after.includes('[guide](archived/guide.md)'), after);
+    ok(after.includes(link), after);
+    match(r.stdout, /README\.md:3/);
+    match(r.stdout, /runlist refs docs\/guide\.md/);
+    ok(!/README\.md:1\b|refs docs\/prompts/.test(r.stdout), r.stdout);
+  });
+
+  it('`--fix-refs` on a prompt says the links are not searched', () => {
+    writePrompt('seed-work');
+    const r = run(['archive', 'docs/prompts/seed-work.md', '--fix-refs']);
+    strictEqual(r.status, 0, r.stderr);
+    match(r.stdout, /does not look for links to it\..*`runlist fix-refs`/);
+    match(r.stdout, /runlist refs docs\/prompts\/seed-work\.md docs\/prompts\/archived\/seed-work\.md --fix/);
+    ok(readFileSync(other, 'utf8').includes(link));
+    // The repair it names works.
+    strictEqual(run(['fix-refs']).status, 0);
+    ok(readFileSync(other, 'utf8').includes('[prompt](prompts/archived/seed-work.md)'));
+  });
+
+  for (const [label, args] of [
+    ['a name', ['prompts', 'show', 'resume-session']],
+    ['a path', ['prompts', 'show', 'docs/prompts/resume-session.md']],
+    ['--all', ['prompts', 'show', '--all']],
+  ]) {
+    it(`\`prompts show\` with ${label} reads other documents no further than the header`, () => {
+      writePrompt('resume-session', { body: 'PARENT' });
+      writePrompt('subagent-review', { parent: 'resume-session' });
+      writePrompt('resume-finished', { status: 'archived' });
+      const r = recorded(args);
+      strictEqual(r.status, 0, r.stderr);
+      match(r.stdout, /docs\/prompts\/subagent-review\.md/);
+      const whole = r.reads.filter(read => read.kind === 'read').map(read => read.name);
+      ok(whole.includes('resume-session.md'), 'the recorder sees the reads');
+      deepStrictEqual(whole.filter(name => name === 'reference.md' || name === 'guide.md'), []);
+      if (label !== '--all') deepStrictEqual([...new Set(whole)], ['resume-session.md']);
+    });
+  }
+
+  it('finds the children of an archived parent, by path reference and from a header past the read cap', () => {
+    writePrompt('resume-session');
+    writePrompt('by-path', { parent: 'docs/prompts/resume-session.md' });
+    const long = path.join(docsDir, 'long-header.md');
+    writeFileSync(long, `---\ntype: prompt\nstatus: pending\ncreated: 2025-01-02\nparent_prompt: docs/prompts/resume-session.md\nnotes: ${'x'.repeat(17 * 1024)}\n---\nbody\n`);
+    strictEqual(run(['prompts', 'archive', 'resume-session']).status, 0);
+    const r = recorded(['prompts', 'show', 'docs/prompts/archived/resume-session.md']);
+    strictEqual(r.status, 0, r.stderr);
+    match(r.stdout, /2 child handoff\(s\) remain pending:\n\n- `docs\/prompts\/by-path\.md`\n- `docs\/long-header\.md`/);
+    deepStrictEqual(r.reads.filter(read => read.kind === 'read').map(read => read.name).filter(name => name === 'reference.md' || name === 'guide.md'), []);
+    match(run(['prompts', 'show', 'long-header']).stdout, /body/);
+  });
+
+  it('answers a name nothing matches as it did', () => {
+    const none = run(['prompts', 'show', 'nothing-here']);
+    ok(none.status !== 0);
+    match(none.stderr, /No prompts in the index\./);
+    writePrompt('seed-work');
+    const miss = run(['prompts', 'show', 'nothing-here']);
+    ok(miss.status !== 0);
+    match(miss.stderr, /No prompt found matching: nothing-here/);
+    match(run(['prompts', 'show', 'referenc']).stderr, /No prompt found matching: referenc/);
   });
 });

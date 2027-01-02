@@ -37,14 +37,15 @@ function markdownNaming(basename, repoRoot) {
 }
 
 /** Every link to `oldRepoPath` that the move itself does not repoint, as
- * `{ path, absPath, lines, render }`. Reads only. */
-export function findLeftoverLinks(config, oldRepoPath, newRepoPath) {
+ * `{ path, absPath, lines, render }`. Reads only. `sources` is what the move
+ * listed, so that one command goes through the folders once. */
+export function findLeftoverLinks(config, oldRepoPath, newRepoPath, { sources = null } = {}) {
   const { repoRoot } = config;
   const oldPath = path.join(repoRoot, oldRepoPath);
   const newPath = path.join(repoRoot, newRepoPath);
-  const managed = new Set(collectDocFiles(config));
+  const managed = new Set(sources?.docs ?? collectDocFiles(config));
   const skip = new Set([oldPath, newPath, config.indexPath].filter(Boolean).map(file => path.resolve(file)));
-  const records = new Set(excludedRecordsNaming(oldPath, config));
+  const records = new Set(excludedRecordsNaming(oldPath, config, sources?.records));
   const identities = createReferenceIdentitySet([oldPath]);
   const referenceFields = configuredReferenceFields(config);
   const found = [];
@@ -98,8 +99,8 @@ function refusal(entry, config) {
  * List the links a move leaves behind, or repoint them with `fix`. Returns
  * the repo paths it wrote.
  */
-export function reportLeftoverLinks(config, oldRepoPath, newRepoPath, { fix = false, dryRun = false, out = process.stdout, prefix = '' } = {}) {
-  const found = findLeftoverLinks(config, oldRepoPath, newRepoPath);
+export function reportLeftoverLinks(config, oldRepoPath, newRepoPath, { fix = false, dryRun = false, out = process.stdout, prefix = '', sources = null } = {}) {
+  const found = findLeftoverLinks(config, oldRepoPath, newRepoPath, { sources });
   if (!found.length) return { found, written: [] };
   const written = [];
   let left = found;
@@ -109,7 +110,7 @@ export function reportLeftoverLinks(config, oldRepoPath, newRepoPath, { fix = fa
       const reason = refusal(entry, config);
       if (reason) { left.push({ ...entry, reason }); continue; }
       if (!dryRun) {
-        try { mutateFile(entry.absPath, { repoRoot: config.repoRoot }, entry.render); }
+        try { mutateFile(entry.absPath, { repoRoot: config.repoRoot, config }, entry.render); }
         catch (err) { left.push({ ...entry, reason: `was not written (${err.message.split('\n')[0]})` }); continue; }
       }
       written.push(entry);

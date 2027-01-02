@@ -77,7 +77,7 @@ export function createReferenceIdentitySet(filePaths) {
   return identities;
 }
 
-function registerIdentity(identities, filePath) {
+export function registerIdentity(identities, filePath) {
   const resolved = path.resolve(filePath);
   const identity = canonicalExisting(filePath, identities.canonical);
   // A corpus path whose realpath differs is a symlink, so one document can be

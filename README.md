@@ -2026,9 +2026,10 @@ export const types = {
 
 ### Code references
 
-Archive and rename repair every reference inside the doc roots. `codeRoots`
-extends that to source files that cite a document by its repo-relative path in
-a comment, a docstring or a string literal:
+Archive and rename repair every reference inside the doc roots. Archiving a
+saved prompt leaves links to it as they are; `runlist fix-refs` repoints them.
+`codeRoots` extends that to source files that cite a document by its
+repo-relative path in a comment, a docstring or a string literal:
 
 ```js
 export const codeRoots = ['packages', 'scripts', 'services'];

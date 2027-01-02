@@ -45,14 +45,15 @@ export function filesWithRecords(config) {
 
 /** Record files the index does not read (their folder is excluded) whose
  * text names `file` by its basename: the ones a move of `file` may leave
- * pointing at a path that no longer exists. */
-export function excludedRecordsNaming(file, config) {
+ * pointing at a path that no longer exists. `candidates` is a listing that
+ * holds them all, where the caller has one. */
+export function excludedRecordsNaming(file, config, candidates = null) {
   const excluded = recordDirsOf(config).filter(d => config.excludeDirs?.has(d));
   if (!excluded.length) return [];
   // As loose as the reference rewriter's own prefilter: case-folded, and any
   // file with an escape or an encoded character is passed to it whole.
   const name = path.basename(file).toLowerCase();
-  return filesWithRecords(config).filter(f => {
+  return (candidates ?? filesWithRecords(config)).filter(f => {
     if (!toRepoPath(f, config.repoRoot).split('/').some(p => excluded.includes(p))) return false;
     let text;
     try { text = readFileSync(f, 'utf8'); } catch { return false; }

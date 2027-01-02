@@ -1,7 +1,8 @@
 import { describe, it, afterEach } from 'node:test';
 import { deepStrictEqual, match, ok, strictEqual } from 'node:assert';
-import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -294,6 +295,84 @@ describe('runlist refs repair', () => {
     writeDoc('docs/plans/beacon-rollout.md', 'type: plan\nstatus: active\nupdated: 2026-08-01');
     const config = await resolveConfig(tmpDir);
     deepStrictEqual(archivedPreviousPaths(config), []);
+  });
+});
+
+describe('finding the files that cite a document', () => {
+  const cited = 'docs/plans/work.md';
+  const text = `// see ${cited}\nconst file = "${cited}";\n// x${cited} and ${cited}#part\n`;
+
+  function manyFiles() {
+    setupProject({ config: "export const root = 'docs';\nexport const codeRoots = ['packages', 'scripts', 'linked', 'missing', 'packages/app'];\n" });
+    writeCode('.gitignore', 'ignored/\n*.log.ts\n');
+    for (const file of [
+      'packages/a.ts', 'packages/B.ts', 'packages/app/b.py', 'packages/app/.hidden.sh', 'packages/app/.folder/c.rb', 'packages/app/caf\u00e9/d e.ts',
+      'packages/ignored/e.ts', 'packages/f.log.ts', 'packages/Dockerfile', 'scripts/g.sh', 'elsewhere/h.ts',
+      // Not read: another kind, or excluded.
+      'packages/notes.txt', 'packages/node_modules/i/i.js', 'packages/dist/j.js', 'packages/k.generated.ts', 'packages/app/generated/l.ts',
+    ]) writeCode(file, text);
+    writeCode('packages/none.ts', 'const a = 1;\n');
+    writeCode('packages/binary.ts', `\0\x01 ${cited} \0\n// ${cited}\n`);
+    symlinkSync('a.ts', path.join(tmpDir, 'packages', 'link.ts'));
+    symlinkSync('../elsewhere', path.join(tmpDir, 'packages', 'folder-link'));
+    symlinkSync('elsewhere', path.join(tmpDir, 'linked'));
+    spawnSync('git', ['add', '.'], { cwd: tmpDir });
+    writeCode('packages/untracked.ts', text);
+    writeCode('packages/inner/m.ts', text);
+    spawnSync('git', ['init', '-q'], { cwd: path.join(tmpDir, 'packages', 'inner') });
+  }
+
+  it('gives with Git what a walk of every file gives', { skip: process.platform === 'win32' && 'symlinks' }, async () => {
+    manyFiles();
+    for (const settings of [[], [['grep.fullName', 'true'], ['color.ui', 'always'], ['submodule.recurse', 'true'], ['grep.patternType', 'perl']]]) {
+      for (const [key, value] of settings) spawnSync('git', ['config', key, value], { cwd: tmpDir });
+      const config = await resolveConfig(tmpDir);
+      const walked = scanCodeRefs(config, cited, { files: collectCodeFiles(config) });
+      deepStrictEqual(scanCodeRefs(config, cited), walked);
+      const found = walked.files.map(file => file.path);
+      for (const file of ['packages/ignored/e.ts', 'packages/f.log.ts', 'packages/untracked.ts', 'packages/inner/m.ts', 'packages/binary.ts', 'linked/h.ts']) ok(found.includes(file), file);
+      strictEqual(found.length, 14);
+    }
+  });
+
+  // A project's own excludes replace the defaults, so they need not name `.git`.
+  it('searches with Git under excludes that do not name .git, and never looks in one', { skip: process.platform === 'win32' && 'symlinks' }, async () => {
+    manyFiles();
+    writeFileSync(path.join(tmpDir, 'runlist.config.mjs'), "export const root = 'docs';\nexport const codeRoots = ['packages'];\nexport const codeExcludes = ['**/node_modules/**', '**/*.generated.*'];\n");
+    writeCode('packages/inner/.git/hooks/n.sh', text);
+    const config = await resolveConfig(tmpDir);
+    const real = fs.readFileSync;
+    const names = [];
+    fs.readFileSync = (file, ...rest) => { names.push(path.basename(String(file))); return real(file, ...rest); };
+    syncBuiltinESMExports();
+    let searched;
+    try { searched = scanCodeRefs(config, cited); } finally { fs.readFileSync = real; syncBuiltinESMExports(); }
+    ok(!names.includes('none.ts'));
+    deepStrictEqual(searched, scanCodeRefs(config, cited, { files: collectCodeFiles(config) }));
+    const found = searched.files.map(file => file.path);
+    ok(found.includes('packages/inner/m.ts') && found.includes('packages/dist/j.js'));
+    ok(!found.some(file => file.includes('.git/')));
+  });
+
+  it('reads only the files Git names, and walks where there is no Git', { skip: process.platform === 'win32' && 'symlinks' }, async () => {
+    manyFiles();
+    const config = await resolveConfig(tmpDir);
+    const count = work => {
+      const real = fs.readFileSync;
+      const names = [];
+      fs.readFileSync = (file, ...rest) => { names.push(path.basename(String(file))); return real(file, ...rest); };
+      syncBuiltinESMExports();
+      try { return { result: work(), names }; } finally { fs.readFileSync = real; syncBuiltinESMExports(); }
+    };
+    const searched = count(() => scanCodeRefs(config, cited));
+    ok(!searched.names.includes('none.ts'));
+    const { PATH } = process.env;
+    process.env.PATH = '';
+    try {
+      const walked = count(() => scanCodeRefs(config, cited));
+      ok(walked.names.includes('none.ts'));
+      deepStrictEqual(walked.result, searched.result);
+    } finally { process.env.PATH = PATH; }
   });
 });
 

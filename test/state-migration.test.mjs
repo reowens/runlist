@@ -60,6 +60,23 @@ describe('state directory migration', () => {
     ok(!existsSync(path.join(root, '.dotmd')));
   });
 
+  it('moves a transaction with its copy of the Git index, and leaves an open one whole', () => {
+    const copy = Buffer.from([0x44, 0x49, 0x52, 0x43, 0x00, 0xff, 0x80, 0x0a]);
+    for (const status of ['failed-manual', 'active']) {
+      const root = setup();
+      const name = path.join('transactions', 'tx-copy', 'git-index-before-a');
+      legacyState(root, {
+        transactions: [['tx-copy', { schema: 3, id: 'tx-copy', status, gitIndex: { before: { artifact: path.join(root, '.dotmd', name) } } }]],
+        extras: { [name]: copy },
+      });
+      const moved = status === 'failed-manual';
+      strictEqual(migrateStateDirectory(root).status, moved ? 'migrated' : 'refused');
+      ok(readFileSync(path.join(root, moved ? '.runlist' : '.dotmd', name)).equals(copy));
+      strictEqual(existsSync(path.join(root, moved ? '.dotmd' : '.runlist')), false);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('refuses a live lock and keeps resolving the legacy directory', () => {
     const root = setup();
     legacyState(root, { ownership: [['x.json', '{}']], locks: [['held.lock', liveOwner]] });
