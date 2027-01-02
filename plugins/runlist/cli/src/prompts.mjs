@@ -118,7 +118,7 @@ function runPromptsLink(argv, config, opts) {
 
 function childHandoffs(repoPath, config, index = null) {
   if (!path.basename(repoPath).startsWith('resume-')) return { paths: [], notice: '' };
-  index ??= buildIndex(config, { fast: true, invokeHooks: false });
+  index ??= livePromptIndex(config);
   const docs = index.docs.filter(doc => doc.type === 'prompt' && doc.status !== 'archived' && !isArchivedPath(doc.path, config));
   // Consumption removes a parent from the live index. A read-only peek at its
   // archive can still discover children linked to its former live location.
@@ -145,8 +145,10 @@ export function readPromptHeader(file) {
 
 // The header and, from the same read, the text after it as far as the cap: the
 // list shows what a handoff says is next, which it says near the top.
+// `opens` says the file starts with `---`, whether or not the header closed.
 function readPromptStart(file) {
   let fd;
+  let opens = false;
   try {
     fd = openSync(file, 'r');
     const buffer = promptHeaderBuffer ??= Buffer.alloc(PROMPT_HEADER_CAP);
@@ -161,18 +163,44 @@ function readPromptStart(file) {
       const end = buffer.indexOf(10, start);
       if (end === -1 || end >= length) break;
       const marker = buffer.toString('latin1', start, end + 1).trimEnd() === '---';
-      if (line === 0 && !marker) return { header: '', text: '' };
+      if (line === 0 && !marker) return { header: '', text: '', opens };
+      opens = true;
       if (line > 0 && marker) {
         const whole = length < buffer.length;
         const text = buffer.toString('utf8', end + 1, length);
         // A read that stopped at the cap may end inside a line.
-        return { header: buffer.toString('utf8', 0, end + 1), text: whole ? text : text.slice(0, text.lastIndexOf('\n') + 1) };
+        return { opens, header: buffer.toString('utf8', 0, end + 1), text: whole ? text : text.slice(0, text.lastIndexOf('\n') + 1) };
       }
       start = end + 1;
     }
   } catch { /* an unreadable or disappearing header cannot supply metadata */ }
   finally { if (fd !== undefined) closeSync(fd); }
-  return { header: '', text: '' };
+  return { header: '', text: '', opens };
+}
+
+// A document's index entry when it is a prompt, from its header alone, or null.
+function readPromptDoc(file, config) {
+  const start = readPromptStart(file);
+  let source = start.header;
+  if (start.opens && !extractFrontmatter(source).frontmatter) {
+    // A header longer than the cap is still one.
+    try { source = readFileSync(file, 'utf8'); } catch { return null; }
+  }
+  const fm = parseSimpleFrontmatter(extractFrontmatter(source).frontmatter);
+  return asString(fm.type) === 'prompt' ? parseDocFile(file, config, { fast: true, source }) : null;
+}
+
+// Every prompt outside the archive, without reading the other documents or
+// opening anything archived. What `show` and `use` need: the queue, and the
+// children of a handoff.
+function livePromptIndex(config) {
+  const docs = [];
+  for (const file of collectDocFiles(config, { everyFile: true })) {
+    if (isArchivedPath(toRepoPath(file, config.repoRoot), config)) continue;
+    const doc = readPromptDoc(file, config);
+    if (doc) docs.push(doc);
+  }
+  return { docs };
 }
 
 function promptListIndex(config) {
@@ -423,12 +451,11 @@ function renderPromptsVerbose(index, config, { hasStatusFlag, includeArchived })
   }
 }
 
-// `index` lets a caller that already has a fast index (the prompt listings)
-// share it rather than re-walking the tree. It must be a full index of the
-// repo: the filter below narrows it, so a pre-filtered one would drop prompts
-// from the queue.
+// `index` lets a caller that already has the prompts (the listings) share them
+// rather than re-walking the tree. It must hold every live prompt: the filter
+// below narrows it, so a pre-filtered one would drop prompts from the queue.
 export function pendingPromptsOldestFirst(config, index = null) {
-  index = index ?? buildIndex(config, { fast: true, invokeHooks: false });
+  index = index ?? livePromptIndex(config);
   const actionable = actionablePromptStatuses(config);
   const prompts = index.docs.filter(d =>
     d.type === 'prompt'
@@ -508,16 +535,12 @@ export function resolvePromptInput(input, config, options = {}) {
     if (withExt && managesFile(withExt, config)) return withExt;
   }
 
-  const index = buildIndex(config, { fast: true, invokeHooks: false });
-  const prompts = index.docs.filter(d => d.type === 'prompt');
-  if (prompts.length === 0) {
-    if (dieOnMiss) die(`No prompts in the index.`);
-    return null;
-  }
-
+  // The name decides which files are worth opening, so no other is.
+  const files = collectDocFiles(config, { everyFile: true });
+  const promptsAmong = found => found.map(file => readPromptDoc(file, config)).filter(Boolean);
   const slug = input.replace(/\.md$/, '');
 
-  const byBasename = prompts.filter(d => path.basename(d.path, '.md') === slug);
+  const byBasename = promptsAmong(files.filter(file => path.basename(file, '.md') === slug));
   if (byBasename.length === 1) return path.resolve(config.repoRoot, byBasename[0].path);
   // A name session start lists is the live prompt; its consumed copies under
   // archived/ share the basename and are reached by path.
@@ -527,15 +550,13 @@ export function resolvePromptInput(input, config, options = {}) {
     die(`Multiple prompts match "${input}" by basename:\n${byBasename.map(d => '  ' + d.path).join('\n')}`);
   }
 
-  const bySubstring = prompts.filter(d =>
-    d.path.includes(slug) || path.basename(d.path).includes(slug),
-  );
+  const bySubstring = promptsAmong(files.filter(file => toRepoPath(file, config.repoRoot).includes(slug)));
   if (bySubstring.length === 1) return path.resolve(config.repoRoot, bySubstring[0].path);
   if (bySubstring.length > 1) {
     die(`Multiple prompts match "${input}":\n${bySubstring.map(d => '  ' + d.path).join('\n')}`);
   }
 
-  if (dieOnMiss) die(`No prompt found matching: ${input}`);
+  if (dieOnMiss) die(files.some(file => readPromptDoc(file, config)) ? `No prompt found matching: ${input}` : `No prompts in the index.`);
   return null;
 }
 
@@ -602,7 +623,7 @@ export async function consumePrompt(filePath, config, opts) {
     process.stderr.write(`${dim('--->8---')}\n`);
     // One in the root prompts/ is archived from the shared folder it moves to.
     if (config.archivesAfterMove) process.stderr.write(`${prefix} Would move: ${config.archivesAfterMove.from} → ${config.archivesAfterMove.to}\n`);
-    else runArchive([filePath], config, { dryRun: true, noIndex, out: process.stderr, skipInboundRefs: true });
+    else runArchive([filePath], config, { dryRun: true, noIndex, out: process.stderr });
     return;
   }
 
@@ -616,9 +637,6 @@ export async function consumePrompt(filePath, config, opts) {
     out: process.stderr,
     testHooks: opts.testHooks,
     deferIndex: Boolean(linkedClaim),
-    // Saved prompts are gitignored session state, never durable reference
-    // targets. Avoid locking and replanning the entire corpus on consumption.
-    skipInboundRefs: true,
     additionalUpdates: linkedClaim?.prepared?.updates,
     creations: linkedClaim?.prepared?.creations,
     // An adopt-shaped claim writes no plan content, so the plan file rides
@@ -892,8 +910,10 @@ function runPromptsShow(argv, config) {
   if (inputs.length && all) die('Pass either prompt names or --all, not both.');
 
   let targets;
+  let familyIndex = null;
   if (all) {
-    const queue = pendingPromptsOldestFirst(config);
+    familyIndex = livePromptIndex(config);
+    const queue = pendingPromptsOldestFirst(config, familyIndex);
     if (!queue.length) die('No pending prompts.');
     targets = queue.filter(entry => entry.abs).map(entry => entry.abs);
   } else {
@@ -907,7 +927,6 @@ function runPromptsShow(argv, config) {
   // prompt keep working.
   const multi = targets.length > 1;
   let shown = 0;
-  let familyIndex = null;
   for (const filePath of targets) {
     const prompt = readPromptForShow(filePath, config, { strict: !all && !multi });
     if (!prompt) continue;
@@ -921,7 +940,7 @@ function runPromptsShow(argv, config) {
       const hint = status === 'archived' || isArchivedPath(repoPath, config) ? 'archived prompt' : `\`runlist use ${repoPath}\` to consume`;
       process.stderr.write(dim(`${repoPath} [${about}] — read-only peek; ${hint}\n`));
     }
-    if (path.basename(repoPath).startsWith('resume-')) familyIndex ??= buildIndex(config, { fast: true, invokeHooks: false });
+    if (path.basename(repoPath).startsWith('resume-')) familyIndex ??= livePromptIndex(config);
     const displayedBody = body + childHandoffs(repoPath, config, familyIndex).notice;
     process.stdout.write(displayedBody);
     if (!displayedBody.endsWith('\n')) process.stdout.write('\n');

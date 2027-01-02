@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, closeSync, existsSync, fsyncSync, linkSync, lstatSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, fchmodSync, fsyncSync, linkSync, lstatSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { gitAnswer, spawnGit } from './git-process.mjs';
@@ -607,23 +607,46 @@ export function gitIndexLocations(repoRoot) {
 }
 
 function generationFromBytes(bytes, indexPath, mode) {
-  return { exists: true, hash: createHash('sha256').update(bytes).digest('hex'), size: bytes.length, content: bytes.toString('base64'), mode, indexPath };
+  return { exists: true, hash: createHash('sha256').update(bytes).digest('hex'), size: bytes.length, content: bytes, mode, indexPath };
 }
 
-function captureIndexPath(indexPath) {
-  if (!existsSync(indexPath)) return { exists: false, hash: null, size: 0, content: null, mode: null, indexPath };
-  const stat = lstatSync(indexPath);
+// A generation without its bytes: everything a comparison needs, and all that
+// may go into a transaction record, which is rewritten at every step of a move.
+export function gitIndexDescriptor({ exists, hash, size, mode, indexPath }) {
+  return { exists, hash, size, mode, indexPath };
+}
+
+const fileIdentity = stat => [stat.dev, stat.ino, stat.size, stat.mode, stat.mtimeNs, stat.ctimeNs].join();
+
+// `known` is an earlier capture. It is still right while the file is the one it
+// read: Git replaces the index, and any write shows in these times too. Taken
+// before the read, so a change in between is never missed.
+function captureIndexPath(indexPath, known = null) {
+  const stat = lstatSync(indexPath, { bigint: true, throwIfNoEntry: false });
+  if (!stat) return { exists: false, hash: null, size: 0, content: null, mode: null, indexPath };
   if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`Selected Git index is not a regular file: ${indexPath}`);
-  return generationFromBytes(readFileSync(indexPath), indexPath, stat.mode & 0o7777);
+  const identity = fileIdentity(stat);
+  if (known?.exists && known.indexPath === indexPath && known.identity === identity) return known;
+  return { ...generationFromBytes(readFileSync(indexPath), indexPath, Number(stat.mode) & 0o7777), identity };
 }
 
-export function captureGitIndexGeneration(repoRoot) {
-  return captureIndexPath(gitIndexLocations(repoRoot).indexPath);
+export function captureGitIndexGeneration(repoRoot, known = null) {
+  return captureIndexPath(gitIndexLocations(repoRoot).indexPath, known);
 }
 
 export function sameGitIndexGeneration(left, right) {
   return Boolean(left && right && left.indexPath === right.indexPath && left.exists === right.exists
     && left.hash === right.hash && left.size === right.size && left.mode === right.mode);
+}
+
+// Whether the selected index holds a move: it lists the target and not the
+// source. Hashes cannot say, because other staging may have landed on top.
+export function gitIndexHoldsMove(source, target, repoRoot) {
+  assertSafeGitPaths([source, target]);
+  const listed = spawnGit(['ls-files', '-z', '--', `:(literal)${source}`, `:(literal)${target}`], { cwd: repoRoot, encoding: 'utf8' });
+  if (listed.error || listed.status !== 0) throw new Error(`Could not read the Git index: ${listed.error?.message || listed.stderr.trim()}`);
+  const names = new Set(listed.stdout.split('\0').filter(Boolean));
+  return names.has(target) && !names.has(source);
 }
 
 function fsyncIndexDirectory(directory, testHooks, reason) {
@@ -632,41 +655,94 @@ function fsyncIndexDirectory(directory, testHooks, reason) {
   try { fsyncSync(dirFd); } catch (err) { if (!['EINVAL', 'ENOTSUP', 'EBADF', 'EISDIR', 'EPERM'].includes(err?.code)) throw err; } finally { closeSync(dirFd); }
 }
 
-function writeGeneration(filePath, generation, mode = generation.mode ?? (0o666 & ~process.umask())) {
-  const bytes = generation.exists ? Buffer.from(generation.content, 'base64') : Buffer.alloc(0);
-  if (generation.exists && (bytes.length !== generation.size || createHash('sha256').update(bytes).digest('hex') !== generation.hash)) throw new Error('Invalid captured Git index generation.');
-  const fd = openSync(filePath, 'wx', mode);
-  try { writeFileSync(fd, bytes); fsyncSync(fd); } finally { closeSync(fd); }
+// A captured generation holds a Buffer; a record written before schema 3 holds
+// the same bytes as base64.
+function generationBytes(generation) {
+  if (!generation.exists) return Buffer.alloc(0);
+  const bytes = typeof generation.content === 'string' ? Buffer.from(generation.content, 'base64') : generation.content;
+  if (!Buffer.isBuffer(bytes) || bytes.length !== generation.size
+    || createHash('sha256').update(bytes).digest('hex') !== generation.hash) throw new Error('Invalid captured Git index generation.');
+  return bytes;
 }
 
-function describePrepared(preparedPath, generation) {
+export function writeGeneration(filePath, generation, mode = generation.mode ?? (0o666 & ~process.umask())) {
+  const bytes = generationBytes(generation);
+  const fd = openSync(filePath, 'wx', mode);
+  // The umask may be stricter than the mode the index has.
+  try { writeFileSync(fd, bytes); fchmodSync(fd, mode); fsyncSync(fd); } finally { closeSync(fd); }
+}
+
+// `known` is the file's own generation where it was just read or written: an
+// index can be tens of megabytes, and each look at the bytes costs as much as
+// the Git command that made them.
+function describePrepared(preparedPath, generation, known = null) {
   const stat = lstatSync(preparedPath);
   if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`Prepared Git index is unsafe: ${preparedPath}`);
-  const bytes = readFileSync(preparedPath);
+  const { size, hash } = known?.exists ? known : generationFromBytes(readFileSync(preparedPath), preparedPath, null);
   return {
     path: preparedPath,
     dev: stat.dev,
     ino: stat.ino,
     mode: stat.mode & 0o7777,
-    size: bytes.length,
-    hash: createHash('sha256').update(bytes).digest('hex'),
-    generation,
+    size,
+    hash,
+    generation: gitIndexDescriptor(generation),
   };
 }
 
-function preparedMatches(prepared) {
+// `verified` is one that was just found to match: a second name for the same
+// file needs no second look at its bytes.
+function preparedMatches(prepared, verified = null) {
   try {
     const stat = lstatSync(prepared.path);
     if (!stat.isFile() || stat.isSymbolicLink() || stat.dev !== prepared.dev || stat.ino !== prepared.ino || (stat.mode & 0o7777) !== prepared.mode || stat.size !== prepared.size) return false;
+    if (verified && verified.dev === prepared.dev && verified.ino === prepared.ino && verified.hash === prepared.hash) return true;
     return createHash('sha256').update(readFileSync(prepared.path)).digest('hex') === prepared.hash;
   } catch { return false; }
 }
 
-function unlinkPrepared(prepared, testHooks = null, reason = 'prepared-delete') {
-  if (prepared && preparedMatches(prepared)) {
+function unlinkPrepared(prepared, testHooks = null, reason = 'prepared-delete', verified = null) {
+  if (prepared && preparedMatches(prepared, verified)) {
     unlinkSync(prepared.path);
     fsyncIndexDirectory(path.dirname(prepared.path), testHooks, reason);
   }
+}
+
+// A second name for a file, or a copy of it where the folders are on different
+// disks. Git replaces an index, it never writes into one, so names may share.
+function linkOrWrite(from, to, generation) {
+  try { linkSync(from, to); return true; }
+  catch (err) {
+    if (err?.code !== 'EXDEV') throw err;
+    writeGeneration(to, generation);
+    return false;
+  }
+}
+
+/**
+ * Both sides of the move in one Git command, on the index `env` selects.
+ *
+ * A tracked source relocating into an ignored destination is exactly what
+ * `git mv` permits: ignore patterns govern NEW untracked paths, not the
+ * relocation of content git already tracks. Bare `git add` doesn't make that
+ * distinction and refuses ("paths are ignored by one of your .gitignore
+ * files"), which failed the whole transaction and rolled the move back — so
+ * `runlist archive` was unusable in any repo that gitignores its docs root
+ * while force-tracking the docs inside it. Force only when the source is in
+ * the index; an untracked source stays subject to the ignore. Git refuses a
+ * path it does not know, which answers that without asking first.
+ *
+ * `plain` is for a move `git add` has accepted once already: the plumbing
+ * command stores the same two entries in about half the time.
+ */
+function stageBothSides(source, target, repoRoot, env, plain) {
+  const options = { cwd: repoRoot, encoding: 'utf8', env };
+  if (plain) return spawnGit(['update-index', '--add', '--replace', '--remove', '--', target, source], options);
+  const literal = [target, source].map(literalGitPathspec);
+  const both = spawnGit(['add', '-f', '-A', '--', ...literal], options);
+  if (both.error || both.status === 0) return both;
+  const known = spawnGit(['ls-files', '--error-unmatch', '--', literal[1]], options);
+  return known.error || known.status === 0 ? both : spawnGit(['add', '-A', '--', literal[0]], options);
 }
 
 function prepareMoveIndex(source, target, repoRoot, before, options = {}) {
@@ -676,75 +752,44 @@ function prepareMoveIndex(source, target, repoRoot, before, options = {}) {
   const { indexDir } = gitIndexLocations(repoRoot);
   const preparedPath = path.join(indexDir, `${ARTIFACT_PREFIX}index-${process.pid}-${randomUUID()}`);
   const artifactPath = options.artifactPath ?? preparedPath;
-  writeGeneration(artifactPath, before);
-  let seed = { ...describePrepared(artifactPath, before), state: 'preparing', tempPath: preparedPath, work: null };
+  // The transaction already keeps these bytes, so the first index only needs
+  // its names.
+  if (before.exists && options.beforeCopy) linkOrWrite(options.beforeCopy, artifactPath, before);
+  else writeGeneration(artifactPath, before);
+  let seed = { ...describePrepared(artifactPath, before, before), state: 'preparing', tempPath: preparedPath, work: null };
   testHooks.afterGitIndexArtifact?.({ before, prepared: seed });
   if (artifactPath !== preparedPath && before.exists) {
-    try { linkSync(artifactPath, preparedPath); }
-    catch (err) {
-      if (err?.code !== 'EXDEV') throw err;
-      writeGeneration(preparedPath, before);
-      seed = { ...seed, work: describePrepared(preparedPath, before) };
+    if (!linkOrWrite(artifactPath, preparedPath, before)) {
+      seed = { ...seed, work: describePrepared(preparedPath, before, before) };
       testHooks.afterGitIndexWorkSeed?.({ before, prepared: seed });
     }
     fsyncIndexDirectory(indexDir, testHooks, 'working-index-link');
   }
   testHooks.beforeGitIndexPrepare?.({ preparedPath, before, prepared: seed });
-  const env = { ...process.env, GIT_INDEX_FILE: preparedPath };
-  // A tracked source relocating into an ignored destination is exactly what
-  // `git mv` permits: ignore patterns govern NEW untracked paths, not the
-  // relocation of content git already tracks. Bare `git add` doesn't make that
-  // distinction and refuses ("paths are ignored by one of your .gitignore
-  // files"), which failed the whole transaction and rolled the move back — so
-  // `runlist archive` was unusable in any repo that gitignores its docs root
-  // while force-tracking the docs inside it. Force only when the source was
-  // tracked; an untracked source stays subject to the ignore.
-  const sourceTracked = isTracked(paths[0], repoRoot);
-  const addArgs = sourceTracked ? ['add', '-f', '-A', '--', paths[1]] : ['add', '-A', '--', paths[1]];
-  const result = spawnGit(addArgs, {
-    cwd: repoRoot,
-    encoding: 'utf8',
-    env,
-  });
+  const result = stageBothSides(paths[0], paths[1], repoRoot, { ...process.env, GIT_INDEX_FILE: preparedPath }, options.held?.plain);
   let preCheckpointError = null;
-  try { testHooks.afterGitIndexSubprocessBeforeCheckpoint?.({ preparedPath, before, prepared: seed, step: 'target-added', result }); }
+  try { testHooks.afterGitIndexSubprocessBeforeCheckpoint?.({ preparedPath, before, prepared: seed, step: 'move-staged', result }); }
   catch (err) { preCheckpointError = err; }
   fsyncIndexDirectory(indexDir, testHooks, 'working-index-step');
-  const prepareStep = existsSync(preparedPath) ? { ...seed, work: describePrepared(preparedPath, captureIndexPath(preparedPath)) } : seed;
-  if (prepareStep.work) prepareStep.work.generation.indexPath = before.indexPath;
-  testHooks.afterGitIndexPrepareStep?.({ preparedPath, before, prepared: prepareStep, step: 'target-added' });
-  if (preCheckpointError) throw preCheckpointError;
-  if (result.error || result.status !== 0) {
-    throw new Error(`Could not stage moved document: ${result.error?.message || result.stderr.trim() || 'git add failed'}`);
-  }
-  testHooks.duringGitIndexPrepare?.({ preparedPath, before, prepared: prepareStep, step: 'target-added' });
-  const removed = spawnGit(['update-index', '--remove', '--', paths[0]], { cwd: repoRoot, encoding: 'utf8', env });
-  preCheckpointError = null;
-  try { testHooks.afterGitIndexSubprocessBeforeCheckpoint?.({ preparedPath, before, prepared: prepareStep, step: 'source-removed', result: removed }); }
-  catch (err) { preCheckpointError = err; }
-  fsyncIndexDirectory(indexDir, testHooks, 'working-index-step');
-  const removedStep = existsSync(preparedPath) ? { ...seed, work: describePrepared(preparedPath, captureIndexPath(preparedPath)) } : prepareStep;
-  if (removedStep.work) removedStep.work.generation.indexPath = before.indexPath;
-  testHooks.afterGitIndexPrepareStep?.({ preparedPath, before, prepared: removedStep, step: 'source-removed' });
-  if (preCheckpointError) throw preCheckpointError;
-  if (removed.error || removed.status !== 0) {
-    throw new Error(`Could not stage moved document source removal: ${removed.error?.message || removed.stderr.trim() || 'git update-index failed'}`);
-  }
-  if (before.exists && (lstatSync(preparedPath).mode & 0o7777) !== before.mode) {
-    chmodSync(preparedPath, before.mode);
+  const staged = !result.error && result.status === 0;
+  if (staged && !preCheckpointError) {
+    if (before.exists && (lstatSync(preparedPath).mode & 0o7777) !== before.mode) chmodSync(preparedPath, before.mode);
     const fd = openSync(preparedPath, 'r+');
     try { fsyncSync(fd); } finally { closeSync(fd); }
   }
   const generation = captureIndexPath(preparedPath);
   generation.indexPath = before.indexPath;
-  const work = describePrepared(preparedPath, generation);
+  const work = generation.exists ? describePrepared(preparedPath, generation, generation) : null;
+  const prepareStep = work ? { ...seed, work } : seed;
+  testHooks.afterGitIndexPrepareStep?.({ preparedPath, before, prepared: prepareStep, step: 'move-staged' });
+  if (preCheckpointError) throw preCheckpointError;
+  if (!staged) throw new Error(`Could not stage moved document: ${result.error?.message || result.stderr.trim() || 'git add failed'}`);
+  testHooks.duringGitIndexPrepare?.({ preparedPath, before, prepared: prepareStep, step: 'move-staged' });
   if (artifactPath !== preparedPath) {
-    writeFileSync(artifactPath, readFileSync(preparedPath));
-    chmodSync(artifactPath, generation.mode);
-    const artifactFd = openSync(artifactPath, 'r+');
-    try { fsyncSync(artifactFd); } finally { closeSync(artifactFd); }
+    unlinkSync(artifactPath);
+    linkOrWrite(preparedPath, artifactPath, generation);
   }
-  const prepared = { ...describePrepared(artifactPath, generation), state: 'prepared', tempPath: preparedPath, work };
+  const prepared = { ...describePrepared(artifactPath, generation, generation), state: 'prepared', tempPath: preparedPath, work };
   testHooks.afterGitIndexPrepared?.({ preparedPath, before, generation, prepared });
   return prepared;
 }
@@ -756,7 +801,7 @@ function prepareMoveIndex(source, target, repoRoot, before, options = {}) {
 // insisting on a restore turns someone else's concurrent `git add` into a
 // wedged repo. `race` additionally means the failure was contention, not a
 // verdict — the same call can succeed on a fresh generation.
-function markUnpublishedIndexError(err, { race = false } = {}) {
+export function markUnpublishedIndexError(err, { race = false } = {}) {
   if (err && typeof err === 'object') {
     err.gitIndexPublished = false;
     if (race) err.gitIndexRace = true;
@@ -772,26 +817,88 @@ export function gitIndexPublicationRaced(err) {
   return err?.gitIndexPublished === false && err?.gitIndexRace === true;
 }
 
-function publishIndexGeneration(repoRoot, expected, desired, prepared, testHooks = {}) {
+export const GIT_INDEX_HOLD_PREFIX = `${ARTIFACT_PREFIX}index-lock-`;
+// How long to wait for another process to let go of `.git/index.lock`. Git
+// holds it for as long as one command takes to write the index.
+const GIT_INDEX_LOCK_WAIT_MS = 250;
+export const GIT_INDEX_HOLD_WAIT_MS = 500;
+const GIT_INDEX_LOCK_RETRY_MS = 2;
+const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
+
+// `.git/index.lock` as a hard link to a file of ours, so that its inode says
+// whose it is. Busy is retried; the pause is short because a process that runs
+// one Git command after another leaves it free for a moment only.
+function linkGitIndexLock(from, lockPath, waitMs) {
+  const deadline = Date.now() + waitMs;
+  while (true) {
+    try { linkSync(from, lockPath); return; }
+    catch (err) {
+      if (err?.code !== 'EEXIST') throw err;
+      if (Date.now() >= deadline) {
+        const busy = markUnpublishedIndexError(new Error('Git index is locked by another process; transaction index publication was not attempted.'), { race: true });
+        busy.gitIndexLocked = true;
+        throw busy;
+      }
+      Atomics.wait(sleepBuffer, 0, 0, GIT_INDEX_LOCK_RETRY_MS);
+    }
+  }
+}
+
+/** Whether Git fits a new path to the letter case of the ones it has, which only `git add` does. */
+export function gitIgnoresCase(repoRoot) {
+  const result = spawnGit(['config', '--type=bool', '--get', 'core.ignorecase'], { cwd: repoRoot, encoding: 'utf8' });
+  return Boolean(result.error) || result.status > 1 || result.stdout.trim() === 'true';
+}
+
+// Takes `.git/index.lock` before the index is read, as Git itself does, so
+// nothing can change the index while the next one is prepared. `holdPath` must
+// already be in the transaction record: after a crash it is what proves the
+// lock is ours.
+export function holdGitIndex(repoRoot, holdPath, waitMs = GIT_INDEX_HOLD_WAIT_MS) {
+  const { lockPath, indexDir } = gitIndexLocations(repoRoot);
+  try {
+    writeFileSync(holdPath, `runlist ${process.pid}\n`, { flag: 'wx', mode: 0o600 });
+    linkGitIndexLock(holdPath, lockPath, waitMs);
+    fsyncIndexDirectory(indexDir, null, 'index-hold');
+  } catch (err) {
+    releaseGitIndexHold(repoRoot, holdPath);
+    throw markUnpublishedIndexError(err, { race: Boolean(err?.gitIndexRace) });
+  }
+}
+
+export function releaseGitIndexHold(repoRoot, holdPath) {
+  const { lockPath } = gitIndexLocations(repoRoot);
+  const held = lstatSync(holdPath, { throwIfNoEntry: false });
+  if (!held?.isFile()) return;
+  const lock = lstatSync(lockPath, { throwIfNoEntry: false });
+  // The lock goes first: the file that proves it is ours has to outlive it.
+  if (lock && lock.dev === held.dev && lock.ino === held.ino) unlinkSync(lockPath);
+  unlinkSync(holdPath);
+}
+
+function publishIndexGeneration(repoRoot, expected, desired, prepared, options = {}) {
   let published = false;
   try {
-    return publishIndexGenerationLocked(repoRoot, expected, desired, prepared, testHooks, state => { published = state; });
+    return publishIndexGenerationLocked(repoRoot, expected, desired, prepared, options, state => { published = state; });
   } catch (err) {
     if (!published) markUnpublishedIndexError(err, { race: Boolean(err?.gitIndexRace) });
     throw err;
   }
 }
 
-function publishIndexGenerationLocked(repoRoot, expected, desired, prepared, testHooks, notePublished) {
+// `held` means the caller has `.git/index.lock` already (`holdGitIndex`).
+function publishIndexGenerationLocked(repoRoot, expected, desired, prepared, { testHooks = {}, held = null, lockWaitMs = GIT_INDEX_LOCK_WAIT_MS }, notePublished) {
   const { indexPath, indexDir, lockPath } = gitIndexLocations(repoRoot);
   if (expected.indexPath !== indexPath || desired.indexPath !== indexPath) throw new Error('Selected Git index changed since the transaction snapshot; recovery refused to target a different index.');
-  if (!prepared || prepared.state !== 'prepared' || path.dirname(prepared.tempPath) !== indexDir || !isOwnedArtifact(path.basename(prepared.tempPath), 'index') || !preparedMatches(prepared)) throw new Error('Prepared Git index ownership could not be verified.');
+  // One made under this same lock a moment ago is known by its inode and size.
+  const fresh = held ? prepared : null;
+  if (!prepared || prepared.state !== 'prepared' || path.dirname(prepared.tempPath) !== indexDir || !isOwnedArtifact(path.basename(prepared.tempPath), 'index') || !preparedMatches(prepared, fresh)) throw new Error('Prepared Git index ownership could not be verified.');
   if ((desired.exists && (prepared.hash !== desired.hash || prepared.size !== desired.size || prepared.mode !== desired.mode)) || (!desired.exists && prepared.size !== 0)) throw new Error('Prepared Git index artifact does not match the desired generation.');
   const publication = prepared.work ?? prepared;
-  if (!preparedMatches(publication) || (desired.exists && (publication.hash !== desired.hash || publication.size !== desired.size || publication.mode !== desired.mode)) || (!desired.exists && publication.size !== 0)) throw new Error('Selected-directory Git working index does not match the desired generation.');
+  if (!preparedMatches(publication, prepared) || (desired.exists && (publication.hash !== desired.hash || publication.size !== desired.size || publication.mode !== desired.mode)) || (!desired.exists && publication.size !== 0)) throw new Error('Selected-directory Git working index does not match the desired generation.');
   let lockOwned = false;
-  try {
-    linkSync(publication.path, lockPath);
+  if (!held) try {
+    linkGitIndexLock(publication.path, lockPath, lockWaitMs);
     lockOwned = true;
     fsyncIndexDirectory(indexDir, testHooks, 'lock-acquisition');
   } catch (err) {
@@ -804,19 +911,19 @@ function publishIndexGenerationLocked(repoRoot, expected, desired, prepared, tes
         }
       } catch { /* retain original durability error */ }
     }
-    if (err?.code === 'EEXIST') throw markUnpublishedIndexError(new Error('Git index is locked by another process; transaction index publication was not attempted.'), { race: true });
     throw err;
   }
   let published = false;
   try {
     testHooks.afterGitIndexLock?.({ lockPath, expected, desired });
-    const current = captureIndexPath(indexPath);
+    // Under a lock taken before the index was read, this only confirms it.
+    const current = captureIndexPath(indexPath, held ? expected : null);
     if (!sameGitIndexGeneration(current, expected)) throw markUnpublishedIndexError(new Error('Git index changed before transaction publication; current staging was preserved.'), { race: true });
     testHooks.afterGitIndexCompare?.({ lockPath, current, desired });
     if (desired.exists) {
       // .git/index is routinely held open by concurrent git processes and IDE git
       // extensions, so on Windows this publish needs the retry.
-      commitRename(lockPath, indexPath, testHooks);
+      commitRename(held ? publication.path : lockPath, indexPath, testHooks);
       lockOwned = false;
     } else {
       if (existsSync(indexPath)) unlinkSync(indexPath);
@@ -852,10 +959,16 @@ export function stageMovePathsCas(source, target, repoRoot, before, options = {}
   // real index untouched by definition.
   try { prepared = prepareMoveIndex(source, target, repoRoot, before, options); }
   catch (err) { throw markUnpublishedIndexError(err); }
-  try { return publishIndexGeneration(repoRoot, before, prepared.generation, prepared, options.testHooks); }
-  finally {
-    if (prepared.work && prepared.work.path !== prepared.path) unlinkPrepared(prepared.work, options.testHooks, 'working-index-delete');
-    unlinkPrepared(prepared, options.testHooks);
+  let published = null;
+  try {
+    published = publishIndexGeneration(repoRoot, before, prepared.generation, prepared, options);
+    // Every other Git command waits for this lock, so nothing is tidied under it.
+    options.held?.release();
+    return published;
+  } finally {
+    const verified = published && prepared;
+    if (prepared.work && prepared.work.path !== prepared.path) unlinkPrepared(prepared.work, options.testHooks, 'working-index-delete', verified);
+    unlinkPrepared(prepared, options.testHooks, undefined, verified);
   }
 }
 
@@ -865,7 +978,7 @@ export function restoreGitIndexCas(before, ownedAfter, repoRoot, options = {}) {
   let artifact = null;
   try {
     writeGeneration(preparedPath, before);
-    const prepared = before;
+    const prepared = gitIndexDescriptor(before);
     const tempPath = path.join(indexDir, `${ARTIFACT_PREFIX}index-restore-${process.pid}-${randomUUID()}`);
     artifact = { ...describePrepared(preparedPath, prepared), state: 'preparing', tempPath, work: null };
     options.testHooks?.afterGitRestoreArtifact?.({ before, ownedAfter, prepared: artifact });
@@ -873,7 +986,7 @@ export function restoreGitIndexCas(before, ownedAfter, repoRoot, options = {}) {
     const work = describePrepared(tempPath, prepared);
     artifact = { ...artifact, state: 'prepared', work };
     options.testHooks?.afterGitRestorePrepared?.({ before, ownedAfter, preparedPath, prepared: artifact });
-    return publishIndexGeneration(repoRoot, ownedAfter, prepared, artifact, options.testHooks);
+    return publishIndexGeneration(repoRoot, ownedAfter, prepared, artifact, { ...options, lockWaitMs: GIT_INDEX_HOLD_WAIT_MS });
   } finally {
     if (artifact?.work) unlinkPrepared(artifact.work, options.testHooks, 'restore-working-index-delete');
     unlinkPrepared(artifact, options.testHooks, 'restore-prepared-delete');
@@ -883,21 +996,35 @@ export function restoreGitIndexCas(before, ownedAfter, repoRoot, options = {}) {
 // `.git/index.lock` is only ever ours as a hard link to the prepared index, so
 // the recorded publication inode identifies it even after the artifact itself
 // is unlinked.
+//
+// The inode alone is not enough. Once our file is gone its number is free, and
+// the next file made in the folder, usually the `index.lock` of the command
+// that won the race, gets it. The bytes settle it.
 function lockIsOurs(lockPath, prepared) {
-  const publication = prepared.work ?? prepared;
-  try {
-    const lock = lstatSync(lockPath);
-    return lock.isFile() && !lock.isSymbolicLink() && lock.dev === publication.dev && lock.ino === publication.ino;
-  } catch { return false; }
+  return preparedMatches({ ...(prepared.work ?? prepared), path: lockPath });
 }
 
+// `abandoned` means the owner is proven dead. While the record says
+// `preparing`, its two files are unfinished scratch whose names it gave out
+// before they existed, so a kill between a write and the next record leaves
+// bytes the record cannot describe, and they go. A live owner keeps what it
+// cannot verify.
 export function reclaimPreparedGitIndex(manifestGitIndex, repoRoot, options = {}) {
   const prepared = manifestGitIndex?.prepared;
   if (!prepared) return { cleaned: false, retainedPaths: [] };
   const retainedPaths = [];
+  const scratch = Boolean(options.abandoned) && prepared.state === 'preparing';
+  const discard = filePath => {
+    if (!lstatSync(filePath, { throwIfNoEntry: false })?.isFile()) return false;
+    unlinkSync(filePath);
+    fsyncIndexDirectory(path.dirname(filePath), options.testHooks, 'recovery-scratch-delete');
+    return true;
+  };
   const { indexPath, indexDir, lockPath } = gitIndexLocations(repoRoot);
   if (manifestGitIndex.before?.indexPath !== indexPath || prepared.generation?.indexPath !== indexPath) throw new Error('Recovery environment selects a different Git index than the abandoned transaction.');
   if (path.dirname(prepared.tempPath) !== indexDir || !isOwnedArtifact(path.basename(prepared.tempPath), 'index')) throw new Error('Abandoned prepared Git index path is unsafe.');
+  // Git's own lock on the working index, left by a `git add` that died with us.
+  if (options.abandoned) discard(`${prepared.tempPath}.lock`);
   if (!existsSync(prepared.path)) {
     // The lock is only ever ours as a hard link to the publication inode, so a
     // lock that does not carry that inode cannot be ours — it belongs to a live
@@ -907,27 +1034,26 @@ export function reclaimPreparedGitIndex(manifestGitIndex, repoRoot, options = {}
     // milliseconds of ordinary Git activity bricked every later mutation in the
     // repo until `doctor --transactions --apply` ran.
     if (existsSync(lockPath) && lockIsOurs(lockPath, prepared)) throw new Error('A transaction-owned Git index lock outlived its prepared artifact; it was preserved.');
-    if (existsSync(prepared.tempPath)) retainedPaths.push(prepared.tempPath);
+    if (existsSync(prepared.tempPath) && !(scratch && discard(prepared.tempPath))) retainedPaths.push(prepared.tempPath);
     return { cleaned: false, retainedPaths };
   }
-  if (!preparedMatches(prepared)) throw new Error('Abandoned prepared Git index ownership could not be verified.');
+  if (!preparedMatches(prepared) && !scratch) throw new Error('Abandoned prepared Git index ownership could not be verified.');
   if (existsSync(prepared.tempPath)) {
     const expectedWork = prepared.work ?? { ...prepared, path: prepared.tempPath };
     if (!preparedMatches(expectedWork)) {
       if (prepared.state !== 'preparing') throw new Error('Abandoned Git working index is foreign or unverified; it was preserved.');
-      retainedPaths.push(prepared.tempPath);
+      if (!scratch || !discard(prepared.tempPath)) retainedPaths.push(prepared.tempPath);
     } else {
       unlinkPrepared(expectedWork, options.testHooks, 'recovery-working-index-delete');
     }
   }
-  if (existsSync(lockPath)) {
-    const lock = lstatSync(lockPath);
-    const publication = prepared.work ?? prepared;
-    if (!lock.isFile() || lock.isSymbolicLink() || lock.dev !== publication.dev || lock.ino !== publication.ino) throw new Error('Git index lock is foreign; it was preserved.');
+  // Unfinished work never got as far as taking the lock.
+  if (existsSync(lockPath) && !scratch) {
+    if (!lockIsOurs(lockPath, prepared)) throw new Error('Git index lock is foreign; it was preserved.');
     unlinkSync(lockPath);
     fsyncIndexDirectory(indexDir, options.testHooks, 'recovery-lock-delete');
   }
-  unlinkPrepared(prepared, options.testHooks, 'recovery-prepared-delete');
+  if (!scratch || !discard(prepared.path)) unlinkPrepared(prepared, options.testHooks, 'recovery-prepared-delete');
   return { cleaned: true, retainedPaths };
 }
 

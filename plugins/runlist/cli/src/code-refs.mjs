@@ -17,9 +17,10 @@
 //      reader of a source comment can paste; the doc rewriter's doc-relative
 //      rendering is not reused.
 
-import { accessSync, constants, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, lstatSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { escapeRegex, toRepoPath } from './util.mjs';
+import { spawnGit } from './git-process.mjs';
 import { collectDocFiles } from './index.mjs';
 import { reportLeftoverLinks } from './leftover-links.mjs';
 import { bold, dim, green, yellow } from './color.mjs';
@@ -73,7 +74,9 @@ export function codeRefsConfig(config) {
   return {
     roots,
     extensions: config?.codeRefs?.extensions ?? [...DEFAULT_CODE_EXTENSIONS],
-    excludes: config?.codeRefs?.excludes ?? [...DEFAULT_CODE_EXCLUDES],
+    // A project's own list replaces the defaults, but a repository's own folder
+    // is never source, and `--fix` must never write in one.
+    excludes: [...new Set([...(config?.codeRefs?.excludes ?? DEFAULT_CODE_EXCLUDES), '**/.git/**'])],
     untouched: new Set(config?.codeRefs?.untouched ?? []),
     enabled: roots.length > 0,
   };
@@ -105,8 +108,17 @@ export function globToRegex(pattern) {
   return new RegExp(out + '$');
 }
 
+// Asked for every entry of every code root, so each pattern is compiled once.
+const compiledGlobs = new Map();
+
+function compiledGlob(pattern) {
+  let regex = compiledGlobs.get(pattern);
+  if (!regex) compiledGlobs.set(pattern, regex = globToRegex(pattern));
+  return regex;
+}
+
 export function matchesAnyGlob(repoPath, patterns) {
-  return patterns.some(pattern => globToRegex(pattern).test(repoPath));
+  return patterns.some(pattern => compiledGlob(pattern).test(repoPath));
 }
 
 // ── Walking the code roots ───────────────────────────────────────────────
@@ -148,6 +160,50 @@ export function collectCodeFiles(config) {
     walk(abs);
   }
   return files.sort((a, b) => a.localeCompare(b));
+}
+
+const PLAIN_NAME = /^[\w.+-]+$/;
+
+/**
+ * The files of `collectCodeFiles` that hold `text`, in the same order, or null
+ * where Git cannot answer. Git searches the folders as they are on disk,
+ * ignored files and all, because the walk reads those too; what it finds then
+ * goes through the walk's own rules, so Git only decides what need not be read.
+ */
+function codeFilesHolding(text, config) {
+  const settings = codeRefsConfig(config);
+  // Narrower only where the name means the same to Git.
+  const wanted = settings.extensions.every(item => PLAIN_NAME.test(item))
+    ? settings.extensions.map(item => `:(glob)**/${item.startsWith('.') ? '*' : ''}${item}`) : [];
+  const unwanted = settings.excludes.map(item => /^\*\*\/([\w.+-]+)\/\*\*$/.exec(item)?.[1]).filter(Boolean)
+    .map(name => `:(exclude,glob)**/${name}/**`);
+  const entries = new Map();
+  const allowed = (abs, isLast) => {
+    if (!entries.has(abs)) {
+      const stat = lstatSync(abs, { throwIfNoEntry: false });
+      entries.set(abs, matchesAnyGlob(toRepoPath(abs, config.repoRoot), settings.excludes) ? null : stat);
+    }
+    const stat = entries.get(abs);
+    return Boolean(isLast ? stat?.isFile() : stat?.isDirectory());
+  };
+  const files = new Set();
+  for (const root of settings.roots) {
+    const top = path.resolve(config.repoRoot, root);
+    let stat;
+    try { stat = statSync(top); } catch { continue; }
+    if (!stat.isDirectory()) continue;
+    const found = spawnGit(['grep', '--no-index', '--no-recurse-submodules', '--no-color', '--no-full-name', '-l', '-z', '-a', '-F', '-e', text, '--', ...(wanted.length ? wanted : ['.']), ...unwanted],
+      { cwd: top, encoding: 'utf8', maxBuffer: Infinity });
+    if (found.error || (found.status !== 0 && found.status !== 1)) return null;
+    // Git on macOS may spell an accented name unlike the folder does.
+    if (process.platform === 'darwin' && /[^\0-\x7f]/.test(found.stdout)) return null;
+    for (const name of found.stdout.split('\0').filter(Boolean)) {
+      const segments = name.split('/');
+      if (!extensionAllowed(segments.at(-1), settings.extensions)) continue;
+      if (segments.every((_, i) => allowed(path.join(top, ...segments.slice(0, i + 1)), i === segments.length - 1))) files.add(path.join(top, ...segments));
+    }
+  }
+  return [...files].sort((a, b) => a.localeCompare(b));
 }
 
 // ── The matcher ──────────────────────────────────────────────────────────
@@ -266,7 +322,7 @@ export function scanCodeRefs(config, oldRepoPath, { files = null } = {}) {
   const result = emptyScan(settings.enabled);
   if (!settings.enabled) return result;
 
-  for (const absPath of files ?? collectCodeFiles(config)) {
+  for (const absPath of files ?? codeFilesHolding(oldRepoPath, config) ?? collectCodeFiles(config)) {
     let content;
     try { content = readFileSync(absPath, 'utf8'); } catch { continue; }
     if (!content.includes(oldRepoPath)) continue;

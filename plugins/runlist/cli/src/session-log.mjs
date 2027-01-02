@@ -22,11 +22,9 @@ const sessionsDir = config => path.join(stateDir(config.repoRoot), 'sessions');
 
 // Session ids are UUIDs, but an override can be any text, and `opencode:1` is
 // no file name on Windows.
-function logFile(config, sessionId) {
-  const name = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(sessionId) ? sessionId
-    : `id-${createHash('sha256').update(sessionId).digest('hex').slice(0, 32)}`;
-  return path.join(sessionsDir(config), `${name}.jsonl`);
-}
+export const logName = sessionId => `${/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(sessionId) ? sessionId
+  : `id-${createHash('sha256').update(sessionId).digest('hex').slice(0, 32)}`}.jsonl`;
+const logFile = (config, sessionId) => path.join(sessionsDir(config), logName(sessionId));
 
 /** The real path of a file that may not exist yet, through its nearest folder that does. */
 export function realPath(file) {
@@ -54,7 +52,7 @@ export function editedFiles(payload, cwd = process.cwd()) {
   return [...new Set(files.filter(file => typeof file === 'string' && file.trim()).map(file => realPath(path.resolve(base, file))))];
 }
 
-const parse = (source) => {
+export const parse = (source) => {
   const events = [];
   for (const line of source.split('\n')) {
     if (!line) continue;
@@ -67,7 +65,7 @@ const parse = (source) => {
   return events;
 };
 
-const sameOwner = (a, b) => (a?.pid ?? null) === (b?.pid ?? null)
+export const sameOwner = (a, b) => (a?.pid ?? null) === (b?.pid ?? null)
   && (a?.hostname ?? null) === (b?.hostname ?? null)
   && (a?.processStartIdentity ?? null) === (b?.processStartIdentity ?? null);
 
@@ -153,8 +151,9 @@ const finished = events => new Set(events.filter(event => event.t === 'done').ma
 function runChanges(run, until) {
   const found = [];
   const from = Date.parse(run.at);
-  // Coarse file clocks can put a write slightly before the note about it.
-  const during = at => at >= from - 20 && at <= Math.min(until, from + RUN_LIMIT_MS);
+  // Coarse file clocks can put a write slightly before the note about it. File
+  // times have fractions of a millisecond and `until` has none.
+  const during = at => at >= from - 20 && at < Math.min(until, from + RUN_LIMIT_MS) + 1;
   const changedAt = (file) => { try { const stat = statSync(file); return Math.max(stat.mtimeMs, stat.ctimeMs); } catch { return null; } };
   for (const file of Array.isArray(run.present) ? run.present : []) {
     const at = changedAt(file);

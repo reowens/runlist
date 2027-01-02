@@ -211,10 +211,13 @@ Rules:
                        Use \`runlist set <status> <file>\`. Edits that merely
                        carry an unchanged status: line as context don't fire.
   others-files   stop  a Git command that would take or discard files not recorded
-                       as this session's while others share the checkout. Once:
-                       the same command again goes through (others-files-repeat)
+                       as this session's while others share the checkout.
+                       The same command again within 10 minutes goes through
+                       (others-files-repeat)
   others-file-open     a line when opening a file another live session changed
-                       \`guard: { sessions: false }\` turns these three off
+  others-folder-open   a line when opening a file in a folder another session
+                       said it is changing (\`runlist sessions changing\`)
+                       \`guard: { sessions: false }\` turns these four off
 
 \`guard: { deny: false }\` in runlist.config.mjs drops edit-status back to
 warn-only. Every catch is appended to the cross-repo misuse log. Disable the
@@ -445,6 +448,7 @@ Setup:
   completions <shell>               Shell completion script (bash, zsh)
   sessions [--mine|--file <path>|--all|--json]
                                     Agent sessions in this checkout and whose uncommitted files are whose
+  sessions changing <folder>...    Tell the others what you are about to change; \`sessions done\` ends it
   journal [--tail N|--errors|--by-command|--session id|--since iso|--json]
                                     View opt-in JSONL command journal (enable: RUNLIST_JOURNAL=1 or journal: true)
   errors [--limit N] [--json]       The newest failed runlist commands, from the cross-repo error log
@@ -569,15 +573,28 @@ Usage:
   runlist sessions                 # live sessions, their plans and uncommitted files
   runlist sessions --mine          # this session's files to commit, one per line
   runlist sessions --file <path>   # who changed one file, and when
+  runlist sessions changing <folder|file>...   # tell the others what you are about to change
+  runlist sessions done [<folder|file>...]     # you are finished there (default: everywhere)
 
 The guard hook records each file an agent session edits, or changes with a
-shell command that names it, in .runlist/sessions/ on this machine. Git says which of them are still
-uncommitted. Session names come from Claude Code when it is installed.
+shell command that names it, in .runlist/sessions/ on this machine. Git says
+which of them are still uncommitted. Session names come from Claude Code when
+it is installed. The same hook tells a session when it opens another's file, and
+stops a commit or discard that would include one: see \`runlist guard --help\`.
 
   (shared)     another session edited the file too
   (maybe)      the file was committed after the session's edit, and differs again
   Unclaimed    no session is recorded. A script or formatter can change files its
                command does not name, so this never means "free to take"
+  Likely       nobody is recorded, but one session said it is changing that folder
+               and the file changed after it said so
+
+\`changing\` is for work whose files no command names: a script, a formatter, or
+several agents in one folder. Any other session that opens a file there gets one
+line about it, and a commit or discard of a likely file is stopped like one of
+theirs. It ends with \`done\`, when the session ends, or after 4 hours; saying it
+again starts the 4 hours over. It also shows who else is working there. It
+reserves nothing, and it never makes a file count as yours without a check.
 
 --mine leaves out shared and maybe files and names them on stderr: read their
 diff first. It also names there the files it credits to a shell command. A session that ended is listed while a file it changed is
@@ -611,8 +628,8 @@ Reader options:
   --json              Emit selected entries as a JSON array
 
 Storage:
-  Rotates to .runlist/journal.jsonl.1 on runlist version change, at >5MB,
-  or when the oldest entry is >30 days.
+  Rotates to .runlist/journal.jsonl.1 at >5MB, or when the oldest entry is
+  >30 days.
   Up to eight backups are retained for 30 days; readers include them.
   Help calls record only topic and outcome, without authored arguments.
   Passive context, HUD, and dry runs remain excluded from the journal.
@@ -836,7 +853,8 @@ Options:
   archive: `runlist archive <file-or-slug> — archive a document
 
 Sets status to 'archived', moves to the archive directory, auto-updates
-references in other docs, and regenerates the index.
+references in other docs, and regenerates the index. Links to a saved prompt
+are left as they are; \`runlist fix-refs\` repoints them.
 
 For a plan, write what shipped or why it closed under \`## Closeout\` first.
 A history note, comments and blank template labels do not count. The same
@@ -869,7 +887,7 @@ Options:
                          A completed closeout is preserved when archiving.
   --fix-refs             Also repoint what the move only lists: Markdown links
                          in files it does not edit, and code references (see
-                         \`runlist refs --help\`).
+                         \`runlist refs --help\`). Not for a saved prompt.
   --dry-run, -n          Preview changes without writing anything.`,
 
   yardstick: `runlist yardstick — compare a plan with the owner's product goal
@@ -2221,10 +2239,11 @@ fix is to delete the explicit \`lifecycle\` block so flags take effect.`,
   bulk: `runlist bulk archive <f1> <f2> ... — archive multiple files at once
 
 Archives each file in an independent per-item transaction: sets status to
-archived, moves to archive directory, and updates references. This is explicitly
-not all-or-none; --json reports archived/failed for every item. The index is
-regenerated once after all item attempts. Plans without a completed
-\`## Closeout\` fail individually, including in previews.
+archived, moves to archive directory, and updates references (links to a saved
+prompt are left as they are). This is explicitly not all-or-none; --json
+reports archived/failed for every item. The index is regenerated once after
+all item attempts. Plans without a completed \`## Closeout\` fail individually,
+including in previews.
 
 Use --dry-run (-n) to preview changes without writing anything.`,
 

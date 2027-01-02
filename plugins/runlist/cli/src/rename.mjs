@@ -1,20 +1,17 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { toRepoPath, die, warn } from './util.mjs';
-import { collectDocFiles, resolveDocArg } from './index.mjs';
-import { regenIndex } from './lifecycle.mjs';
+import { resolveDocArg } from './index.mjs';
+import { claimConflict, claimGuards, moveRepointingReferences, planMovedReferences, regenIndex } from './lifecycle.mjs';
 import { captureGitIndexGeneration, isTracked } from './git.mjs';
 import { green, dim } from './color.mjs';
 import { isInteractive, promptText } from './prompt.mjs';
-import { authorizeManagedDestination, authorizeManagedSource, authorizeManagedSweep } from './managed-path.mjs';
+import { authorizeManagedDestination, authorizeManagedSource } from './managed-path.mjs';
 import { availableSessionId, prepareOwnershipMigration } from './pickup.mjs';
-import { moveFileAtomic } from './atomic-mutation.mjs';
-import { configuredReferenceFields, createReferenceIdentitySet, planReferenceMove, rewriteDocumentReferences } from './reference-planner.mjs';
 import { reportMovedCodeRefs } from './code-refs.mjs';
 import { isHandoffsMode, readsAsPrompt } from './handoffs-scope.mjs';
 import { promptDirectory } from './new.mjs';
 import { PROMPT_DIR } from './naming.mjs';
-import { excludedRecordsNaming, rewriteRecordHeader } from './record-dirs.mjs';
 import { reportLeftoverLinks } from './leftover-links.mjs';
 
 export async function runRename(argv, config, opts = {}) {
@@ -55,67 +52,36 @@ export async function runRename(argv, config, opts = {}) {
 
   const oldRepoPath = toRepoPath(oldPath, config.repoRoot);
   const newRepoPath = toRepoPath(newPath, config.repoRoot);
-  const allFiles = collectDocFiles(config);
-  // Records the index skips (src/record-dirs.mjs) are repointed too, in their
-  // header only, the same way a lifecycle move repoints them.
-  const records = excludedRecordsNaming(oldPath, config).filter(filePath => filePath !== oldPath);
-  authorizeManagedSweep([...allFiles, ...records], config, { kind: 'Rename reference rewrite source' });
-  const documents = allFiles.map(filePath => ({ path: filePath, content: readFileSync(filePath, 'utf8') }));
-  let sourceDocument = documents.find(document => document.path === oldPath);
-  if (!sourceDocument) {
-    sourceDocument = { path: oldPath, content: readFileSync(oldPath, 'utf8') };
-    documents.push(sourceDocument);
-  }
-  const sourceContent = sourceDocument.content;
-  const referenceFields = configuredReferenceFields(config);
-  const referencePlan = planReferenceMove({ documents, oldPath, newPath, repoRoot: config.repoRoot, referenceFields, dependencyField: config.dependencyField });
+  const kind = 'Rename reference rewrite source';
   const ownership = prepareOwnershipMigration(oldRepoPath, newPath, config, { sessionId: availableSessionId() });
-  const identities = createReferenceIdentitySet([oldPath, ...allFiles, ...records]);
-  const renderRecord = filePath => current => rewriteRecordHeader(current, text => rewriteDocumentReferences(text, {
-    sourcePath: filePath, repoRoot: config.repoRoot, identities, oldPath, newPath, referenceFields, withoutFrontmatter: true,
-  }));
 
   if (dryRun) {
     const prefix = dim('[dry-run]');
     process.stdout.write(`${prefix} Would rename: ${oldRepoPath} → ${newRepoPath}\n`);
-    if (referencePlan.updates.length) {
-      process.stdout.write(`${prefix} Would update references in ${referencePlan.updates.length} file(s):\n`);
-      for (const item of referencePlan.updates) process.stdout.write(`${prefix}   ${toRepoPath(item.path, config.repoRoot)}\n`);
+    const references = planMovedReferences(oldPath, newPath, config, { kind });
+    const records = new Set(references.records);
+    const documents = references.files.filter(file => !records.has(file));
+    if (documents.length) {
+      process.stdout.write(`${prefix} Would update references in ${documents.length} file(s):\n`);
+      for (const file of documents) process.stdout.write(`${prefix}   ${toRepoPath(file, config.repoRoot)}\n`);
     }
-    for (const record of records) {
-      const raw = readFileSync(record, 'utf8');
-      if (renderRecord(record)(raw) !== raw) process.stdout.write(`${prefix} Would repoint links in record ${toRepoPath(record, config.repoRoot)}\n`);
-    }
+    for (const record of records) process.stdout.write(`${prefix} Would repoint links in record ${toRepoPath(record, config.repoRoot)}\n`);
     if (ownership) process.stdout.write(`${prefix} Would migrate this session's ownership record.\n`);
-    reportLeftoverLinks(config, oldRepoPath, newRepoPath, { fix: fixCodeRefs, dryRun: true, prefix: `${prefix} ` });
+    reportLeftoverLinks(config, oldRepoPath, newRepoPath, { fix: fixCodeRefs, dryRun: true, prefix: `${prefix} `, sources: references.sources });
     reportMovedCodeRefs(config, oldRepoPath, newRepoPath, { dryRun: true, prefix: `${prefix} ` });
     return;
   }
 
   const tracked = isTracked(oldPath, config.repoRoot);
-  const gitIndex = tracked ? captureGitIndexGeneration(config.repoRoot) : null;
-  const result = moveFileAtomic(oldPath, newPath, current => rewriteDocumentReferences(current, {
-    sourcePath: oldPath,
-    outputPath: newPath,
-    repoRoot: config.repoRoot,
-    identities,
-    oldPath,
-    newPath,
-    referenceFields,
-    rebaseAll: true,
-  }), {
-    repoRoot: config.repoRoot,
-    config,
-    updates: [...allFiles.filter(filePath => filePath !== oldPath).map(filePath => ({
-      path: filePath,
-      render: current => rewriteDocumentReferences(current, {
-        sourcePath: filePath, repoRoot: config.repoRoot, identities, oldPath, newPath, referenceFields,
-      }),
-    })), ...records.map(filePath => ({ path: filePath, render: renderRecord(filePath) }))],
+  const deletions = ownership ? [{ path: ownership.oldRecordPath, expectedContent: ownership.oldContent, label: 'ownership', conflict: claimConflict(oldRepoPath) }] : [];
+  const result = moveRepointingReferences(oldPath, newPath, config, {
+    render: (content, rebase) => rebase(content),
+    kind,
     creations: ownership ? [{ path: ownership.newRecordPath, content: ownership.newContent, label: 'ownership' }] : [],
-    deletions: ownership ? [{ path: ownership.oldRecordPath, expectedContent: ownership.oldContent, label: 'ownership' }] : [],
+    deletions,
+    guards: claimGuards(oldPath, config, { deletions }),
     gitMove: tracked,
-    gitIndex,
+    gitIndex: tracked ? captureGitIndexGeneration(config.repoRoot) : null,
     operation: 'rename',
     sessionId: availableSessionId(),
     testHooks: opts.testHooks,
@@ -126,7 +92,7 @@ export async function runRename(argv, config, opts = {}) {
   // The doc-root repair above is committed. Links in other Markdown and the
   // code roots are separate sweeps outside the move transaction, so they are
   // reported and the write waits for --fix-refs.
-  reportLeftoverLinks(config, oldRepoPath, newRepoPath, { fix: fixCodeRefs });
+  reportLeftoverLinks(config, oldRepoPath, newRepoPath, { fix: fixCodeRefs, sources: result.sources });
   reportMovedCodeRefs(config, oldRepoPath, newRepoPath, { fix: fixCodeRefs, strings: codeRefStrings });
   try { config.hooks.onRename?.({ oldPath: oldRepoPath, newPath: newRepoPath, referencesUpdated: result.updatedPaths.length }); }
   catch (err) { warn(`Hook 'onRename' threw: ${err.message}`); }

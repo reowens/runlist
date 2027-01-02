@@ -21,7 +21,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
-import { captureGitIndexGeneration, gitIndexProvablyUnpublished, gitIndexPublicationRaced, reclaimPreparedGitIndex, restoreGitIndexCas, sameGitIndexGeneration, stageMovePathsCas } from './git.mjs';
+import {
+  captureGitIndexGeneration, GIT_INDEX_HOLD_PREFIX, gitIgnoresCase,
+  gitIndexDescriptor, gitIndexHoldsMove, gitIndexLocations,
+  gitIndexProvablyUnpublished, gitIndexPublicationRaced, holdGitIndex, markUnpublishedIndexError, reclaimPreparedGitIndex,
+  releaseGitIndexHold, restoreGitIndexCas, sameGitIndexGeneration, stageMovePathsCas, writeGeneration,
+} from './git.mjs';
 import { authorizeManagedDestination, authorizeManagedSource, authorizeRepoGeneratedPath } from './managed-path.mjs';
 import { ARTIFACT_PREFIX, LEGACY_ARTIFACT_PREFIX, LEGACY_STATE_DIR, STATE_DIR, isOwnedArtifact, stateDir } from './naming.mjs';
 import { commitRename } from './durable-rename.mjs';
@@ -29,14 +34,26 @@ import { commitRename } from './durable-rename.mjs';
 const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
 let tempSequence = 0;
 
-// How long a peer waits to acquire a path lock before MutationLockError. Any
-// retry budget spent while the lock is held has to fit well inside this.
+// How long a peer waits for one holder of one path lock before
+// MutationLockError. Any retry budget spent while the lock is held has to fit
+// well inside this.
 export const MUTATION_LOCK_TIMEOUT_MS = 2000;
 
+// The same for a queue of them: each new holder starts the wait above again,
+// until this much has gone by for the whole lock set.
+const LOCK_QUEUE_TIMEOUT_MS = 15_000;
+
+// Moves of unrelated documents share no document lock, so this one orders them
+// at the Git index. It is always taken before the document locks: a move that
+// waits for its turn then keeps nobody from a document, and may wait longer.
+export const GIT_INDEX_LOCK_TIMEOUT_MS = 15_000;
+const GIT_INDEX_QUEUE_TIMEOUT_MS = 60_000;
+
 // Bounded re-stage budget for a Git index publication that provably lost a
-// race. Sized like durable-rename's retry: total backoff (25 + 50ms) plus the
-// re-prepare has to stay well inside MUTATION_LOCK_TIMEOUT_MS, since peers are
-// waiting on the participant locks this loop holds.
+// race with a process that takes no runlist lock. The first attempt leaves
+// `.git/index.lock` free while it prepares; the later ones hold it, because in
+// a large repository preparing takes longer than the pause between two
+// `git add`s, and trying again the same way would lose again.
 export const GIT_INDEX_STAGE_ATTEMPTS = 3;
 const GIT_INDEX_STAGE_BACKOFF_MS = 25;
 
@@ -102,7 +119,14 @@ function contentHash(content) {
   return createHash('sha256').update(content).digest('hex');
 }
 
-const TRANSACTION_SCHEMA = 2;
+// Schema 3 keeps the copy of the Git index in a file beside the record. Schema 2
+// kept it inside the record as base64, and is still recovered.
+const TRANSACTION_SCHEMA = 3;
+const READABLE_TRANSACTION_SCHEMAS = new Set([2, TRANSACTION_SCHEMA]);
+// Where that copy goes. A rebase writes the free one, so the copy the record
+// names is never overwritten. The record lists both before either is written,
+// so a file left by a crash is always known.
+const GIT_INDEX_COPY_NAMES = ['git-index-before-a', 'git-index-before-b'];
 const TRANSACTION_OPERATIONS = new Set(['move', 'rename', 'lifecycle-move']);
 const TRANSACTION_PHASES = new Set(['staging', 'manifest', 'reservation', 'source-move', 'target-publication', 'referrer-publication', 'ownership-publication', 'creation-publication', 'deletion-publication', 'canonical-commit', 'backup-deletion', 'manifest-completion', 'cleanup', 'recovery', 'recovered', 'completed', 'failed-manual']);
 const TRANSACTION_RESULTS = new Set([null, 'committed', 'rolled-back', 'rolled-forward', 'failed-manual']);
@@ -128,12 +152,11 @@ function durableJson(filePath, value, options = {}) {
   fsyncDirectory(path.dirname(filePath), options, 'transaction-manifest');
 }
 
-function writeTransactionArtifact(directory, name, content, mode, options) {
+// The caller flushes the folder once for all of them.
+function writeTransactionArtifact(directory, name, content, mode) {
   const artifact = path.join(directory, name);
   const temp = writeCompleteTemp(artifact, content, mode);
   renameSync(temp.path, artifact);
-  fsyncDirectory(directory, options, 'transaction-artifact');
-  return artifact;
 }
 
 function participantState(participant) {
@@ -143,15 +166,19 @@ function participantState(participant) {
     return 'unknown';
   }
   let hash;
-  try { hash = contentHash(readFileSync(participant.path)); }
+  let content;
+  try { content = readFileSync(participant.path); hash = contentHash(content); }
   catch { return 'unknown'; }
   if (participant.old.exists && hash === participant.old.hash) return 'old';
   if (participant.new.exists && hash === participant.new.hash) return 'new';
   if (participant.transientHashes?.includes(hash)) return 'transient';
+  // A new file may be reserved before it is written, and a kill can leave any
+  // part of the reservation there, or none of it.
+  if (participant.reservation && Buffer.from(participant.reservation).subarray(0, content.length).equals(content)) return 'transient';
   return 'unknown';
 }
 
-function publishParticipantGeneration(participant, generation, repoRoot) {
+function publishParticipantGeneration(participant, generation, repoRoot, options = {}) {
   const current = participantState(participant);
   if (current === 'unknown') throw new MutationConflictError(`Transaction recovery found an unrecognized generation at ${participant.path}.`);
   const alreadyDesired = generation.exists
@@ -167,10 +194,27 @@ function publishParticipantGeneration(participant, generation, repoRoot) {
       const snapshot = snapshotFile(participant.path);
       replaceSnapshot(snapshot, content, { repoRoot, locked: true });
     } else {
-      createFileExclusive(participant.path, content, { repoRoot, mode: generation.mode, locked: true });
+      createFileExclusive(participant.path, content, {
+        repoRoot, mode: generation.mode, locked: true, reservation: participant.reservation,
+        testHooks: { forceLinkUnsupported: options.testHooks?.forceLinkUnsupported },
+      });
     }
   }
   fsyncDirectory(path.dirname(participant.path), {}, 'transaction-recovery');
+}
+
+// The transaction's own files: the ones the record lists, and the temporary
+// file a kill leaves of one of them, or of the record, before its rename. Such
+// a file is never the only copy of anything.
+const TRANSACTION_TEMP = new RegExp(`^\\.(.+)(?:${[ARTIFACT_PREFIX, LEGACY_ARTIFACT_PREFIX].map(prefix => prefix.replaceAll('.', '\\.')).join('|')})tmp-\\d+-\\d+-\\d+$`);
+
+function transactionTempOf(name) {
+  return TRANSACTION_TEMP.exec(name)?.[1] ?? null;
+}
+
+function transactionFileNames(manifest) {
+  return new Set(['manifest.json', ...manifest.participants.flatMap(item => [item.old.artifact, item.new.artifact]), ...manifest.recoveryArtifacts]
+    .filter(Boolean).map(item => path.basename(item)));
 }
 
 function cleanupTransactionDirectory(directory, manifest, options) {
@@ -183,6 +227,11 @@ function cleanupTransactionDirectory(directory, manifest, options) {
     validateTransactionArtifact(artifact, directory, 'cleanup artifact');
     unlinkSync(artifact);
     fsyncDirectory(directory, options, 'transaction-cleanup-artifact-delete');
+  }
+  const known = transactionFileNames(manifest);
+  for (const name of readdirSync(directory)) {
+    const file = path.join(directory, name);
+    if (known.has(transactionTempOf(name)) && lstatSync(file).isFile()) unlinkSync(file);
   }
   const manifestPath = path.join(directory, 'manifest.json');
   if (existsSync(manifestPath)) {
@@ -198,8 +247,10 @@ function cleanupTransactionDirectory(directory, manifest, options) {
 function transactionRepairMessage(manifestPath, manifest, reason) {
   const artifacts = [
     ...manifest.participants.flatMap(item => [item.old.artifact, item.new.artifact]),
+    manifest.gitIndex?.before?.artifact,
     manifest.gitIndex?.prepared?.path,
     manifest.gitIndex?.prepared?.tempPath,
+    manifest.gitIndex?.hold,
     ...(manifest.gitIndex?.retainedPaths ?? []),
   ].filter(Boolean);
   return `${reason}\nTransaction recovery refused to guess. Manifest: ${manifestPath}\n` +
@@ -213,19 +264,64 @@ function assertString(value, label, { nullable = false } = {}) {
   throw new MutationConflictError(`Invalid transaction manifest ${label}.`);
 }
 
-function validateGitSnapshot(snapshot, label) {
+// Only `gitIndex.before` needs its bytes: it is the one generation a recovery
+// writes back. The others are compared, so their bytes are checked where an
+// older version left them and never asked for.
+function validateGitSnapshot(snapshot, label, { inlineContent = false } = {}) {
   if (snapshot === null) return;
   if (!snapshot || typeof snapshot.exists !== 'boolean' || !Number.isInteger(snapshot.size) || typeof snapshot.indexPath !== 'string' || !path.isAbsolute(snapshot.indexPath)) {
     throw new MutationConflictError(`Invalid transaction manifest ${label}.`);
   }
   if (!snapshot.exists) {
-    if (snapshot.hash !== null || snapshot.content !== null || snapshot.size !== 0 || snapshot.mode !== null) throw new MutationConflictError(`Invalid absent Git index generation ${label}.`);
+    if (snapshot.hash !== null || (snapshot.content ?? null) !== null || snapshot.size !== 0 || snapshot.mode !== null) throw new MutationConflictError(`Invalid absent Git index generation ${label}.`);
     return;
   }
-  if (typeof snapshot.hash !== 'string' || !/^[a-f\d]{64}$/.test(snapshot.hash) || typeof snapshot.content !== 'string'
+  if (typeof snapshot.hash !== 'string' || !/^[a-f\d]{64}$/.test(snapshot.hash)
+    || !(typeof snapshot.content === 'string' || (!inlineContent && snapshot.content === undefined))
     || !Number.isInteger(snapshot.mode) || snapshot.mode < 0 || snapshot.mode > 0o7777) throw new MutationConflictError(`Invalid Git index generation ${label}.`);
+  if (snapshot.content === undefined) return;
   const bytes = Buffer.from(snapshot.content, 'base64');
   if (bytes.length !== snapshot.size || contentHash(bytes) !== snapshot.hash) throw new MutationConflictError(`Git index generation ${label} hash mismatch.`);
+}
+
+// The record of `gitIndex.before` and where its copy is. This runs while the
+// owner may be alive and replacing or deleting the copy, so it never opens it:
+// `loadGitIndexCopy` does, once a recovery is about to write it back.
+function validateGitIndexBefore(manifest, directory) {
+  const { before } = manifest.gitIndex;
+  const label = 'gitIndex.before';
+  if (manifest.schema === 2) { validateGitSnapshot(before, label, { inlineContent: true }); return; }
+  validateGitSnapshot(before, label);
+  if (before === null) return;
+  const named = before.exists
+    ? GIT_INDEX_COPY_NAMES.some(name => before.artifact === path.join(directory, name)) && manifest.recoveryArtifacts.includes(before.artifact)
+    : before.artifact === null;
+  if (!named) throw new MutationConflictError(`Invalid Git index copy in transaction manifest ${label}.`);
+}
+
+function loadGitIndexCopy(before) {
+  if (!before.exists || typeof before.content === 'string') return before;
+  try {
+    if (!lstatSync(before.artifact).isFile()) throw new Error('not a regular file');
+    const content = readFileSync(before.artifact);
+    if (content.length !== before.size || contentHash(content) !== before.hash) throw new Error('hash mismatch');
+    return { ...before, content };
+  } catch (err) {
+    throw new MutationConflictError(`The transaction's copy of the Git index cannot be used: ${before.artifact} (${err.message}).`);
+  }
+}
+
+// Written straight to its own name: a temp name would be unknown evidence after
+// a crash. Nothing names the copy until this returns, so a torn one is unused.
+function storeGitIndexCopy(transaction, generation, options) {
+  if (!generation.exists) return { ...gitIndexDescriptor(generation), artifact: null };
+  const inUse = transaction.manifest.gitIndex.before?.artifact ?? null;
+  const artifact = GIT_INDEX_COPY_NAMES.map(name => path.join(transaction.directory, name)).find(item => item !== inUse);
+  if (existsSync(artifact)) unlinkSync(artifact);
+  writeGeneration(artifact, generation, 0o600);
+  fsyncDirectory(transaction.directory, options, 'transaction-git-index-copy');
+  options.testHooks?.afterTransactionPhase?.('git-index-copy', { manifestPath: transaction.manifestPath, manifest: transaction.manifest, artifact });
+  return { ...gitIndexDescriptor(generation), artifact };
 }
 
 function validatePreparedGitIndex(prepared, label, directory) {
@@ -270,9 +366,15 @@ function validateTransactionArtifact(candidate, directory, label) {
   let canonicalDirectory;
   try {
     canonicalDirectory = realpathSync(directory);
-    if (existsSync(absolute)) {
-      if (lstatSync(absolute).isSymbolicLink()) throw new Error('symlink artifact');
-      if (!contained(canonicalDirectory, realpathSync(absolute))) throw new Error('artifact resolves outside transaction directory');
+    // A live owner deletes artifacts while a peer validates its record, so one
+    // that goes between two calls here is missing, not unsafe.
+    const entry = lstatSync(absolute, { throwIfNoEntry: false });
+    if (entry?.isSymbolicLink()) throw new Error('symlink artifact');
+    let canonical = null;
+    try { if (entry) canonical = realpathSync(absolute); }
+    catch (err) { if (err?.code !== 'ENOENT') throw err; }
+    if (canonical !== null) {
+      if (!contained(canonicalDirectory, canonical)) throw new Error('artifact resolves outside transaction directory');
       return;
     }
     let ancestor = path.dirname(absolute);
@@ -323,8 +425,13 @@ function validateParticipantPath(participant, repoRoot, options, label) {
   }
 }
 
+function newerSchema(manifest) {
+  return Number.isInteger(manifest?.schema) && manifest.schema > TRANSACTION_SCHEMA;
+}
+
 function validateManifest(manifest, manifestPath, directory, repoRoot, options) {
-  if (!manifest || manifest.schema !== TRANSACTION_SCHEMA || typeof manifest.id !== 'string'
+  if (newerSchema(manifest)) throw new MutationConflictError(`A newer runlist wrote the transaction manifest at ${manifestPath} (schema ${manifest.schema}). Update runlist to recover it; nothing was changed.`);
+  if (!manifest || !READABLE_TRANSACTION_SCHEMAS.has(manifest.schema) || typeof manifest.id !== 'string'
     || !TRANSACTION_OPERATIONS.has(manifest.operation) || !TRANSACTION_PHASES.has(manifest.phase)
     || !TRANSACTION_RESULTS.has(manifest.result) || !TRANSACTION_STATUSES.has(manifest.status) || !Array.isArray(manifest.participants)
     || !Array.isArray(manifest.recoveryArtifacts) || !Array.isArray(manifest.createdDirectories) || typeof manifest.createdAt !== 'string'
@@ -347,6 +454,7 @@ function validateManifest(manifest, manifestPath, directory, repoRoot, options) 
       source: ['10'], target: ['01'], referrer: ['11'], creation: ['01'], deletion: ['10'], ownership: ['01', '10'], handoff: ['11'],
     }[participant.label];
     if (!expectedShapes.includes(shape)) throw new MutationConflictError(`Invalid generation shape for transaction ${participant.label} participant.`);
+    if (participant.reservation !== undefined && typeof participant.reservation !== 'string') throw new MutationConflictError(`Invalid transaction target reservation at ${manifestPath}.`);
     if (!Array.isArray(participant.transientHashes) || !participant.transientHashes.every(hash => typeof hash === 'string' && /^[a-f\d]{64}$/.test(hash))) {
       throw new MutationConflictError(`Invalid transaction transient generations at ${manifestPath}.`);
     }
@@ -398,12 +506,18 @@ function validateManifest(manifest, manifestPath, directory, repoRoot, options) 
   }
   if (!manifest.gitIndex || !Object.hasOwn(manifest.gitIndex, 'before') || !Object.hasOwn(manifest.gitIndex, 'prepared') || !Object.hasOwn(manifest.gitIndex, 'ownedAfter')) throw new MutationConflictError(`Invalid transaction Git index state at ${manifestPath}.`);
   if (!Array.isArray(manifest.gitIndex.retainedPaths) || !manifest.gitIndex.retainedPaths.every(item => typeof item === 'string' && path.isAbsolute(item))) throw new MutationConflictError(`Invalid retained Git index paths at ${manifestPath}.`);
-  validateGitSnapshot(manifest.gitIndex.before, 'gitIndex.before');
+  validateGitIndexBefore(manifest, directory);
   validatePreparedGitIndex(manifest.gitIndex.prepared, 'gitIndex.prepared', directory);
   validateGitSnapshot(manifest.gitIndex.ownedAfter, 'gitIndex.ownedAfter');
+  const hold = manifest.gitIndex.hold ?? null;
+  if (hold !== null && (typeof hold !== 'string' || !manifest.gitIndex.before || path.dirname(hold) !== path.dirname(manifest.gitIndex.before.indexPath)
+    || !path.basename(hold).startsWith(GIT_INDEX_HOLD_PREFIX))) throw new MutationConflictError(`Unsafe Git index lock file in transaction manifest at ${manifestPath}.`);
   if (manifest.gitIndex.before && manifest.gitIndex.ownedAfter && manifest.gitIndex.before.indexPath !== manifest.gitIndex.ownedAfter.indexPath) throw new MutationConflictError(`Transaction Git index generations target different selected indexes.`);
   return manifest;
 }
+
+// What one look at a transaction asks for when it changed before its lock was ours.
+const LOOK_AGAIN = Symbol('look again');
 
 export function recoverAbandonedTransactions(repoRoot, options = {}) {
   const root = transactionRoot(repoRoot, options);
@@ -411,193 +525,242 @@ export function recoverAbandonedTransactions(repoRoot, options = {}) {
   const recovered = [];
   for (const entry of readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     if (!entry.isDirectory() || entry.isSymbolicLink()) throw new MutationConflictError(`Unsafe entry in transaction root: ${path.join(root, entry.name)}`);
-    const directory = path.join(root, entry.name);
-    const manifestPath = path.join(directory, 'manifest.json');
-    let manifest;
-    try { manifest = JSON.parse(readFileSync(manifestPath, 'utf8')); }
-    catch (err) {
-      if (err?.code === 'ENOENT' && readdirSync(directory).length === 0) {
-        rmdirSync(directory);
-        fsyncDirectory(root, options, 'transaction-resume-empty-cleanup');
-        recovered.push({ id: entry.name, result: 'cleanup-completed' });
-        continue;
-      }
-      throw new MutationConflictError(`Unreadable transaction manifest: ${manifestPath}. Preserve its artifacts and repair it manually.`);
-    }
-    validateManifest(manifest, manifestPath, directory, repoRoot, options);
-    if (manifest.status === 'complete') {
-      const retainedDirectories = manifest.createdDirectories.filter(item => existsSync(item.path)).map(item => item.path);
-      const retainedGitPaths = manifest.gitIndex.retainedPaths.filter(item => existsSync(item));
-      const completedResult = manifest.result === 'committed' ? 'rolled-forward' : manifest.result;
-      if (retainedDirectories.length === 0 && retainedGitPaths.length === 0) {
-        cleanupTransactionDirectory(directory, manifest, options);
-        recovered.push({ id: manifest.id, result: completedResult, retainedDirectories: [], retainedGitPaths: [] });
-        continue;
-      }
-      recovered.push({
-        id: manifest.id,
-        result: completedResult,
-        retainedDirectories,
-        retainedGitPaths,
-      });
-      continue;
-    }
-    if (manifest.status === 'failed-manual') throw new MutationConflictError(transactionRepairMessage(manifestPath, manifest, 'Transaction is marked failed/manual and will not be retried automatically.'));
-    const liveness = processOwnerLiveness(manifest.owner);
-    if (liveness === 'live') continue;
-    if (liveness !== 'dead') throw new MutationConflictError(`Cannot prove transaction owner is dead for ${manifestPath}; refusing recovery.`);
-    if (manifest.gitIndex.before) {
-      const selected = captureGitIndexGeneration(repoRoot);
-      if (selected.indexPath !== manifest.gitIndex.before.indexPath) throw new MutationConflictError(`Recovery environment selects a different Git index than ${manifestPath}; refusing recovery.`);
-      try {
-        const reclaimed = reclaimPreparedGitIndex(manifest.gitIndex, repoRoot, options);
-        manifest.gitIndex.retainedPaths = [...new Set([...manifest.gitIndex.retainedPaths, ...reclaimed.retainedPaths])];
-        if (reclaimed.retainedPaths.length) {
-          manifest.phase = 'failed-manual';
-          manifest.result = 'failed-manual';
-          manifest.status = 'failed-manual';
-          durableJson(manifestPath, manifest, options);
-          const retainedError = new MutationConflictError(transactionRepairMessage(manifestPath, manifest,
-            `Git preparation left unverified work that was preserved and requires manual recovery: ${reclaimed.retainedPaths.join(', ')}`));
-          retainedError.retainedGitPaths = reclaimed.retainedPaths;
-          throw retainedError;
-        }
-      }
-      catch (err) {
-        if (err?.retainedGitPaths) throw err;
-        throw new MutationConflictError(transactionRepairMessage(manifestPath, manifest, `Prepared Git index recovery failed: ${err.message}`));
-      }
-    }
-    const states = manifest.participants.map(participantState);
-    if (states.includes('unknown')) {
-      throw new MutationConflictError(transactionRepairMessage(manifestPath, manifest, 'Canonical generations are ambiguous.'));
-    }
-    const rollForward = states.every(state => state === 'new');
-    // Lock acquisition is the one step here that fails for a reason that is not
-    // evidence of damage: another process holds these paths, almost always
-    // because it is recovering this same abandoned transaction. Nothing inside
-    // the callback acquires a lock, so a MutationLockError always means the
-    // callback never ran and no generation was touched — the manifest is exactly
-    // as it was. Marking it failed-manual on that (see the catch below, which
-    // is otherwise correct to retain evidence) turned transient contention into
-    // a permanent repo-wide brick: every later mutation hit the failed-manual
-    // check above and refused, for a transaction unrelated to it.
-    let locked = false;
-    try {
-      withPathLocks(manifest.participants.map(item => item.path), { repoRoot, ...options }, () => {
-        locked = true;
-        const lockedStates = manifest.participants.map(participantState);
-        if (lockedStates.includes('unknown')) {
-          throw new MutationConflictError(transactionRepairMessage(manifestPath, manifest, 'Canonical generations changed while recovery acquired locks.'));
-        }
-        const lockedRollForward = lockedStates.every(state => state === 'new');
-        if (lockedRollForward !== rollForward) throw new MutationConflictError(transactionRepairMessage(manifestPath, manifest, 'Canonical generations changed during recovery classification.'));
-        if (!lockedRollForward) {
-          for (let i = manifest.participants.length - 1; i >= 0; i--) {
-            publishParticipantGeneration(manifest.participants[i], manifest.participants[i].old, repoRoot);
-          }
-          if (manifest.gitIndex.before) {
-            if (manifest.gitIndex.ownedAfter) {
-              const currentIndex = captureGitIndexGeneration(repoRoot);
-              if (!sameGitIndexGeneration(currentIndex, manifest.gitIndex.before)) restoreGitIndexCas(manifest.gitIndex.before, manifest.gitIndex.ownedAfter, repoRoot, {
-                artifactPath: path.join(directory, 'git-index-restore'),
-                testHooks: {
-                  ...options.testHooks,
-                  afterGitRestoreArtifact: info => {
-                    manifest.gitIndex.prepared = info.prepared;
-                    durableJson(manifestPath, manifest, options);
-                    options.testHooks?.afterGitRestoreArtifact?.(info);
-                  },
-                  afterGitRestorePrepared: info => {
-                    manifest.gitIndex.prepared = info.prepared;
-                    durableJson(manifestPath, manifest, options);
-                    options.testHooks?.afterGitRestorePrepared?.(info);
-                  },
-                },
-              });
-            }
-          }
-        } else if (manifest.gitMove) {
-          const before = manifest.gitIndex.before;
-          const current = before ? captureGitIndexGeneration(repoRoot) : null;
-          if (manifest.gitIndex.ownedAfter) {
-            if (!sameGitIndexGeneration(current, manifest.gitIndex.ownedAfter)) throw new Error('Git index no longer matches the transaction-owned committed generation; current staging was preserved.');
-          } else if (manifest.gitIndex.prepared?.state === 'prepared' && sameGitIndexGeneration(current, manifest.gitIndex.prepared.generation)) {
-            manifest.gitIndex.ownedAfter = manifest.gitIndex.prepared.generation;
-          } else {
-            if (before && !sameGitIndexGeneration(current, before)) throw new Error('Git index changed before recovery could finalize the move; current staging was preserved.');
-            manifest.gitIndex.ownedAfter = stageMovePathsCas(manifest.gitMove.source, manifest.gitMove.target, repoRoot, before, {
-              artifactPath: path.join(directory, 'git-index-prepared'),
-              testHooks: {
-                ...options.testHooks,
-                afterGitIndexArtifact: info => {
-                  manifest.gitIndex.prepared = info.prepared;
-                  durableJson(manifestPath, manifest, options);
-                  options.testHooks?.afterGitIndexArtifact?.(info);
-                },
-                afterGitIndexWorkSeed: info => {
-                  manifest.gitIndex.prepared = info.prepared;
-                  durableJson(manifestPath, manifest, options);
-                  options.testHooks?.afterGitIndexWorkSeed?.(info);
-                },
-                afterGitIndexPrepareStep: info => {
-                  manifest.gitIndex.prepared = info.prepared;
-                  durableJson(manifestPath, manifest, options);
-                  options.testHooks?.afterGitIndexPrepareStep?.(info);
-                },
-                afterGitIndexSubprocessBeforeCheckpoint: info => {
-                  options.testHooks?.afterTransactionPhase?.('git-index-post-subprocess', { manifestPath, manifest, ...info });
-                  options.testHooks?.afterGitIndexSubprocessBeforeCheckpoint?.(info);
-                },
-                afterGitIndexPrepared: info => {
-                  manifest.gitIndex.prepared = info.prepared;
-                  durableJson(manifestPath, manifest, options);
-                  options.testHooks?.afterGitIndexPrepared?.(info);
-                },
-              },
-            });
-          }
-        }
-      });
-      manifest.phase = 'recovered';
-      manifest.result = rollForward ? 'rolled-forward' : 'rolled-back';
-      manifest.status = 'complete';
-      durableJson(manifestPath, manifest, options);
-      options.testHooks?.afterTransactionPhase?.('recovery', { manifestPath, manifest });
-      const retainedDirectories = manifest.createdDirectories.filter(item => existsSync(item.path)).map(item => item.path);
-      const retainedGitPaths = manifest.gitIndex.retainedPaths.filter(item => existsSync(item));
-      if (retainedDirectories.length === 0 && retainedGitPaths.length === 0) {
-        setMoveManifestPhase({ manifest, manifestPath }, 'cleanup', options);
-        cleanupTransactionDirectory(directory, manifest, options);
-      }
-      recovered.push({
-        id: manifest.id,
-        result: manifest.result,
-        retainedDirectories,
-        retainedGitPaths,
-      });
-    } catch (err) {
-      if (!locked && err instanceof MutationLockError) {
-        // Whoever holds the lock finishes (or re-abandons) this transaction;
-        // either way it stays recoverable. The caller's own withPathLocks still
-        // guards the paths it actually mutates, so proceeding is safe.
-        recovered.push({ id: manifest.id, result: 'deferred-locked' });
-        continue;
-      }
-      try {
-        manifest.phase = 'failed-manual';
-        manifest.result = 'failed-manual';
-        manifest.status = 'failed-manual';
-        durableJson(manifestPath, manifest, options);
-      } catch { /* retain original manifest and every artifact */ }
-      throw new MutationConflictError(transactionRepairMessage(manifestPath, manifest, `Recovery failed and evidence was retained: ${err.message}`));
-    }
+    const outcome = recoverTransaction(path.join(root, entry.name), repoRoot, options);
+    if (outcome) recovered.push(outcome);
   }
   return recovered;
 }
 
+// Recovers one transaction, or returns null where there is nothing to do. Its
+// own folder is locked with its files, so two processes never recover, clean up
+// or clear one transaction at once, and everything here acts on the record as
+// it is under that lock. A live owner takes no such lock: its transaction is
+// never touched.
+function recoverTransaction(directory, repoRoot, options) {
+  let outcome;
+  do outcome = recoverTransactionOnce(directory, repoRoot, options);
+  while (outcome === LOOK_AGAIN);
+  return outcome;
+}
+
+function recoverTransactionOnce(directory, repoRoot, options) {
+  const manifestPath = path.join(directory, 'manifest.json');
+  let content;
+  let manifest;
+  try { content = readFileSync(manifestPath, 'utf8'); manifest = JSON.parse(content); }
+  catch (err) {
+    if (err?.code === 'ENOENT') return clearUnstartedTransaction(directory, repoRoot, options);
+    throw unreadableTransaction(manifestPath);
+  }
+  const liveness = processOwnerLiveness(manifest?.owner);
+  // Before anything else, also for a record that is complete: its owner is still
+  // deleting the files. A newer version finishes its own live transaction.
+  if (liveness === 'live' && (newerSchema(manifest) || manifest.status !== 'failed-manual')) return null;
+  try { validateManifest(manifest, manifestPath, directory, repoRoot, options); }
+  catch (err) {
+    // The record goes last, so it was finished while it was being checked.
+    if (!existsSync(manifestPath)) return null;
+    throw err;
+  }
+  if (manifest.status === 'failed-manual') throw new MutationConflictError(transactionRepairMessage(manifestPath, manifest, 'Transaction is marked failed/manual and will not be retried automatically.'));
+
+  const whileLocked = (paths, work, { gitIndex = false } = {}) => {
+    try {
+      return whileHolding([
+        ...(gitIndex ? [() => acquireGitIndexLock(repoRoot, options)] : []),
+        () => acquirePathLocks([...paths, directory], { ...options, repoRoot }),
+      ], () => {
+        let current = null;
+        try { current = readFileSync(manifestPath, 'utf8'); } catch (err) { if (err?.code !== 'ENOENT') throw err; }
+        return current === content ? work() : LOOK_AGAIN;
+      });
+    } catch (err) {
+      // Another process holds these paths or the Git index, almost always
+      // because it is recovering this same transaction. That is not evidence
+      // of damage, and the record is as recoverable as it was. The caller's own
+      // locks still guard the paths it changes, so it may go on.
+      if (err instanceof MutationLockError) return { id: manifest.id, result: 'deferred-locked' };
+      throw err;
+    }
+  };
+  const outcome = result => ({
+    id: manifest.id,
+    result,
+    retainedDirectories: manifest.createdDirectories.filter(item => existsSync(item.path)).map(item => item.path),
+    retainedGitPaths: manifest.gitIndex.retainedPaths.filter(item => existsSync(item)),
+  });
+  const retainsNothing = item => item.retainedDirectories.length === 0 && item.retainedGitPaths.length === 0;
+
+  if (manifest.status === 'complete') {
+    const completed = outcome(manifest.result === 'committed' ? 'rolled-forward' : manifest.result);
+    if (!retainsNothing(completed)) return completed;
+    if (liveness !== 'dead') return null;
+    return whileLocked([], () => { cleanupTransactionDirectory(directory, manifest, options); return completed; });
+  }
+  if (liveness !== 'dead') throw new MutationConflictError(`Cannot prove transaction owner is dead for ${manifestPath}; refusing recovery.`);
+  return whileLocked(manifest.participants.map(item => item.path), () => {
+    recoverLockedTransaction({ directory, manifestPath, manifest }, repoRoot, options);
+    const finished = outcome(manifest.result);
+    if (retainsNothing(finished)) {
+      setMoveManifestPhase({ manifest, manifestPath }, 'cleanup', options);
+      cleanupTransactionDirectory(directory, manifest, options);
+    }
+    return finished;
+  }, { gitIndex: Boolean(manifest.gitIndex.before) });
+}
+
+function unreadableTransaction(manifestPath) {
+  return new MutationConflictError(`Unreadable transaction manifest: ${manifestPath}. Preserve its artifacts and repair it manually.`);
+}
+
+// A folder without a record. The record is the first thing its owner writes and
+// the last it deletes, so at most a temporary copy of the record is in it and
+// nothing outside it was changed. Only the folder's name says whose it is.
+function clearUnstartedTransaction(directory, repoRoot, options) {
+  const unstarted = () => {
+    let names;
+    try { names = readdirSync(directory); }
+    catch (err) { if (err?.code === 'ENOENT') return null; throw err; }
+    if (!names.every(name => transactionTempOf(name) === 'manifest.json')) throw unreadableTransaction(path.join(directory, 'manifest.json'));
+    return names;
+  };
+  const pid = /^(\d+)-\d+-\d+$/.exec(path.basename(directory))?.[1];
+  if (pid && processOwnerLiveness({ pid: Number(pid), hostname: os.hostname() }) !== 'dead') return null;
+  if (existsSync(path.join(directory, 'manifest.json'))) return LOOK_AGAIN;
+  if (!unstarted()) return null;
+  try {
+    return whileHolding([() => acquirePathLocks([directory], { ...options, repoRoot })], () => {
+      const names = unstarted();
+      if (!names) return null;
+      for (const name of names) unlinkSync(path.join(directory, name));
+      rmdirSync(directory);
+      fsyncDirectory(path.dirname(directory), options, 'transaction-resume-empty-cleanup');
+      return { id: path.basename(directory), result: 'cleanup-completed' };
+    });
+  } catch (err) {
+    if (err instanceof MutationLockError) return null;
+    throw err;
+  }
+}
+
+// Under the locks, the Git index's among them where the record has a copy of it.
+// Nothing before the first restore is evidence of damage, so a
+// refusal there leaves the record active for the next command to try again.
+// Marking it failed/manual refuses every later change in the repository.
+function recoverLockedTransaction(transaction, repoRoot, options) {
+  const { directory, manifestPath, manifest } = transaction;
+  const { gitIndex } = manifest;
+  const save = () => durableJson(manifestPath, manifest, options);
+  const refusal = reason => new MutationConflictError(transactionRepairMessage(manifestPath, manifest, reason));
+  let current = null;
+  if (gitIndex.before) {
+    current = captureGitIndexGeneration(repoRoot);
+    if (current.indexPath !== gitIndex.before.indexPath) throw new MutationConflictError(`Recovery environment selects a different Git index than ${manifestPath}; refusing recovery.`);
+    reclaimAbandonedIndexWork(transaction, current, repoRoot, options, refusal);
+  }
+  const states = manifest.participants.map(participantState);
+  if (states.includes('unknown')) throw refusal('Canonical generations are ambiguous.');
+  const forward = states.every(state => state === 'new');
+  let indexCopy = null;
+  if (!forward && gitIndex.before && gitIndex.ownedAfter && !sameGitIndexGeneration(current, gitIndex.before)) {
+    // The copy is checked before any file is restored, and only where it will
+    // be written back: cleanup may already have deleted it.
+    try {
+      if (sameGitIndexGeneration(current, gitIndex.ownedAfter) || gitIndexHoldsMove(manifest.gitMove.source, manifest.gitMove.target, repoRoot)) {
+        indexCopy = loadGitIndexCopy(gitIndex.before);
+      }
+    } catch (err) { throw refusal(`Recovery changed nothing: ${err.message}`); }
+  }
+  try {
+    if (forward) finishGitMove(transaction, current, repoRoot, options);
+    else {
+      for (const participant of [...manifest.participants].reverse()) publishParticipantGeneration(participant, participant.old, repoRoot, options);
+      if (indexCopy) restoreGitIndexCas(indexCopy, gitIndex.ownedAfter, repoRoot, {
+        artifactPath: path.join(directory, 'git-index-restore'),
+        testHooks: recordPreparedIndex(transaction, options, ['afterGitRestoreArtifact', 'afterGitRestorePrepared']),
+      });
+    }
+    manifest.phase = 'recovered';
+    manifest.result = forward ? 'rolled-forward' : 'rolled-back';
+    manifest.status = 'complete';
+    save();
+    options.testHooks?.afterTransactionPhase?.('recovery', { manifestPath, manifest });
+  } catch (err) {
+    if (err instanceof MutationLockError) throw err;
+    // Another process had the index. Every file is at one generation by now
+    // and the record still says what the index owes.
+    if (gitIndexPublicationRaced(err)) {
+      throw refusal(`Recovery could not update the Git index, and the next change tries again: ${err.message}${forward ? '' : `\n${undoneMoveInIndexAdvice(manifest)}`}`);
+    }
+    try {
+      manifest.phase = 'failed-manual';
+      manifest.result = 'failed-manual';
+      manifest.status = 'failed-manual';
+      save();
+    } catch { /* retain original manifest and every artifact */ }
+    throw refusal(`Recovery failed and evidence was retained: ${err.message}`);
+  }
+}
+
+// Clears the dead owner's index files and notes that they are gone, so that the
+// files this recovery writes are never taken for the ones an older note
+// describes.
+function reclaimAbandonedIndexWork({ directory, manifestPath, manifest }, current, repoRoot, options, refusal) {
+  const { gitIndex } = manifest;
+  // Killed after its index was published and before it said so.
+  const published = !gitIndex.ownedAfter && gitIndex.prepared?.state === 'prepared' && sameGitIndexGeneration(current, gitIndex.prepared.generation);
+  const noted = Boolean(gitIndex.prepared || gitIndex.hold || published);
+  let reclaimed;
+  try {
+    if (gitIndex.hold) releaseGitIndexHold(repoRoot, gitIndex.hold);
+    reclaimed = reclaimPreparedGitIndex(gitIndex, repoRoot, { ...options, abandoned: true });
+  } catch (err) { throw refusal(`Prepared Git index recovery failed: ${err.message}`); }
+  if (reclaimed.retainedPaths.length) {
+    gitIndex.retainedPaths = [...new Set([...gitIndex.retainedPaths, ...reclaimed.retainedPaths])];
+    manifest.phase = 'failed-manual';
+    manifest.result = 'failed-manual';
+    manifest.status = 'failed-manual';
+    durableJson(manifestPath, manifest, options);
+    throw refusal(`Git preparation left unverified work that was preserved and requires manual recovery: ${reclaimed.retainedPaths.join(', ')}`);
+  }
+  if (published) gitIndex.ownedAfter = gitIndex.prepared.generation;
+  gitIndex.prepared = null;
+  gitIndex.hold = null;
+  if (noted) durableJson(manifestPath, manifest, options);
+  // Written by a process that was killed before the record described it.
+  for (const name of ['git-index-prepared', 'git-index-restore']) {
+    const artifact = path.join(directory, name);
+    if (lstatSync(artifact, { throwIfNoEntry: false })?.isFile()) unlinkSync(artifact);
+  }
+}
+
+// Every document is at its new path: bring the index there too.
+function finishGitMove(transaction, current, repoRoot, options) {
+  const { gitIndex, gitMove } = transaction.manifest;
+  if (!gitMove) return;
+  if (!gitIndex.before) throw new Error('The transaction has no Git index generation to finish from.');
+  const holdsMove = () => gitIndexHoldsMove(gitMove.source, gitMove.target, repoRoot);
+  if (gitIndex.ownedAfter) {
+    // Staging that landed on top of ours since then keeps it.
+    if (!sameGitIndexGeneration(current, gitIndex.ownedAfter) && !holdsMove()) throw new Error('Git index no longer matches the transaction-owned committed generation; current staging was preserved.');
+    return;
+  }
+  if (!sameGitIndexGeneration(current, gitIndex.before) && holdsMove()) {
+    gitIndex.ownedAfter = gitIndexDescriptor(current);
+    return;
+  }
+  // Nothing of the move is in the index, whatever else has landed there, so it
+  // is staged on top, as its owner would have done.
+  transaction.gitIndexBefore = current;
+  stageTransactionMove(transaction, repoRoot, options);
+}
+
+function undoneMoveInIndexAdvice({ gitMove }) {
+  return `The Git index still lists the move that was undone. To take it out, run \`git reset -q -- "${gitMove.source}" "${gitMove.target}"\` at the top of the project.`;
+}
+
 // Keep inspection and the locked doctor apply on the same conservative verdict.
-function transactionResolution(manifest, directory) {
+function transactionResolution(manifest, directory, repoRoot) {
   const present = file => {
     try { lstatSync(file); return true; }
     catch (error) { if (error.code === 'ENOENT') return false; throw error; }
@@ -608,15 +771,13 @@ function transactionResolution(manifest, directory) {
   const retainedGitPaths = [...new Set([
     ...manifest.gitIndex.retainedPaths,
     manifest.gitIndex.prepared?.tempPath,
+    manifest.gitIndex.hold,
   ].filter(item => item && present(item)))];
   const retainedDirectories = manifest.createdDirectories.filter(item => present(item.path)).map(item => item.path);
-  const knownArtifacts = new Set([
-    'manifest.json', ...manifest.participants.flatMap(item => [item.old.artifact, item.new.artifact]),
-    ...manifest.recoveryArtifacts,
-  ].filter(Boolean).map(item => path.basename(item)));
+  const knownArtifacts = transactionFileNames(manifest);
   const otherArtifacts = readdirSync(directory).some(name => {
     const artifact = path.join(directory, name);
-    return !knownArtifacts.has(name) || !lstatSync(artifact).isFile();
+    return !(knownArtifacts.has(name) || knownArtifacts.has(transactionTempOf(name))) || !lstatSync(artifact).isFile();
   });
   // Completion durably records commit or rollback. Later edits, consumption,
   // or deletion need not match the historical participants to retire evidence.
@@ -634,10 +795,30 @@ function transactionResolution(manifest, directory) {
         return true;
       } catch { return false; }
     });
+  // The record is what can still take an undone move out of the index, or put a
+  // finished one into it.
+  const indexReason = !complete && uniform ? indexOwed(manifest, states.has('new'), repoRoot) : null;
   const resolvable = (complete ? verifiedDirectories : uniform && retainedDirectories.length === 0)
-    && retainedGitPaths.length === 0 && !otherArtifacts;
+    && retainedGitPaths.length === 0 && !otherArtifacts && !indexReason;
   return { participants, generation: uniform ? [...states][0] : null, retainedGitPaths, retainedDirectories, resolvable,
-    reason: resolvable ? null : !complete && !uniform ? 'Canonical files do not agree on one generation' : 'Retained artifacts need manual review' };
+    reason: resolvable ? null : !complete && !uniform ? 'Canonical files do not agree on one generation' : indexReason ?? 'Retained artifacts need manual review' };
+}
+
+// Why the index does not agree with documents that are all at their new paths,
+// or all back at their old ones.
+function indexOwed(manifest, moved, repoRoot) {
+  const { gitMove, gitIndex: { before } } = manifest;
+  if (!gitMove || !before) return null;
+  try {
+    const current = captureGitIndexGeneration(repoRoot);
+    if (current.indexPath !== before.indexPath) return 'The transaction belongs to another Git index than the selected one';
+    if (!moved && sameGitIndexGeneration(current, before)) return null;
+    if (gitIndexHoldsMove(gitMove.source, gitMove.target, repoRoot) === moved) return null;
+    if (!moved) return undoneMoveInIndexAdvice(manifest);
+    return manifest.status === 'active'
+      ? 'The documents moved but the Git index still lists the old path. The next archive or rename finishes that'
+      : `The documents moved but the Git index still lists the old path. To stage the move, run \`git add -f -A -- "${gitMove.target}" "${gitMove.source}"\` at the top of the project.`;
+  } catch (err) { return `The Git index could not be checked: ${err.message}`; }
 }
 
 // Shared by setup's preview and refusal, using the doctor's verdict and reason.
@@ -649,6 +830,8 @@ export function transactionResolutionAdvice(item) {
   const generation = item.status === 'complete' ? '' : 'restore one complete generation, ';
   return `${reason}.${retained} Manually inspect the canonical files and recovery artifacts in ${item.directory}; ${generation}preserve any unverified artifacts, then remove that transaction directory and rerun setup`;
 }
+
+const MID_MOVE = 'Another runlist process is mid-move; rerun later once it finishes';
 
 // Report on every transaction manifest without mutating anything, so a wedged
 // repo can be diagnosed. `recoverAbandonedTransactions` deliberately refuses to
@@ -676,14 +859,16 @@ export function inspectTransactions(repoRoot, options = {}) {
     let resolution;
     try {
       validateManifest(manifest, manifestPath, directory, repoRoot, options);
-      resolution = transactionResolution(manifest, directory);
+      resolution = transactionResolution(manifest, directory, repoRoot);
     }
     catch (err) {
-      report.push({ id: entry.name, directory, manifestPath, status: manifest?.status, readable: false, reason: err.message, resolvable: false });
+      // A live owner changes and deletes what the check looks at.
+      const reason = processOwnerLiveness(manifest?.owner) === 'live' ? MID_MOVE : err.message;
+      report.push({ id: entry.name, directory, manifestPath, status: manifest?.status, readable: false, reason, resolvable: false });
       continue;
     }
-    const lockHeld = manifest.participants.some(item => {
-      const lockPath = lockPathFor(canonicalPath(item.path), repoRoot);
+    const lockHeld = [directory, ...manifest.participants.map(item => item.path)].some(item => {
+      const lockPath = lockPathFor(canonicalPath(item), repoRoot);
       return existsSync(lockPath) && processOwnerLiveness(lockOwner(lockPath)) !== 'dead';
     });
     const ownerLiveness = processOwnerLiveness(manifest.owner);
@@ -700,7 +885,7 @@ export function inspectTransactions(repoRoot, options = {}) {
       ownerLiveness,
       lockHeld,
       ...resolution,
-      ...(lockHeld || ownerLiveness === 'live' ? { resolvable: false, reason: 'Another runlist process is mid-move; rerun later once it finishes' } : {}),
+      ...(lockHeld || ownerLiveness === 'live' ? { resolvable: false, reason: MID_MOVE } : {}),
     });
   }
   return report;
@@ -718,13 +903,16 @@ export function resolveTransactions(repoRoot, options = {}) {
       manifestContent = readFileSync(item.manifestPath, 'utf8');
       manifest = JSON.parse(manifestContent);
     } catch { continue; }
-    withPathLocks(manifest.participants.map(entry => entry.path), { repoRoot, ...options }, () => {
+    whileHolding([
+      ...(manifest.gitIndex?.before ? [() => acquireGitIndexLock(repoRoot, options)] : []),
+      () => acquirePathLocks([item.directory, ...manifest.participants.map(entry => entry.path)], { ...options, repoRoot }),
+    ], () => {
       // Re-check under the lock: nothing may have moved since inspection.
       try {
         if (readFileSync(item.manifestPath, 'utf8') !== manifestContent) return;
         validateManifest(manifest, item.manifestPath, item.directory, repoRoot, options);
       } catch { return; }
-      const verdict = transactionResolution(manifest, item.directory);
+      const verdict = transactionResolution(manifest, item.directory, repoRoot);
       if (!verdict.resolvable) return;
       // As on commit, remove verified markers deepest first, and remove only
       // folders that become empty. A crash leaves the marker state resumable.
@@ -794,6 +982,12 @@ function beginMoveManifest({ repoRoot, transactionId, operation, sessionId, sour
     { exists: true, content: item.snapshot.content, hash: item.snapshot.hash, mode: item.snapshot.identity.mode }, { exists: false }, item.label === 'ownership' || !String(item.path).endsWith('.md') ? 'ownership' : 'deletion');
   const backup = path.join(directory, 'source-backup');
   const stagedPath = path.join(directory, 'target-staged');
+  // Recorded before any new file is reserved, so that whatever a kill leaves of
+  // it is a file the record explains. Recovery may reserve the old ones again.
+  const reservation = JSON.stringify({
+    runlistReservation: true, transactionId, sourcePath: source.path, backup, pid: process.pid, createdAt: new Date().toISOString(),
+  }) + '\n';
+  for (const item of participants) if (!item.old.exists || !item.new.exists) item.reservation = reservation;
   const gitPreparedArtifact = path.join(directory, 'git-index-prepared');
   const gitRestoreArtifact = path.join(directory, 'git-index-restore');
   const manifest = {
@@ -809,9 +1003,14 @@ function beginMoveManifest({ repoRoot, transactionId, operation, sessionId, sour
     directory,
     directoryToken: randomUUID(),
     participants: participants.map(({ _oldContent, _newContent, ...participant }) => participant),
-    gitIndex: { before: gitIndex ?? null, prepared: null, ownedAfter: null, retainedPaths: [] },
+    // `before` is named once its copy is on disk (stageMoveManifest).
+    gitIndex: { before: null, prepared: null, ownedAfter: null, hold: null, retainedPaths: [] },
     gitMove: tracked ? { source: path.relative(repoRoot, source.path).split(path.sep).join('/'), target: path.relative(repoRoot, targetPath).split(path.sep).join('/') } : null,
-    recoveryArtifacts: [backup, stagedPath, ...(tracked ? [gitPreparedArtifact, gitRestoreArtifact] : [])],
+    recoveryArtifacts: [
+      backup, stagedPath,
+      ...(tracked ? [gitPreparedArtifact, gitRestoreArtifact] : []),
+      ...(gitIndex ? GIT_INDEX_COPY_NAMES.map(name => path.join(directory, name)) : []),
+    ],
     createdDirectories: [],
   };
   const manifestPath = path.join(directory, 'manifest.json');
@@ -821,16 +1020,20 @@ function beginMoveManifest({ repoRoot, transactionId, operation, sessionId, sour
     catch (cleanupError) { err.message += `\nCould not clean failed manifest publication: ${cleanupError.message}`; }
     throw err;
   }
-  return { directory, manifestPath, manifest, participants, backup, stagedPath, gitPreparedArtifact, gitRestoreArtifact, createdDirectories: [], createdDirectoryOwnership: new Set() };
+  // `gitIndexBefore` is the same generation as the record's `before`, with its bytes.
+  return { directory, manifestPath, manifest, participants, gitIndexBefore: gitIndex ?? null, backup, stagedPath, reservation, gitRestoreArtifact, createdDirectories: [], createdDirectoryOwnership: new Set() };
 }
 
 function stageMoveManifest(transaction, targetContent, sourceMode, options) {
   for (let index = 0; index < transaction.participants.length; index++) {
     const participant = transaction.participants[index];
-    if (participant.old.exists) writeTransactionArtifact(transaction.directory, `${index}-old`, participant._oldContent, participant.old.mode, options);
-    if (participant.new.exists) writeTransactionArtifact(transaction.directory, `${index}-new`, participant._newContent, participant.new.mode, options);
+    if (participant.old.exists) writeTransactionArtifact(transaction.directory, `${index}-old`, participant._oldContent, participant.old.mode);
+    if (participant.new.exists) writeTransactionArtifact(transaction.directory, `${index}-new`, participant._newContent, participant.new.mode);
   }
-  writeTransactionArtifact(transaction.directory, 'target-staged', targetContent, sourceMode, options);
+  writeTransactionArtifact(transaction.directory, 'target-staged', targetContent, sourceMode);
+  // No document is touched before this, so until now a crash needs none of them.
+  fsyncDirectory(transaction.directory, options, 'transaction-artifact');
+  if (transaction.gitIndexBefore) transaction.manifest.gitIndex.before = storeGitIndexCopy(transaction, transaction.gitIndexBefore, options);
   setMoveManifestPhase(transaction, 'staging', options);
 }
 
@@ -868,6 +1071,22 @@ function ensureTransactionDirectory(directory, transaction, options, participant
   }
 }
 
+// False where a peer has put a file in it since it was looked at.
+function removeEmptyDirectory(directory) {
+  try { rmdirSync(directory); return true; }
+  catch (err) { if (['ENOTEMPTY', 'EEXIST'].includes(err?.code)) return false; throw err; }
+}
+
+// The folders a move would have to create. They are locked with its files, so
+// two moves into one that is not there yet do not both create it.
+function missingDirectories(filePaths) {
+  const missing = new Set();
+  for (const filePath of filePaths) {
+    for (let cursor = path.dirname(path.resolve(filePath)); !missing.has(cursor) && !existsSync(cursor); cursor = path.dirname(cursor)) missing.add(cursor);
+  }
+  return [...missing];
+}
+
 function cleanupCreatedDirectories(transaction, options) {
   let complete = true;
   const manifest = transaction.manifest ?? transaction;
@@ -901,8 +1120,7 @@ function cleanupCreatedDirectories(transaction, options) {
       if (transaction.manifestPath) durableJson(transaction.manifestPath, manifest, options);
       unlinkSync(intent.marker);
       fsyncDirectory(directory, options, 'canonical-directory-marker-delete');
-      if (entries.length === 0) {
-        rmdirSync(directory);
+      if (entries.length === 0 && removeEmptyDirectory(directory)) {
         fsyncDirectory(path.dirname(directory), options, 'canonical-directory-rollback');
       } else {
         intent.markerState = 'removed';
@@ -921,22 +1139,138 @@ function cleanupCreatedDirectories(transaction, options) {
 // time instead: nothing of ours has reached the index yet, so our staging
 // belongs on top of whatever landed meanwhile, which is exactly what a plain
 // `git mv` would produce. The manifest records the new base durably BEFORE any
-// index work, so recovery of a crash mid-stage still restores what it must.
+// index work, so recovery of a crash mid-stage still restores what it must. The
+// new copy is complete before the record names it, and the old one goes only
+// after that, so the record always names a whole copy.
 function rebaseGitIndexSnapshot(transaction, repoRoot, options) {
-  const current = captureGitIndexGeneration(repoRoot);
-  if (current.indexPath !== transaction.manifest.gitIndex.before.indexPath) {
-    throw new MutationConflictError('The selected Git index changed while the move was in flight; staging was not attempted.');
+  const { manifest, directory } = transaction;
+  const { gitIndex } = manifest;
+  const replaced = gitIndex.before;
+  const { schema, recoveryArtifacts } = manifest;
+  try {
+    const current = captureGitIndexGeneration(repoRoot, transaction.gitIndexBefore);
+    if (current.indexPath !== replaced.indexPath) {
+      throw new MutationConflictError('The selected Git index changed while the move was in flight; staging was not attempted.');
+    }
+    if (sameGitIndexGeneration(current, replaced)) return;
+    gitIndex.before = storeGitIndexCopy(transaction, current, options);
+    // An older record that is being recovered holds its copy inside it.
+    manifest.schema = TRANSACTION_SCHEMA;
+    manifest.recoveryArtifacts = [...new Set([...recoveryArtifacts, ...GIT_INDEX_COPY_NAMES.map(name => path.join(directory, name))])];
+    durableJson(transaction.manifestPath, manifest, options);
+    transaction.gitIndexBefore = current;
+  } catch (err) {
+    // Every earlier attempt lost its race and this one has staged nothing, so
+    // nothing of ours is in the index. The old copy is still there to name.
+    Object.assign(manifest, { schema, recoveryArtifacts });
+    gitIndex.before = replaced;
+    throw markUnpublishedIndexError(err);
   }
-  if (sameGitIndexGeneration(current, transaction.manifest.gitIndex.before)) return;
-  transaction.manifest.gitIndex.before = current;
-  durableJson(transaction.manifestPath, transaction.manifest, options);
   options.testHooks?.afterTransactionPhase?.('git-index-rebase', { manifestPath: transaction.manifestPath, manifest: transaction.manifest });
+  if (!replaced.artifact) return;
+  // Best effort: the record lists it, so cleanup removes what this could not.
+  try {
+    unlinkSync(replaced.artifact);
+    fsyncDirectory(transaction.directory, options, 'transaction-git-index-copy-delete');
+  } catch { return; }
+  options.testHooks?.afterTransactionPhase?.('git-index-copy-delete', { manifestPath: transaction.manifestPath, manifest: transaction.manifest });
 }
 
-function setMoveManifestPhase(transaction, phase, options, detail = null) {
-  transaction.manifest.phase = phase;
-  if (detail !== null) transaction.manifest.detail = detail;
-  durableJson(transaction.manifestPath, transaction.manifest, options);
+const PREPARED_INDEX_PHASES = {
+  afterGitIndexArtifact: 'git-index-artifact', afterGitIndexPrepareStep: 'git-index-prepare-step', afterGitIndexPrepared: 'git-index-prepared',
+};
+
+// Hooks that write what the index code has on disk into the record, each
+// before anything is done with it.
+function recordPreparedIndex({ manifest, manifestPath }, options, names) {
+  return {
+    ...options.testHooks,
+    ...Object.fromEntries(names.map(name => [name, info => {
+      manifest.gitIndex.prepared = info.prepared;
+      durableJson(manifestPath, manifest, options);
+      if (PREPARED_INDEX_PHASES[name]) options.testHooks?.afterTransactionPhase?.(PREPARED_INDEX_PHASES[name], { manifestPath, manifest });
+      options.testHooks?.[name]?.(info);
+    }])),
+  };
+}
+
+// Stages the move and publishes the index, for a move and for the recovery of
+// one. The caller holds the index lock.
+function stageTransactionMove(transaction, repoRoot, options) {
+  const { manifest, manifestPath, directory } = transaction;
+  const { gitIndex, gitMove } = manifest;
+  const phaseHook = (name, phase) => [name, info => {
+    options.testHooks?.afterTransactionPhase?.(phase, { manifestPath, manifest, ...info });
+    options.testHooks?.[name]?.(info);
+  }];
+  const testHooks = {
+    ...recordPreparedIndex(transaction, options, ['afterGitIndexArtifact', 'afterGitIndexWorkSeed', 'afterGitIndexPrepareStep', 'afterGitIndexPrepared']),
+    ...Object.fromEntries([
+      phaseHook('afterGitIndexSubprocessBeforeCheckpoint', 'git-index-post-subprocess'),
+      phaseHook('afterGitIndexLock', 'git-index-lock'),
+      phaseHook('afterGitIndexCompare', 'git-index-compare'),
+      phaseHook('afterGitIndexPublication', 'git-index-publication'),
+    ]),
+  };
+  const stage = held => {
+    rebaseGitIndexSnapshot(transaction, repoRoot, options);
+    gitIndex.ownedAfter = stageMovePathsCas(gitMove.source, gitMove.target, repoRoot, transaction.gitIndexBefore, {
+      testHooks, held, artifactPath: path.join(directory, 'git-index-prepared'), beforeCopy: gitIndex.before.artifact,
+    });
+    durableJson(manifestPath, manifest, options);
+  };
+  const stageHeld = () => {
+    // The copy of the index that won, written before Git's lock is taken. What
+    // is left to do under it is one Git command and the publication.
+    rebaseGitIndexSnapshot(transaction, repoRoot, options);
+    const plain = !gitIgnoresCase(repoRoot);
+    try {
+      gitIndex.hold = path.join(path.dirname(gitIndexLocations(repoRoot).indexPath), `${GIT_INDEX_HOLD_PREFIX}${process.pid}-${randomUUID()}`);
+      durableJson(manifestPath, manifest, options);
+      holdGitIndex(repoRoot, gitIndex.hold);
+    } catch (err) { throw markUnpublishedIndexError(err); }
+    options.testHooks?.afterTransactionPhase?.('git-index-hold', { manifestPath, manifest });
+    const release = () => releaseGitIndexHold(repoRoot, gitIndex.hold);
+    try { stage({ release, plain }); }
+    finally {
+      release();
+      gitIndex.hold = null;
+    }
+  };
+  for (let attempt = 0; ; attempt++) {
+    try {
+      if (attempt === 0) stage(null);
+      else stageHeld();
+      return;
+    } catch (err) {
+      // A raced attempt published nothing, so re-staging on the generation that
+      // beat us is safe — and it is what the user asked for. Only contention is
+      // retried; a refused `git add` is a verdict and retrying it just
+      // multiplies the failure.
+      if (attempt >= GIT_INDEX_STAGE_ATTEMPTS - 1 || !gitIndexPublicationRaced(err)) throw err;
+      // Give up on the ORIGINAL error if the scratch state cannot be tidied: it
+      // is the one carrying proof that nothing was published, which is what lets
+      // the rollback finish instead of retaining the transaction for manual
+      // repair.
+      let reclaimed;
+      try { reclaimed = reclaimPreparedGitIndex(gitIndex, repoRoot, options); }
+      catch { throw err; }
+      if (reclaimed.retainedPaths.length) throw err;
+      gitIndex.prepared = null;
+      durableJson(manifestPath, manifest, options);
+      options.testHooks?.afterTransactionPhase?.('git-index-stage-retry', { manifestPath, manifest, attempt });
+      Atomics.wait(sleepBuffer, 0, 0, GIT_INDEX_STAGE_BACKOFF_MS * (attempt + 1));
+    }
+  }
+}
+
+// Recovery goes by the files themselves. The phase is for who reads the record,
+// so a phase with one step for each document is written at the first of them.
+function setMoveManifestPhase(transaction, phase, options) {
+  if (transaction.manifest.phase !== phase) {
+    transaction.manifest.phase = phase;
+    durableJson(transaction.manifestPath, transaction.manifest, options);
+  }
   options.testHooks?.afterTransactionPhase?.(phase, { manifestPath: transaction.manifestPath, manifest: transaction.manifest });
 }
 
@@ -994,18 +1328,20 @@ export function assertSnapshotCurrent(snapshot) {
   }
 }
 
+// One call decides whether a path is there, because a peer may move the file
+// between two.
 function canonicalPath(filePath) {
-  const resolved = path.resolve(filePath);
-  if (existsSync(resolved)) return realpathSync(resolved);
   const suffix = [];
-  let cursor = resolved;
-  while (!existsSync(cursor)) {
-    suffix.unshift(path.basename(cursor));
-    const parent = path.dirname(cursor);
-    if (parent === cursor) break;
-    cursor = parent;
+  let cursor = path.resolve(filePath);
+  while (true) {
+    try { return path.join(realpathSync(cursor), ...suffix); }
+    catch (err) {
+      const parent = path.dirname(cursor);
+      if (parent === cursor) throw err;
+      suffix.unshift(path.basename(cursor));
+      cursor = parent;
+    }
   }
-  return path.join(realpathSync(cursor), ...suffix);
 }
 
 function lockPathFor(canonical, repoRoot) {
@@ -1016,7 +1352,8 @@ function lockPathFor(canonical, repoRoot) {
 function ownerDescription(lockPath) {
   try {
     const owner = JSON.parse(readFileSync(path.join(lockPath, 'owner.json'), 'utf8'));
-    const age = Math.max(0, Date.now() - Date.parse(owner.createdAt));
+    // Since it was taken: the owner wrote createdAt before it began to wait.
+    const age = Math.max(0, Math.round(Date.now() - statSync(lockPath).ctimeMs));
     return `pid ${owner.pid} on ${owner.hostname} (process started ${owner.processStartedAt ?? 'unknown'}, lock age ${age}ms)`;
   } catch {
     return 'another process';
@@ -1042,109 +1379,234 @@ function removeLockDirectory(lockPath, lockRoot) {
   return true;
 }
 
-function reclaimLock(lockPath, lockRoot) {
-  try { statSync(lockPath); } catch { return true; }
-  const owner = lockOwner(lockPath);
-  if (!ownerIsDemonstrablyDead(owner)) return false;
+// A lock folder appears with its owner in it and disappears with it, each by one
+// rename, so a process killed at any point leaves either no lock or one whose
+// owner can be proved dead. What it can leave beside the lock is one of these:
+// a claim that was never published, or a lock that was let go of.
+const LOCK_LITTER = /^[\da-f]{64}\.(?:claim|released)-(\d+)-[\w-]+\.lock$/;
+// Which reclaimed locks are kept, and for how long: see reclaimLock.
+const RECLAIMED_LOCK = /\.lock\.reclaimed-[\da-f]{64}$/;
+const RECLAIMED_LOCK_KEEP_MS = 60 * 60 * 1000;
 
-  // A marker inside the old directory serializes reclaimers. A live owner is
-  // never reclaimed. An ownerless directory is deliberately left for bounded
-  // timeout/manual recovery: reclaiming it could steal from a live process
-  // paused between mkdir and atomic owner publication.
-  let marker;
-  try {
-    marker = openSync(path.join(lockPath, 'reclaiming'), 'wx');
-    closeSync(marker);
-  } catch { return false; }
-  const tombstone = `${lockPath}.reclaimed-${process.pid}-${Date.now()}-${tempSequence++}`;
-  try {
-    renameSync(lockPath, tombstone);
-    return removeLockDirectory(tombstone, path.dirname(tombstone));
-  } catch {
-    return false;
+function reclaimLock(lockPath, lockRoot) {
+  let content;
+  let owner = null;
+  try { content = readFileSync(path.join(lockPath, 'owner.json'), 'utf8'); owner = JSON.parse(content); }
+  catch { /* no owner to judge */ }
+  // A live owner is never reclaimed, and neither is a folder without an owner:
+  // an older runlist creates the folder first and may be paused before it
+  // writes who it is.
+  if (!owner) return !existsSync(lockPath);
+  if (!ownerIsDemonstrablyDead(owner)) return false;
+  // Named for the lock that was judged, and kept for a while. Another process
+  // may have judged the same one and be about to move whatever is there by now,
+  // which could be a live lock: it finds this name taken instead.
+  try { renameSync(lockPath, `${lockPath}.reclaimed-${contentHash(content)}`); }
+  catch { return !existsSync(lockPath); }
+  sweepLockRoot(lockRoot);
+  return true;
+}
+
+function sweepLockRoot(lockRoot) {
+  for (const name of readdirSync(lockRoot)) {
+    const entry = path.join(lockRoot, name);
+    try {
+      const pid = LOCK_LITTER.exec(name)?.[1];
+      // The name has no host in it, so it counts only where no owner was written.
+      if (pid ? processOwnerLiveness(lockOwner(entry) ?? { pid: Number(pid), hostname: os.hostname() }) === 'dead'
+        : RECLAIMED_LOCK.test(name) && Date.now() - statSync(entry).ctimeMs > RECLAIMED_LOCK_KEEP_MS) removeLockDirectory(entry, lockRoot);
+    } catch { /* a peer is clearing it */ }
   }
 }
 
+function claimLock(lockPath, canonical) {
+  const token = randomUUID();
+  const claim = lockPath.replace(/\.lock$/, `.claim-${process.pid}-${token}.lock`);
+  mkdirSync(claim);
+  writeFileSync(path.join(claim, 'owner.json'), JSON.stringify({
+    token,
+    ...currentProcessOwner(),
+    createdAt: new Date().toISOString(),
+    path: canonical,
+  }) + '\n', { flag: 'wx' });
+  return { lockPath, token, claim };
+}
+
+// Renaming onto a folder fails unless it is empty, and an empty one is looked
+// for first because it may be an older runlist's lock.
+function publishLock({ lockPath, claim }) {
+  if (existsSync(lockPath)) return false;
+  try { renameSync(claim, lockPath); return true; }
+  catch (err) {
+    if (['EEXIST', 'ENOTEMPTY', 'EPERM', 'EACCES', 'EBUSY'].includes(err?.code) && (existsSync(lockPath) || process.platform === 'win32')) return false;
+    throw err;
+  }
+}
+
+function releaseLock({ lockPath, token }, lockRoot) {
+  if (lockOwner(lockPath)?.token !== token) return false;
+  const released = lockPath.replace(/\.lock$/, `.released-${process.pid}-${token}.lock`);
+  try { commitRename(lockPath, released); }
+  catch { return removeLockDirectory(lockPath, lockRoot); }
+  removeLockDirectory(released, lockRoot);
+  return true;
+}
+
+// Takes each lock in turn, and lets go of them in reverse whatever happens.
+function whileHolding(acquires, work) {
+  const held = [];
+  try {
+    for (const acquire of acquires) held.push(acquire());
+    return work();
+  } finally { for (const release of held.reverse()) release(); }
+}
+
+/**
+ * Runs `callback` while holding a lock on each path. A move whose process was
+ * stopped still owns the files in its record: a change to one of them would
+ * leave recovery nothing it recognizes, and that stops every later move. So
+ * such a move is recovered before the callback runs. `settle: false` only
+ * locks.
+ */
 export function withPathLocks(filePaths, options, callback) {
-  const { repoRoot, timeoutMs = MUTATION_LOCK_TIMEOUT_MS, retryMs = 20 } = options;
+  if (options.settle === false) return whileHolding([() => acquirePathLocks(filePaths, options)], callback);
+  return withSettledLocks(filePaths, options, callback);
+}
+
+const SETTLE_ATTEMPTS = 3;
+
+// A stopped move is looked for under the locks, where the answer stays true: its
+// owner held them until it died, and the next one cannot start without them.
+// `gitIndex` takes the lock on the Git index too, before the others, and
+// recovers every stopped move that may still owe the index something. `move`
+// means a record that cannot be recovered stops the caller, as it stops every
+// move. Any other change then waits for a later try while the record can still
+// be recovered, and goes on where no change of its own could make that worse.
+function withSettledLocks(filePaths, options, callback, { move = false, gitIndex = false } = {}) {
+  const { repoRoot } = options;
+  const beyondRecovery = new Set();
+  for (let attempt = 1; ; attempt++) {
+    let stopped;
+    const result = whileHolding([
+      ...(gitIndex ? [() => acquireGitIndexLock(repoRoot, options)] : []),
+      () => acquirePathLocks(filePaths, options),
+    ], () => {
+      stopped = stoppedMoves(filePaths, repoRoot, options, gitIndex).filter(directory => !beyondRecovery.has(directory));
+      return stopped.length ? null : callback();
+    });
+    if (!stopped.length) return result;
+    if (attempt >= SETTLE_ATTEMPTS) throw new MutationLockError(`Another process is recovering a move that was stopped part-way (${stopped.map(item => path.basename(item)).join(', ')}). Nothing was changed; run the command again.`);
+    for (const directory of stopped) {
+      try { recoverTransaction(directory, repoRoot, options); }
+      catch (err) {
+        if (move || !(err instanceof MutationConflictError) || stillRecoverable(directory)) throw err;
+        beyondRecovery.add(directory);
+      }
+    }
+  }
+}
+
+// Whether a refused recovery can still succeed later, as when another program
+// had the Git index: every file is at a generation the record knows.
+function stillRecoverable(directory) {
+  try {
+    const manifest = JSON.parse(readFileSync(path.join(directory, 'manifest.json'), 'utf8'));
+    return manifest.status === 'active' && !manifest.participants.map(participantState).includes('unknown');
+  } catch { return false; }
+}
+
+function stoppedMoves(filePaths, repoRoot, options, gitIndex) {
+  const root = transactionRoot(repoRoot, options);
+  let names;
+  try { names = readdirSync(root); }
+  catch (err) { if (err?.code === 'ENOENT') return []; throw err; }
+  let wanted = null;
+  return names.map(name => path.join(root, name)).filter(directory => {
+    let manifest;
+    try { manifest = JSON.parse(readFileSync(path.join(directory, 'manifest.json'), 'utf8')); } catch { return false; }
+    if (manifest?.status !== 'active' || processOwnerLiveness(manifest.owner) !== 'dead') return false;
+    if (gitIndex && manifest.gitMove) return true;
+    wanted ??= new Set(filePaths.map(canonicalPath));
+    return [...(manifest.participants ?? []), ...(manifest.createdDirectories ?? [])]
+      .some(item => typeof item?.path === 'string' && wanted.has(canonicalPath(item.path)));
+  });
+}
+
+// Held from before the documents are locked to the point where the move is
+// either recorded as complete or taken back: a peer that published on top
+// before that would leave nothing a rollback could restore.
+function acquireGitIndexLock(repoRoot, options) {
+  return acquirePathLocks([gitIndexLocations(repoRoot).indexPath], {
+    ...options, repoRoot, timeoutMs: options.gitIndexLockTimeoutMs ?? GIT_INDEX_LOCK_TIMEOUT_MS,
+    queueTimeoutMs: options.gitIndexLockTimeoutMs ?? GIT_INDEX_QUEUE_TIMEOUT_MS,
+  });
+}
+
+function acquirePathLocks(filePaths, options) {
+  const { repoRoot, timeoutMs = MUTATION_LOCK_TIMEOUT_MS, queueTimeoutMs = LOCK_QUEUE_TIMEOUT_MS, retryMs = 20 } = options;
   if (!repoRoot) throw new Error('withPathLocks requires repoRoot.');
   const canonicals = [...new Set(filePaths.map(canonicalPath))].sort();
   const lockRoot = safeGeneratedPath(path.join(stateDir(repoRoot), 'locks'), repoRoot, options, 'Lock root');
   ensureDirectoryDurable(lockRoot, options, 'lock-root-create');
   const acquired = [];
-  const deadline = Date.now() + timeoutMs;
+  const release = () => {
+    let released = false;
+    for (const lock of acquired.splice(0).reverse()) {
+      try { released = releaseLock(lock, lockRoot) || released; } catch { /* preserve original error */ }
+    }
+    // Same batching on release. A lock directory that outlives a crash is
+    // reclaimed by liveness check, so flushing each removal buys nothing.
+    if (released) try { fsyncDirectory(lockRoot, options, 'lock-directory-delete'); } catch { /* preserve original error */ }
+  };
+  // The wait is for one holder. Where several commands want one document, each
+  // holds it briefly and the last in the queue waits for all of them, so a
+  // change of holder starts the wait again, up to a limit for the whole set.
+  const limit = Date.now() + Math.max(timeoutMs, queueTimeoutMs);
+  let deadline;
   try {
     for (const canonical of canonicals) {
+      deadline = Math.min(limit, Date.now() + timeoutMs);
       const lockPath = lockPathFor(canonical, repoRoot);
-      while (true) {
-        const token = randomUUID();
-        let madeLock = false;
-        try {
-          mkdirSync(lockPath);
-          madeLock = true;
-          const ownerTemp = path.join(lockPath, `.owner-${token}.tmp`);
-          writeFileSync(ownerTemp, JSON.stringify({
-            token,
-            ...currentProcessOwner(),
-            createdAt: new Date().toISOString(),
-            path: canonical,
-          }) + '\n', { flag: 'wx' });
-          renameSync(ownerTemp, path.join(lockPath, 'owner.json'));
-          // Deliberately not flushed. Every reader of owner.json — the token
-          // check below, a peer's reclaim check — reads it back through the
-          // page cache, which needs no flush. Flushing the lock directory
-          // never made the record survive a crash either: a directory fsync
-          // orders the entry, not the file's bytes, so all it could do was
-          // make an entry outlive the contents it names. That shape is the
-          // worst one available: an ownerless lock is never auto-reclaimed
-          // (liveness is unverifiable without an owner), so it wedges the repo
-          // until someone deletes it by hand, whereas an unflushed lock simply
-          // does not survive the crash — which is the correct post-crash state
-          // for a lock nobody holds. It also cost a real disk flush per lock.
-          if (lockOwner(lockPath)?.token !== token) {
-            throw new MutationConflictError(`Mutation lock ownership changed while claiming ${canonical}.`);
+      const lock = claimLock(lockPath, canonical);
+      let holder = null;
+      try {
+        while (!publishLock(lock)) {
+          if (reclaimLock(lockPath, lockRoot)) {
+            if (Date.now() < deadline) continue;
+            // Clearing a dead lock can use up the wait; nobody holds it now.
+            if (publishLock(lock)) break;
           }
-          acquired.push({ lockPath, token });
-          break;
-        } catch (err) {
-          if (madeLock) {
-            try {
-              const owner = lockOwner(lockPath);
-              if (!owner || owner.token === token) removeLockDirectory(lockPath, lockRoot);
-            } catch { /* best effort */ }
-          }
-          if (err?.code !== 'EEXIST') throw err;
-          if (reclaimLock(lockPath, lockRoot)) continue;
+          const current = lockOwner(lockPath)?.token;
+          if (holder && current && current !== holder) deadline = Math.min(limit, Date.now() + timeoutMs);
+          holder = current ?? holder;
           if (Date.now() >= deadline) {
             throw new MutationLockError(`Timed out after ${timeoutMs}ms waiting for mutation lock on ${canonical} (held by ${ownerDescription(lockPath)}).`);
           }
           Atomics.wait(sleepBuffer, 0, 0, Math.min(retryMs, Math.max(1, deadline - Date.now())));
         }
+      } catch (err) {
+        try { removeLockDirectory(lock.claim, lockRoot); } catch { /* preserve original error */ }
+        throw err;
       }
+      // Deliberately not flushed. Every reader of owner.json reads it through
+      // the page cache, which needs no flush, and a lock that does not survive
+      // a crash is the correct state after one: nobody holds it. A flush of the
+      // folder orders the entry, not the file's bytes, so all it could do is
+      // make an entry outlive the owner it names, and it costs a real disk
+      // flush per lock.
+      acquired.push(lock);
     }
     // One flush for the whole set, not one per lock. Mutual exclusion comes
-    // from mkdir's atomicity, which is in-memory and needs no flush; this
+    // from the rename's atomicity, which is in-memory and needs no flush; this
     // fsync only has to make every lock durable before the callback mutates
     // anything, and one flush of the lock root does that for all of them. Per
-    // lock it cost a full directory flush each (~6ms on APFS), so a reference
-    // sweep that locks every doc in a large repo spent MINUTES here — long
-    // enough that a concurrent `git status` would routinely invalidate the
-    // transaction's Git index CAS mid-move.
+    // lock it cost a full directory flush each (~6ms on APFS).
     if (acquired.length) fsyncDirectory(lockRoot, options, 'lock-directory-create');
-    return callback();
-  } finally {
-    let released = false;
-    for (const { lockPath, token } of acquired.reverse()) {
-      try {
-        if (lockOwner(lockPath)?.token === token) {
-          removeLockDirectory(lockPath, lockRoot);
-          released = true;
-        }
-      } catch { /* preserve original error */ }
-    }
-    // Same batching on release. A lock directory that outlives a crash is
-    // reclaimed by liveness check, so flushing each removal buys nothing.
-    if (released) try { fsyncDirectory(lockRoot, options, 'lock-directory-delete'); } catch { /* preserve original error */ }
+    options.testHooks?.afterPathLocks?.(canonicals);
+    return release;
+  } catch (err) {
+    release();
+    throw err;
   }
 }
 
@@ -1318,7 +1780,7 @@ export function mutateFile(filePath, options, render) {
 }
 
 export function createFileExclusive(filePath, content, options) {
-  const { repoRoot, mode = 0o666 & ~process.umask(), locked = false } = options;
+  const { repoRoot, mode = 0o666 & ~process.umask(), locked = false, reservation: reservationContent } = options;
   const create = () => {
     if (existsSync(filePath)) throw new MutationConflictError(`Destination already exists: ${path.resolve(filePath)}`);
     const prepared = writeCompleteTemp(filePath, content, mode);
@@ -1352,7 +1814,7 @@ export function createFileExclusive(filePath, content, options) {
         let fallbackReserved = false;
         let reservation;
         try {
-          reservation = reserveExclusive(filePath, mode, undefined, options.testHooks);
+          reservation = reserveExclusive(filePath, mode, reservationContent, options.testHooks);
           fallbackReserved = true;
           options.testHooks?.afterReservationAcquired?.(filePath);
           options.testHooks?.afterCreateReservation?.(filePath);
@@ -1382,369 +1844,301 @@ export function createFileExclusive(filePath, content, options) {
   return locked ? create() : withPathLocks([filePath], options, create);
 }
 
+/**
+ * Moves a document and writes its companions as one transaction.
+ *
+ * `options.verifyPlan` runs under the locks, before the source is read and
+ * before anything is written. What it throws leaves nothing to take back.
+ */
 export function moveFileAtomic(sourcePath, targetPath, render, options) {
-  const { repoRoot, finalize, rollbackFinalize, testHooks, updates = [], creations = [], deletions = [], guards = [] } = options;
+  const { repoRoot, updates = [], creations = [], deletions = [], guards = [] } = options;
   for (const item of updates.filter(item => item.label === 'handoff')) {
     validateParticipantPath({ path: path.resolve(item.path), policy: 'generated', label: 'handoff' }, repoRoot, options, 'handoff update');
   }
   recoverAbandonedTransactions(repoRoot, options);
-  return withPathLocks([sourcePath, targetPath, ...updates.map(item => item.path), ...creations.map(item => item.path), ...deletions.map(item => item.path), ...guards.map(item => item.path)], options, () => {
-    testHooks?.afterTransactionPhase?.('lock', { sourcePath, targetPath });
-    testHooks?.beforeMoveSnapshot?.({ sourcePath, targetPath });
-    const source = snapshotFile(sourcePath);
-    if (options.expectedSourceContent !== undefined && source.content !== options.expectedSourceContent) {
-      throw new MutationConflictError(`Source changed while the move transaction was being planned: ${source.path}`);
+  const companions = [...updates, ...creations, ...deletions, ...guards].map(item => item.path);
+  const directories = missingDirectories([targetPath, ...creations.map(item => item.path)]);
+  const staged = Boolean(options.gitMove && options.gitIndex);
+  return withSettledLocks([sourcePath, targetPath, ...companions, ...directories], options,
+    () => moveLocked(sourcePath, targetPath, render, options, staged), { move: true, gitIndex: staged });
+}
+
+function moveLocked(sourcePath, targetPath, render, options, staged) {
+  const { repoRoot, finalize, rollbackFinalize, testHooks, updates = [], creations = [], deletions = [], guards = [] } = options;
+  testHooks?.afterTransactionPhase?.('lock', { sourcePath, targetPath });
+  testHooks?.beforeMoveSnapshot?.({ sourcePath, targetPath });
+  options.verifyPlan?.();
+  const source = snapshotFile(sourcePath);
+  if (options.expectedSourceContent !== undefined && source.content !== options.expectedSourceContent) {
+    throw new MutationConflictError(`Source changed while the move transaction was being planned: ${source.path}`);
+  }
+  const targetDir = path.dirname(targetPath);
+  const newContent = typeof render === 'function' ? render(source.content, source) : render;
+  const preparedUpdates = updates.map(item => {
+    const snapshot = snapshotFile(item.path);
+    if (item.expectedContent !== undefined && snapshot.content !== item.expectedContent) {
+      throw new MutationConflictError(item.conflict ?? `File changed while the move mutation set was being prepared: ${snapshot.path}`);
     }
-    const targetDir = path.dirname(targetPath);
-    const newContent = typeof render === 'function' ? render(source.content, source) : render;
-    const preparedUpdates = updates.map(item => {
-      const snapshot = snapshotFile(item.path);
-      if (item.expectedContent !== undefined && snapshot.content !== item.expectedContent) {
-        throw new MutationConflictError(`File changed while the move mutation set was being prepared: ${snapshot.path}`);
+    return { ...item, snapshot, content: item.render ? item.render(snapshot.content, snapshot) : item.content };
+  }).filter(item => item.content !== item.snapshot.content);
+  const preparedDeletions = deletions.map(item => {
+    const snapshot = snapshotFile(item.path);
+    if (item.expectedContent !== undefined && snapshot.content !== item.expectedContent) {
+      throw new MutationConflictError(item.conflict ?? `File changed while the move deletion set was being prepared: ${snapshot.path}`);
+    }
+    return { ...item, snapshot };
+  });
+  // Read-only participants (see `mutateFileSet`). Checked before the
+  // transaction manifest exists, so a guard conflict can never leave a
+  // transaction to recover from.
+  for (const guard of guards) {
+    if (guard.absent) {
+      if (existsSync(guard.path)) throw new MutationConflictError(guard.conflict ?? `File appeared while the move mutation set was being prepared: ${path.resolve(guard.path)}`);
+      continue;
+    }
+    const snapshot = snapshotFile(guard.path);
+    if (guard.expectedContent !== undefined && snapshot.content !== guard.expectedContent) {
+      throw new MutationConflictError(guard.conflict ?? `File changed while the move mutation set was being prepared: ${snapshot.path}`);
+    }
+  }
+  for (const item of creations) {
+    if (existsSync(item.path)) throw new MutationConflictError(`Destination already exists: ${path.resolve(item.path)}`);
+  }
+  if (existsSync(targetPath)) throw new MutationConflictError(`Destination already exists: ${path.resolve(targetPath)}`);
+  const transactionId = `${process.pid}-${Date.now()}-${tempSequence++}`;
+  const transaction = beginMoveManifest({
+    repoRoot,
+    transactionId,
+    operation: options.operation,
+    sessionId: options.sessionId,
+    source,
+    targetPath,
+    targetContent: newContent,
+    updates: preparedUpdates,
+    creations,
+    deletions: preparedDeletions,
+    // As it is now that no other move can change it. The caller looked before
+    // it planned, and a copy that is out of date has to be written twice.
+    gitIndex: staged ? captureGitIndexGeneration(repoRoot) : options.gitIndex,
+    tracked: Boolean(options.gitMove || finalize),
+  }, options);
+  const { backup, stagedPath } = transaction;
+  let reserved = false;
+  let reservation;
+  let moved = false;
+  let published = false;
+  let publishedSnapshot;
+  let backupSnapshot;
+  const committedUpdates = [];
+  const committedCreations = [];
+  const committedDeletions = [];
+  let targetTaken = false;
+  let finalizeAttempted = false;
+  let pastRecoveryBoundary = false;
+  try {
+    testHooks?.afterTransactionPhase?.('manifest', { manifestPath: transaction.manifestPath, manifest: transaction.manifest });
+    stageMoveManifest(transaction, newContent, source.identity.mode, options);
+    const prepared = snapshotFile(stagedPath);
+    for (const item of creations) ensureTransactionDirectory(path.dirname(item.path), transaction, options, item.path);
+    // A peer that takes its own move back may remove the folder it made and
+    // this one found, until there is a file of ours in it.
+    for (let attempt = 1; !reservation; attempt++) {
+      ensureTransactionDirectory(targetDir, transaction, options, targetPath);
+      try { reservation = reserveExclusive(targetPath, source.identity.mode, transaction.reservation, testHooks); }
+      catch (err) {
+        if (err?.code === 'EEXIST') {
+          targetTaken = true;
+          throw new MutationConflictError(`Destination already exists: ${path.resolve(targetPath)}`);
+        }
+        if (err?.code !== 'ENOENT' || attempt >= 3) throw err;
       }
-      return { ...item, snapshot, content: item.render ? item.render(snapshot.content, snapshot) : item.content };
-    }).filter(item => item.content !== item.snapshot.content);
-    const preparedDeletions = deletions.map(item => {
-      const snapshot = snapshotFile(item.path);
-      if (item.expectedContent !== undefined && snapshot.content !== item.expectedContent) {
-        throw new MutationConflictError(`File changed while the move deletion set was being prepared: ${snapshot.path}`);
+    }
+    reserved = true;
+    setMoveManifestPhase(transaction, 'reservation', options);
+    testHooks?.afterReservationAcquired?.(targetPath);
+    fsyncDirectory(targetDir);
+
+    testHooks?.afterMoveReservation?.({ source, sourcePath, targetPath });
+    assertSnapshotCurrent(source);
+    testHooks?.afterMoveValidation?.({ source, sourcePath, targetPath });
+    // Revalidate immediately before the move, after every hook/preparation
+    // step that can permit an injected or external source edit.
+    assertSnapshotCurrent(source);
+    for (const item of preparedUpdates) assertSnapshotCurrent(item.snapshot);
+    commitRename(sourcePath, backup, testHooks);
+    moved = true;
+    backupSnapshot = { ...source, path: backup, identityKind: 'inode-content' };
+    fsyncDirectory(path.dirname(sourcePath));
+    setMoveManifestPhase(transaction, 'source-move', options);
+
+    testHooks?.afterSourceMove?.({ backup, sourcePath, targetPath });
+    assertSnapshotCurrent(reservation);
+    commitRename(stagedPath, targetPath, testHooks);
+    published = true;
+    reserved = false;
+    publishedSnapshot = committedGeneration(prepared, targetPath);
+    testHooks?.afterPublicationBeforePathOpen?.('move-target', targetPath);
+    fsyncDirectory(targetDir, options, 'move-target-publish');
+    setMoveManifestPhase(transaction, 'target-publication', options);
+    for (const item of preparedUpdates) {
+      try {
+        const committed = replaceSnapshot(item.snapshot, item.content, { ...options, locked: true });
+        committedUpdates.push({ ...item, committed });
+      } catch (err) {
+        if (err.committedSnapshot) committedUpdates.push({ ...item, committed: err.committedSnapshot });
+        throw err;
       }
-      return { ...item, snapshot };
-    });
-    // Read-only participants (see `mutateFileSet`). Checked before the
-    // transaction manifest exists, so a guard conflict can never leave a
-    // transaction to recover from.
-    for (const guard of guards) {
-      if (guard.absent) {
-        if (existsSync(guard.path)) throw new MutationConflictError(`File appeared while the move mutation set was being prepared: ${path.resolve(guard.path)}`);
-        continue;
-      }
-      const snapshot = snapshotFile(guard.path);
-      if (guard.expectedContent !== undefined && snapshot.content !== guard.expectedContent) {
-        throw new MutationConflictError(`File changed while the move mutation set was being prepared: ${snapshot.path}`);
-      }
+      setMoveManifestPhase(transaction, companionPhase(item, 'referrer-publication'), options);
     }
     for (const item of creations) {
-      if (existsSync(item.path)) throw new MutationConflictError(`Destination already exists: ${path.resolve(item.path)}`);
+      const committed = createFileExclusive(item.path, item.content, { ...options, mode: item.mode, locked: true, reservation: transaction.reservation });
+      committedCreations.push({ ...item, committed });
+      setMoveManifestPhase(transaction, companionPhase(item, 'creation-publication'), options);
     }
-    const transactionId = `${process.pid}-${Date.now()}-${tempSequence++}`;
-    const transaction = beginMoveManifest({
-      repoRoot,
-      transactionId,
-      operation: options.operation,
-      sessionId: options.sessionId,
-      source,
-      targetPath,
-      targetContent: newContent,
-      updates: preparedUpdates,
-      creations,
-      deletions: preparedDeletions,
-      gitIndex: options.gitIndex,
-      tracked: Boolean(options.gitMove || finalize),
-    }, options);
-    const { backup, stagedPath } = transaction;
-    let reserved = false;
-    let reservation;
-    let moved = false;
-    let published = false;
-    let publishedSnapshot;
-    let backupSnapshot;
-    const committedUpdates = [];
-    const committedCreations = [];
-    const committedDeletions = [];
-    let finalizeAttempted = false;
-    let pastRecoveryBoundary = false;
-    try {
-      testHooks?.afterTransactionPhase?.('manifest', { manifestPath: transaction.manifestPath, manifest: transaction.manifest });
-      stageMoveManifest(transaction, newContent, source.identity.mode, options);
-      const prepared = snapshotFile(stagedPath);
-      ensureTransactionDirectory(targetDir, transaction, options, targetPath);
-      for (const item of creations) ensureTransactionDirectory(path.dirname(item.path), transaction, options, item.path);
+    for (const item of preparedDeletions) {
+      assertSnapshotCurrent(item.snapshot);
+      unlinkSync(item.path);
+      fsyncDirectory(path.dirname(item.path), options, 'move-companion-delete');
+      committedDeletions.push(item);
+      setMoveManifestPhase(transaction, companionPhase(item, 'deletion-publication'), options);
+      testHooks?.afterMoveDeletion?.(committedDeletions.length, item.path);
+    }
+    testHooks?.afterMovePublish?.({ backup, sourcePath, targetPath });
+
+    if (options.gitMove && transaction.manifest.gitIndex.before) {
+      finalizeAttempted = true;
+      stageTransactionMove(transaction, repoRoot, options);
+    } else if (finalize) {
+      finalizeAttempted = true;
+      finalize({ sourcePath, targetPath, backup });
+    }
+    setMoveManifestPhase(transaction, 'canonical-commit', options);
+    testHooks?.afterMoveFinalize?.({ backup, sourcePath, targetPath });
+    unlinkSync(backup);
+    moved = false;
+    pastRecoveryBoundary = true;
+    fsyncDirectory(transaction.directory, options, 'move-backup-delete');
+    setMoveManifestPhase(transaction, 'backup-deletion', options);
+    if (!cleanupCreatedDirectories(transaction, options)) throw new Error('Could not remove transaction-owned directory markers after commit.');
+    transaction.manifest.phase = 'completed';
+    transaction.manifest.status = 'complete';
+    transaction.manifest.result = 'committed';
+    durableJson(transaction.manifestPath, transaction.manifest, options);
+    testHooks?.afterTransactionPhase?.('manifest-completion', { manifestPath: transaction.manifestPath, manifest: transaction.manifest });
+    testHooks?.afterTransactionPhase?.('final-commit', { manifestPath: transaction.manifestPath, manifest: transaction.manifest });
+    setMoveManifestPhase(transaction, 'cleanup', options);
+    cleanupTransactionDirectory(transaction.directory, transaction.manifest, options);
+    return { source, target: publishedSnapshot, updatedPaths: preparedUpdates.map(item => item.path) };
+  } catch (err) {
+    if (pastRecoveryBoundary) {
       try {
-        reservation = reserveExclusive(targetPath, source.identity.mode, JSON.stringify({
-          runlistReservation: true,
-          transactionId,
-          sourcePath,
-          backup,
-          pid: process.pid,
-          createdAt: new Date().toISOString(),
-        }) + '\n', testHooks);
-      } catch (err) {
-        if (err?.code === 'EEXIST') throw new MutationConflictError(`Destination already exists: ${path.resolve(targetPath)}`);
-        throw err;
-      }
-      reserved = true;
-      transaction.manifest.participants[1].transientHashes.push(reservation.hash);
-      setMoveManifestPhase(transaction, 'reservation', options);
-      testHooks?.afterReservationAcquired?.(targetPath);
-      fsyncDirectory(targetDir);
-
-      testHooks?.afterMoveReservation?.({ source, sourcePath, targetPath });
-      assertSnapshotCurrent(source);
-      testHooks?.afterMoveValidation?.({ source, sourcePath, targetPath });
-      // Revalidate immediately before the move, after every hook/preparation
-      // step that can permit an injected or external source edit.
-      assertSnapshotCurrent(source);
-      for (const item of preparedUpdates) assertSnapshotCurrent(item.snapshot);
-      commitRename(sourcePath, backup, testHooks);
-      moved = true;
-      backupSnapshot = { ...source, path: backup, identityKind: 'inode-content' };
-      fsyncDirectory(path.dirname(sourcePath));
-      setMoveManifestPhase(transaction, 'source-move', options);
-
-      testHooks?.afterSourceMove?.({ backup, sourcePath, targetPath });
-      assertSnapshotCurrent(reservation);
-      commitRename(stagedPath, targetPath, testHooks);
-      published = true;
-      reserved = false;
-      publishedSnapshot = committedGeneration(prepared, targetPath);
-      testHooks?.afterPublicationBeforePathOpen?.('move-target', targetPath);
-      fsyncDirectory(targetDir, options, 'move-target-publish');
-      setMoveManifestPhase(transaction, 'target-publication', options);
-      for (const item of preparedUpdates) {
-        try {
-          const committed = replaceSnapshot(item.snapshot, item.content, { ...options, locked: true });
-          committedUpdates.push({ ...item, committed });
-        } catch (err) {
-          if (err.committedSnapshot) committedUpdates.push({ ...item, committed: err.committedSnapshot });
-          throw err;
-        }
-        setMoveManifestPhase(transaction, companionPhase(item, 'referrer-publication'), options, item.path);
-      }
-      for (const item of creations) {
-        const committed = createFileExclusive(item.path, item.content, { ...options, mode: item.mode, locked: true });
-        committedCreations.push({ ...item, committed });
-        setMoveManifestPhase(transaction, companionPhase(item, 'creation-publication'), options, item.path);
-      }
-      for (const item of preparedDeletions) {
-        assertSnapshotCurrent(item.snapshot);
-        unlinkSync(item.path);
-        fsyncDirectory(path.dirname(item.path), options, 'move-companion-delete');
-        committedDeletions.push(item);
-        setMoveManifestPhase(transaction, companionPhase(item, 'deletion-publication'), options, item.path);
-        testHooks?.afterMoveDeletion?.(committedDeletions.length, item.path);
-      }
-      testHooks?.afterMovePublish?.({ backup, sourcePath, targetPath });
-
-      if (options.gitMove && transaction.manifest.gitIndex.before) {
-        const gitHooks = {
-          ...options.testHooks,
-          afterGitIndexArtifact: info => {
-            transaction.manifest.gitIndex.prepared = info.prepared;
-            durableJson(transaction.manifestPath, transaction.manifest, options);
-            options.testHooks?.afterTransactionPhase?.('git-index-artifact', { manifestPath: transaction.manifestPath, manifest: transaction.manifest });
-            options.testHooks?.afterGitIndexArtifact?.(info);
-          },
-          afterGitIndexWorkSeed: info => {
-            transaction.manifest.gitIndex.prepared = info.prepared;
-            durableJson(transaction.manifestPath, transaction.manifest, options);
-            options.testHooks?.afterGitIndexWorkSeed?.(info);
-          },
-          afterGitIndexPrepareStep: info => {
-            transaction.manifest.gitIndex.prepared = info.prepared;
-            durableJson(transaction.manifestPath, transaction.manifest, options);
-            options.testHooks?.afterTransactionPhase?.('git-index-prepare-step', { manifestPath: transaction.manifestPath, manifest: transaction.manifest });
-            options.testHooks?.afterGitIndexPrepareStep?.(info);
-          },
-          afterGitIndexSubprocessBeforeCheckpoint: info => {
-            options.testHooks?.afterTransactionPhase?.('git-index-post-subprocess', { manifestPath: transaction.manifestPath, manifest: transaction.manifest, ...info });
-            options.testHooks?.afterGitIndexSubprocessBeforeCheckpoint?.(info);
-          },
-          afterGitIndexPrepared: info => {
-            transaction.manifest.gitIndex.prepared = info.prepared;
-            durableJson(transaction.manifestPath, transaction.manifest, options);
-            options.testHooks?.afterTransactionPhase?.('git-index-prepared', { manifestPath: transaction.manifestPath, manifest: transaction.manifest });
-            options.testHooks?.afterGitIndexPrepared?.(info);
-          },
-          afterGitIndexLock: info => {
-            options.testHooks?.afterTransactionPhase?.('git-index-lock', { manifestPath: transaction.manifestPath, manifest: transaction.manifest });
-            options.testHooks?.afterGitIndexLock?.(info);
-          },
-          afterGitIndexCompare: info => {
-            options.testHooks?.afterTransactionPhase?.('git-index-compare', { manifestPath: transaction.manifestPath, manifest: transaction.manifest });
-            options.testHooks?.afterGitIndexCompare?.(info);
-          },
-          afterGitIndexPublication: info => {
-            options.testHooks?.afterTransactionPhase?.('git-index-publication', { manifestPath: transaction.manifestPath, manifest: transaction.manifest });
-            options.testHooks?.afterGitIndexPublication?.(info);
-          },
-        };
-        for (let attempt = 0; ; attempt++) {
-          rebaseGitIndexSnapshot(transaction, repoRoot, options);
-          finalizeAttempted = true;
-          try {
-            transaction.manifest.gitIndex.ownedAfter = stageMovePathsCas(
-              transaction.manifest.gitMove.source,
-              transaction.manifest.gitMove.target,
-              repoRoot,
-              transaction.manifest.gitIndex.before,
-              { testHooks: gitHooks, artifactPath: transaction.gitPreparedArtifact },
-            );
-            break;
-          } catch (err) {
-            // A raced attempt published nothing, so re-staging on the
-            // generation that beat us is safe — and it is what the user asked
-            // for. Only contention is retried; a refused `git add` is a verdict
-            // and retrying it just multiplies the failure. The budget is small
-            // on purpose: these attempts run while every participant path is
-            // locked, and peers only wait MUTATION_LOCK_TIMEOUT_MS.
-            if (attempt >= GIT_INDEX_STAGE_ATTEMPTS - 1 || !gitIndexPublicationRaced(err)) throw err;
-            // Give up on the ORIGINAL error if the scratch state cannot be
-            // tidied: it is the one carrying proof that nothing was published,
-            // which is what lets the rollback finish instead of retaining the
-            // transaction for manual repair.
-            let reclaimed;
-            try { reclaimed = reclaimPreparedGitIndex(transaction.manifest.gitIndex, repoRoot, options); }
-            catch { throw err; }
-            if (reclaimed.retainedPaths.length) throw err;
-            transaction.manifest.gitIndex.prepared = null;
-            durableJson(transaction.manifestPath, transaction.manifest, options);
-            options.testHooks?.afterTransactionPhase?.('git-index-stage-retry', { manifestPath: transaction.manifestPath, manifest: transaction.manifest, attempt });
-            Atomics.wait(sleepBuffer, 0, 0, GIT_INDEX_STAGE_BACKOFF_MS * (attempt + 1));
-          }
-        }
+        transaction.manifest.phase = 'failed-manual';
+        transaction.manifest.status = 'failed-manual';
+        transaction.manifest.result = 'failed-manual';
         durableJson(transaction.manifestPath, transaction.manifest, options);
-      } else if (finalize) {
-        finalizeAttempted = true;
-        finalize({ sourcePath, targetPath, backup });
-      }
-      setMoveManifestPhase(transaction, 'canonical-commit', options);
-      testHooks?.afterMoveFinalize?.({ backup, sourcePath, targetPath });
-      unlinkSync(backup);
-      moved = false;
-      pastRecoveryBoundary = true;
-      fsyncDirectory(transaction.directory, options, 'move-backup-delete');
-      setMoveManifestPhase(transaction, 'backup-deletion', options);
-      if (!cleanupCreatedDirectories(transaction, options)) throw new Error('Could not remove transaction-owned directory markers after commit.');
-      transaction.manifest.phase = 'completed';
-      transaction.manifest.status = 'complete';
-      transaction.manifest.result = 'committed';
-      durableJson(transaction.manifestPath, transaction.manifest, options);
-      testHooks?.afterTransactionPhase?.('manifest-completion', { manifestPath: transaction.manifestPath, manifest: transaction.manifest });
-      testHooks?.afterTransactionPhase?.('final-commit', { manifestPath: transaction.manifestPath, manifest: transaction.manifest });
-      setMoveManifestPhase(transaction, 'cleanup', options);
-      cleanupTransactionDirectory(transaction.directory, transaction.manifest, options);
-      return { source, target: publishedSnapshot, updatedPaths: preparedUpdates.map(item => item.path) };
-    } catch (err) {
-      if (pastRecoveryBoundary) {
-        try {
-          transaction.manifest.phase = 'failed-manual';
-          transaction.manifest.status = 'failed-manual';
-          transaction.manifest.result = 'failed-manual';
-          durableJson(transaction.manifestPath, transaction.manifest, options);
-        } catch { /* retain existing durable evidence */ }
-        err.message += `\n${transactionRepairMessage(transaction.manifestPath, transaction.manifest, 'Move content and Git index are committed, but post-commit durability/cleanup failed; no rollback was attempted.')}`;
-        throw err;
-      }
-      let rollbackFailed = false;
-      for (const item of committedDeletions.reverse()) {
-        try { createFileExclusive(item.path, item.snapshot.content, { ...options, mode: item.snapshot.identity.mode, locked: true }); }
-        catch (rollbackError) { rollbackFailed = true; rollbackConflict(err, `could not restore deleted companion ${item.path}: ${rollbackError.message}`); }
-      }
-      for (const item of committedCreations.reverse()) if (!removeCommitted(item.committed, err, 'created move companion')) rollbackFailed = true;
-      for (const item of committedUpdates.reverse()) if (!restoreUpdate(item.committed, item.snapshot, err)) rollbackFailed = true;
-      if (published) {
-        if (!removeCommitted(publishedSnapshot, err, 'published move target')) rollbackFailed = true;
-        published = false;
-      } else if (reserved) {
-        try { assertSnapshotCurrent(reservation); unlinkSync(targetPath); }
-        catch { rollbackFailed = true; }
-        reserved = false;
-      }
-      if (moved) {
-        try {
-          assertSnapshotCurrent(backupSnapshot);
-          if (existsSync(sourcePath)) {
-            rollbackFailed = true;
-            rollbackConflict(err, `source was recreated at ${sourcePath}; left recoverable original at ${backup}.`);
-          } else {
-            renameSync(backup, sourcePath);
-            moved = false;
-            try { fsyncDirectory(path.dirname(sourcePath), options, 'rollback-source-restore'); }
-            catch (durabilityError) {
-              rollbackFailed = true;
-              rollbackConflict(err, `source was restored but its parent directory could not be durably synced: ${durabilityError.message}`);
-            }
-          }
-        } catch (rollbackError) {
-          rollbackFailed = true;
-          rollbackConflict(err, `could not restore source; recoverable original remains at ${backup}: ${rollbackError.message}`);
-        }
-      }
-      try { if (finalizeAttempted) {
-        if (transaction.manifest.gitIndex.before) {
-          if (transaction.manifest.gitIndex.ownedAfter) {
-            restoreGitIndexCas(transaction.manifest.gitIndex.before, transaction.manifest.gitIndex.ownedAfter, repoRoot, {
-              artifactPath: transaction.gitRestoreArtifact,
-              testHooks: {
-                ...options.testHooks,
-                afterGitRestoreArtifact: info => {
-                  transaction.manifest.gitIndex.prepared = info.prepared;
-                  durableJson(transaction.manifestPath, transaction.manifest, options);
-                  options.testHooks?.afterGitRestoreArtifact?.(info);
-                },
-                afterGitRestorePrepared: info => {
-                  transaction.manifest.gitIndex.prepared = info.prepared;
-                  durableJson(transaction.manifestPath, transaction.manifest, options);
-                  options.testHooks?.afterGitRestorePrepared?.(info);
-                },
-              },
-            });
-          } else if (gitIndexProvablyUnpublished(err)) {
-            // Staging failed before `.git/index` was replaced, so there is
-            // nothing of ours to restore. The index may still differ from our
-            // snapshot — that is another process's staging, and preserving it
-            // IS the correct outcome. Treating that difference as a failed
-            // rollback (as this used to) retained the transaction as
-            // failed-manual, which then blocked EVERY later mutation in the
-            // repo until `runlist doctor --transactions --apply` cleared it, for
-            // a move that had already rolled back completely.
-          } else if (!sameGitIndexGeneration(captureGitIndexGeneration(repoRoot), transaction.manifest.gitIndex.before)) {
-            throw new Error('Git finalize did not publish its prepared generation, but the real index changed; current staging was preserved.');
-          }
-        } else if (rollbackFinalize) rollbackFinalize({ sourcePath, targetPath, backup });
-      } } catch (rollbackError) {
-        rollbackFailed = true;
-        rollbackConflict(err, `could not restore Git index: ${rollbackError.message}`);
-      }
-      try {
-        if (transaction.manifest.gitIndex.prepared) {
-          const reclaimed = reclaimPreparedGitIndex(transaction.manifest.gitIndex, repoRoot, options);
-          if (reclaimed.retainedPaths.length) {
-            transaction.manifest.gitIndex.retainedPaths = [...new Set([
-              ...transaction.manifest.gitIndex.retainedPaths,
-              ...reclaimed.retainedPaths,
-            ])];
-            rollbackFailed = true;
-            rollbackConflict(err, `unverified Git preparation work was preserved for manual recovery: ${reclaimed.retainedPaths.join(', ')}`);
-          }
-        }
-      } catch (cleanupError) {
-        rollbackFailed = true;
-        rollbackConflict(err, `could not safely clean prepared Git index state: ${cleanupError.message}`);
-      }
-      try { fsyncDirectory(targetDir); } catch { rollbackFailed = true; }
-      try {
-        const states = transaction.manifest.participants.map(participantState);
-        if (!rollbackFailed && states.every(state => state === 'old') && cleanupCreatedDirectories(transaction, options)) {
-          transaction.manifest.phase = 'completed';
-          transaction.manifest.status = 'complete';
-          transaction.manifest.result = 'rolled-back';
-          durableJson(transaction.manifestPath, transaction.manifest, options);
-          cleanupTransactionDirectory(transaction.directory, transaction.manifest, options);
-        } else {
-          transaction.manifest.phase = 'failed-manual';
-          transaction.manifest.status = 'failed-manual';
-          transaction.manifest.result = 'failed-manual';
-          durableJson(transaction.manifestPath, transaction.manifest, options);
-          err.message += `\n${transactionRepairMessage(transaction.manifestPath, transaction.manifest, 'Rollback was incomplete; durable evidence was retained.')}`;
-        }
-      } catch (manifestError) {
-        err.message += `\nCould not finalize transaction recovery record: ${manifestError.message}`;
-      }
+      } catch { /* retain existing durable evidence */ }
+      err.message += `\n${transactionRepairMessage(transaction.manifestPath, transaction.manifest, 'Move content and Git index are committed, but post-commit durability/cleanup failed; no rollback was attempted.')}`;
       throw err;
     }
-  });
+    let rollbackFailed = false;
+    for (const item of committedDeletions.reverse()) {
+      try { createFileExclusive(item.path, item.snapshot.content, { ...options, mode: item.snapshot.identity.mode, locked: true }); }
+      catch (rollbackError) { rollbackFailed = true; rollbackConflict(err, `could not restore deleted companion ${item.path}: ${rollbackError.message}`); }
+    }
+    for (const item of committedCreations.reverse()) if (!removeCommitted(item.committed, err, 'created move companion')) rollbackFailed = true;
+    for (const item of committedUpdates.reverse()) if (!restoreUpdate(item.committed, item.snapshot, err)) rollbackFailed = true;
+    if (published) {
+      if (!removeCommitted(publishedSnapshot, err, 'published move target')) rollbackFailed = true;
+      published = false;
+    } else if (reserved) {
+      try { assertSnapshotCurrent(reservation); unlinkSync(targetPath); }
+      catch { rollbackFailed = true; }
+      reserved = false;
+    }
+    if (moved) {
+      try {
+        assertSnapshotCurrent(backupSnapshot);
+        if (existsSync(sourcePath)) {
+          rollbackFailed = true;
+          rollbackConflict(err, `source was recreated at ${sourcePath}; left recoverable original at ${backup}.`);
+        } else {
+          renameSync(backup, sourcePath);
+          moved = false;
+          try { fsyncDirectory(path.dirname(sourcePath), options, 'rollback-source-restore'); }
+          catch (durabilityError) {
+            rollbackFailed = true;
+            rollbackConflict(err, `source was restored but its parent directory could not be durably synced: ${durabilityError.message}`);
+          }
+        }
+      } catch (rollbackError) {
+        rollbackFailed = true;
+        rollbackConflict(err, `could not restore source; recoverable original remains at ${backup}: ${rollbackError.message}`);
+      }
+    }
+    try { if (finalizeAttempted) {
+      if (transaction.manifest.gitIndex.before) {
+        if (transaction.manifest.gitIndex.ownedAfter) {
+          restoreGitIndexCas(transaction.gitIndexBefore, transaction.manifest.gitIndex.ownedAfter, repoRoot, {
+            artifactPath: transaction.gitRestoreArtifact,
+            testHooks: recordPreparedIndex(transaction, options, ['afterGitRestoreArtifact', 'afterGitRestorePrepared']),
+          });
+        } else if (gitIndexProvablyUnpublished(err)) {
+          // Staging failed before `.git/index` was replaced, so there is
+          // nothing of ours to restore. The index may still differ from our
+          // snapshot — that is another process's staging, and preserving it
+          // IS the correct outcome. Treating that difference as a failed
+          // rollback (as this used to) retained the transaction as
+          // failed-manual, which then blocked EVERY later mutation in the
+          // repo until `runlist doctor --transactions --apply` cleared it, for
+          // a move that had already rolled back completely.
+        } else if (!sameGitIndexGeneration(captureGitIndexGeneration(repoRoot), transaction.manifest.gitIndex.before)) {
+          throw new Error('Git finalize did not publish its prepared generation, but the real index changed; current staging was preserved.');
+        }
+      } else if (rollbackFinalize) rollbackFinalize({ sourcePath, targetPath, backup });
+    } } catch (rollbackError) {
+      rollbackFailed = true;
+      rollbackConflict(err, `could not restore Git index: ${rollbackError.message}`);
+    }
+    try {
+      if (transaction.manifest.gitIndex.prepared) {
+        const reclaimed = reclaimPreparedGitIndex(transaction.manifest.gitIndex, repoRoot, options);
+        if (reclaimed.retainedPaths.length) {
+          transaction.manifest.gitIndex.retainedPaths = [...new Set([
+            ...transaction.manifest.gitIndex.retainedPaths,
+            ...reclaimed.retainedPaths,
+          ])];
+          rollbackFailed = true;
+          rollbackConflict(err, `unverified Git preparation work was preserved for manual recovery: ${reclaimed.retainedPaths.join(', ')}`);
+        }
+      }
+    } catch (cleanupError) {
+      rollbackFailed = true;
+      rollbackConflict(err, `could not safely clean prepared Git index state: ${cleanupError.message}`);
+    }
+    try { fsyncDirectory(targetDir); } catch { rollbackFailed = true; }
+    try {
+      // Another writer's file at the target, where this move put nothing.
+      const states = transaction.manifest.participants.map((item, index) => (targetTaken && index === 1 ? 'old' : participantState(item)));
+      if (!rollbackFailed && states.every(state => state === 'old') && cleanupCreatedDirectories(transaction, options)) {
+        transaction.manifest.phase = 'completed';
+        transaction.manifest.status = 'complete';
+        transaction.manifest.result = 'rolled-back';
+        durableJson(transaction.manifestPath, transaction.manifest, options);
+        cleanupTransactionDirectory(transaction.directory, transaction.manifest, options);
+      } else {
+        err.rollbackFailed = true;
+        transaction.manifest.phase = 'failed-manual';
+        transaction.manifest.status = 'failed-manual';
+        transaction.manifest.result = 'failed-manual';
+        durableJson(transaction.manifestPath, transaction.manifest, options);
+        err.message += `\n${transactionRepairMessage(transaction.manifestPath, transaction.manifest, 'Rollback was incomplete; durable evidence was retained.')}`;
+      }
+    } catch (manifestError) {
+      err.rollbackFailed = true;
+      err.message += `\nCould not finalize transaction recovery record: ${manifestError.message}`;
+    }
+    throw err;
+  }
 }
 
 // `guards` are read-only participants: files the mutation's VALIDITY depends on

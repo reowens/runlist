@@ -232,8 +232,8 @@ controls are experimental; live retrieval depends on a compatible external
 provider. Local chat and push are deferred.
 
 <!-- runlist:release:start -->
-CLI and desktop release version: **0.129.0**.
-[Mac installer and release notes](https://github.com/reowens/runlist/releases/tag/desktop-v0.129.0).
+CLI and desktop release version: **0.130.0**.
+[Mac installer and release notes](https://github.com/reowens/runlist/releases/tag/desktop-v0.130.0).
 Normal product releases publish both components. Local app installation is separate from release acceptance.
 <!-- runlist:release:end -->
 
@@ -1902,6 +1902,8 @@ the plan each holds and the uncommitted files each changed:
 runlist sessions                  # everyone here, and changed files nobody is known to have made
 runlist sessions --mine           # this session's files to commit, one per line
 runlist sessions --file <path>    # who changed one file, and when
+runlist sessions changing src/ui  # tell the others you are about to change this folder
+runlist sessions done             # you are finished there
 ```
 
 The guard hook keeps the record, in `.runlist/sessions/` on your machine: names and
@@ -1909,22 +1911,36 @@ times of files a session edits, or changes with a shell command that names them.
 file a script or formatter changed without being named is listed as unclaimed.
 `--mine` leaves out a file another session also edited and says so. Claude Code and
 Codex sessions are recorded. Codex sessions show as "may have ended", because
-Codex names no process to check, and only Claude Code sessions have names.
+Codex names no process to check, and only Claude Code sessions have names. OpenCode
+sessions are not recorded, so their changes are listed as unclaimed.
+
+A script, or several agents at once, can change a folder without any command naming the
+files. `runlist sessions changing <folder>` says so first. Other sessions get one line when
+they open a file there, and a file that changes there later with nobody recorded is listed
+as likely that session's. If two sessions name the same folder, the second is told about the
+first, and files that change while both are there are credited to neither. It ends with `runlist sessions done`, when the session ends,
+or after 4 hours. It reserves nothing: others can still work there.
 
 Sessions are also told when they meet each other's work:
 
 - **Opening a file** that another live session changed and has not committed adds one
-  line that says who and when. It never blocks.
-- **Taking or discarding files** is stopped once. `git add -A`, `git add .`,
+  line that says who and when, and again if that session changes it later. It never
+  blocks.
+- **Committing or discarding files** is stopped. `git add -A`, `git add .`,
   `git commit -a`, `git stash`, `git reset --hard` and the like stop when they would
   include a file not recorded as this session's. A file named on purpose stops only when
-  it is another session's. The stop lists the files and the session's own; the same
-  command run again goes through.
+  it is another session's. The stop lists the files and the session's own.
+
+The same command run again within 10 minutes goes through. After that answer a commit is
+not stopped again for the same files unless their session changes them. A discard is asked
+about every time, and committing only your own files does not count as an answer. A command
+that runlist cannot follow, such as one that names files through a variable, goes through.
 
 With no other session in the checkout nothing is stopped, unless a session that ended
-left uncommitted files there. `export const guard = { sessions: false };` turns both off.
+left uncommitted files there. Claude Code and Codex sessions are told and stopped;
+OpenCode sessions are not. `export const guard = { sessions: false };` turns both off.
 `runlist misuse --by-rule` counts them: `others-files` for stops, `others-files-repeat`
-for commands run again, `others-file-open` for lines.
+for commands run again, `others-file-open` and `others-folder-open` for lines.
 
 The repository invocation journal remains opt-in through
 `export const journal = true;` in config or `RUNLIST_JOURNAL=1`. It uses the same retention policy.
@@ -2010,9 +2026,10 @@ export const types = {
 
 ### Code references
 
-Archive and rename repair every reference inside the doc roots. `codeRoots`
-extends that to source files that cite a document by its repo-relative path in
-a comment, a docstring or a string literal:
+Archive and rename repair every reference inside the doc roots. Archiving a
+saved prompt leaves links to it as they are; `runlist fix-refs` repoints them.
+`codeRoots` extends that to source files that cite a document by its
+repo-relative path in a comment, a docstring or a string literal:
 
 ```js
 export const codeRoots = ['packages', 'scripts', 'services'];

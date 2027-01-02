@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { covers, isOpen, noteTold, readChanging, saidByMe, toldFolders } from './changing.mjs';
 import { gitPathspecs, hasShortOption } from './git.mjs';
 import { parseGit, shellSegments, shellTokens } from './guard.mjs';
 import { readEnv } from './naming.mjs';
@@ -16,6 +17,11 @@ import { checkoutTop, filesInCall, noteInLog, ownNotes, recentEditsByOthers } fr
 // `git commit` would come after the commit, so taking or discarding such files
 // is stopped instead, once: the same command run again goes through.
 //
+// A session can also say what it is changing (src/changing.mjs). Others get one
+// line for that folder, and a file nobody is recorded for counts as likely that
+// session's, for a stop too. For the session that said it, such a file is still
+// one to check.
+//
 // Sweeping commands stop for any file not recorded as this session's. A script
 // that rewrites a folder leaves files nobody is recorded for, and those are
 // exactly what `git add -A` must not take unseen.
@@ -26,7 +32,10 @@ const REPEAT_MS = 10 * 60 * 1000;
 const RECENT_MS = 60 * 60 * 1000;
 const SHOWN = 8;
 
-const isActive = session => session.state === 'live' || (session.state === 'unknown' && Date.now() - (session.lastAt ?? 0) < RECENT_MS);
+const isActive = session => session.state === 'live' || session.changing.length > 0 || (session.state === 'unknown' && Date.now() - (session.lastAt ?? 0) < RECENT_MS);
+// What ties a file to a session: an edit on record, or a folder it said it is changing.
+const heldBy = (session, file) => session.files.find(item => item.path === file) ?? session.likely.find(item => item.path === file);
+const heldAt = item => Date.parse(item.editedAt ?? item.changedAt);
 const isFolder = (file) => { try { return statSync(file).isDirectory(); } catch { return false; } };
 const named = (files, top) => [...new Set(files)].slice(0, SHOWN).map(file => path.relative(top, file).split(path.sep).join('/'));
 
@@ -171,7 +180,7 @@ function stopFor(payload, config, { top, cwd, names, sessionId, notes, note }) {
     for (const effect of effects) {
       for (const { path: file } of effect.files) {
         if (own.has(file)) continue;
-        const holders = result.sessions.filter(session => !session.you && session.files.some(item => item.path === file));
+        const holders = result.sessions.filter(session => !session.you && heldBy(session, file));
         // A file named on purpose stops only for someone who may miss it. Work an
         // ended session left is there to be committed, but not to be lost unseen.
         const stops = effect.sweeping ? holders.length || others().length
@@ -208,33 +217,72 @@ function stopFor(payload, config, { top, cwd, names, sessionId, notes, note }) {
     const times = covers.map(event => (deliberate && event.paths ? event : notes.find(other => other.used === event.id))).filter(Boolean);
     return Math.max(0, ...times.map(event => Date.parse(event.at)));
   };
-  const editedAt = ({ file, holders }) => Math.max(1, ...holders.map(session => Date.parse(session.files.find(item => item.path === file).editedAt)));
+  const editedAt = ({ file, holders }) => Math.max(1, ...holders.map(session => heldAt(heldBy(session, file))));
   if (found.every(item => settledAt(item) > editedAt(item))) return false;
   const many = paths.length > 50;
   // Without a record the same command would stop for ever.
   if (!note({ t: 'stop', id: randomUUID().slice(0, 8), key, kind, ...(many ? { many } : { paths }) })) return false;
 
   const theirs = found.filter(item => item.holders.length);
-  const unclaimed = found.filter(item => !item.holders.length);
+  const you = result.sessions.find(session => session.you);
+  const said = found.filter(item => !item.holders.length && you?.likely.some(file => file.path === item.file));
+  const unclaimed = found.filter(item => !item.holders.length && !said.includes(item));
   const mine = (result.sessions.find(session => session.you)?.files ?? []).filter(file => file.certain && !file.sharedWith.length).map(file => file.path);
-  const who = ({ file, holders, shared }) => `${file} (${holders.map(session => `${label(session)}, ${ago(Date.parse(session.files.find(item => item.path === file).editedAt))}${isActive(session) ? '' : ', ended'}`).join('; ')}${shared ? '; you changed it too' : ''})`;
+  const who = ({ file, holders, shared }) => `${file} (${holders.map((session) => {
+    const item = heldBy(session, file);
+    return `${item.folder ? 'likely ' : ''}${label(session)}, ${ago(heldAt(item))}${item.folder ? `, in ${item.folder}, which it said it is changing` : ''}${isActive(session) ? '' : ', ended'}`;
+  }).join('; ')}${shared ? '; you changed it too' : ''})`;
   const lines = [`Stopped once: \`${effects.map(effect => effect.text).join('` and `')}\` would ${kind === 'discard' ? 'discard' : 'take'} ${paths.length} ${paths.length === 1 ? 'file' : 'files'} not recorded as only this session's, and other sessions share this checkout.`];
   if (theirs.length) lines.push(`Changed by another session: ${list(theirs, who)}.`);
+  if (said.length) lines.push(`Changed in ${[...new Set(you.likely.map(file => file.folder))].join(', ')} since you said you are changing it, but nobody is recorded: ${list(said, item => item.file)}.`);
   if (unclaimed.length) lines.push(`Unclaimed, so a script or someone else may have changed them: ${list(unclaimed, item => item.file)}.`);
   if (theirs.some(item => item.shared)) lines.push('For a file you both changed, read `git diff` on it first: it holds their lines too.');
   const fits = mine.length > 0 && mine.length <= 20;
   lines.push(kind === 'discard'
     ? `Name only files that are yours${fits ? `: ${mine.map(quote).join(' ')}` : ' (`runlist sessions --mine`)'}.`
-    : fits ? `Yours here: \`git add -- ${mine.map(file => quote(path.relative(cwd, path.join(top, file)) || '.')).join(' ')}\`, then \`git commit -- <the same files>\`, which leaves out what others staged.`
+    : fits ? `Yours here: \`git add -- ${mine.map(file => quote(path.relative(cwd, path.join(top, file)).split(path.sep).join('/') || '.')).join(' ')}\`, then \`git commit -- <the same files>\`, which leaves out what others staged.`
       : 'List yours with `runlist sessions --mine`, and commit with `git commit -- <files>`, which leaves out what others staged.');
   lines.push('If you checked and do mean all of them, for example because your own script changed them, run the same command again.');
+  if (unclaimed.length && !you?.changing.length) lines.push('Before a script or several agents change a folder, `runlist sessions changing <folder>` tells the others.');
   return { decision: 'deny', rule: 'others-files', detail: `${effects.map(effect => effect.text).join(', ')}: ${paths.length} file(s)`, reason: lines.join('\n') };
 }
 
-/** One line about files this call opens that another live session has changed and not committed. */
-function lineFor(payload, config, { top, names, sessionId, told, note }) {
+/** One line for each folder this call opens a file in that another session said it is changing. */
+function folderLine(opened, config, { top, names, sessionId, agent, env }) {
+  const met = [];
+  let told = null;
+  for (const said of readChanging(config)) {
+    const folders = said.folders.filter(folder => opened.some(file => covers(folder, file))
+      && !(told ??= toldFolders(config, sessionId, agent)).some(event => event.by === said.sessionId && event.paths.includes(folder.path) && Date.parse(event.at) >= folder.since));
+    // Whether it still runs is the slower question, so it comes last.
+    if (folders.length && !saidByMe(said, sessionId, env) && isOpen(said)) met.push({ said, folders });
+  }
+  if (!met.length) return null;
+  const { sessions } = surveySessions(config, { sessionId, running: names(), claims: [], changed: [] });
+  const lines = [];
+  for (const { said, folders } of met) {
+    if (!noteTold(config, sessionId, agent, said.sessionId, folders.map(folder => folder.path))) continue;
+    const session = sessions.find(item => item.ids.includes(said.sessionId)) ?? { ...said, name: null };
+    lines.push(`${label(session)}, another session, said it is changing ${folders.map(folder => `${named([folder.path], top)} (${ago(folder.since)})`).join(', ')}. Any file there may change under you, also one that looks untouched.`);
+  }
+  return lines.length ? { lines, detail: named(met.flatMap(({ folders }) => folders.map(folder => folder.path)), top).join(' ') } : null;
+}
+
+const MANNERS = 'If you edit there, keep their lines and leave them out of your commit. This is information, not a task.';
+
+/** What to say about the files this call opens, or null. */
+function lineFor(payload, config, context) {
   const opened = filesInCall(payload, config);
   if (!opened.length) return null;
+  const folder = folderLine(opened, config, context);
+  const files = fileLine(opened, config, context);
+  if (!folder && !files) return null;
+  return { decision: 'warn', rule: folder ? 'others-folder-open' : 'others-file-open', detail: (folder ?? files).detail,
+    reason: `${[...folder?.lines ?? [], ...files?.lines ?? []].join(' ')} ${MANNERS}` };
+}
+
+/** One line about files this call opens that another live session has changed and not committed. */
+function fileLine(opened, config, { top, names, sessionId, told, note }) {
   const recent = recentEditsByOthers(config, sessionId);
   // Once, and again when the file is changed again.
   const toldAt = file => Math.max(0, ...told.filter(event => event.paths?.includes(file)).map(event => Date.parse(event.at)));
@@ -250,9 +298,8 @@ function lineFor(payload, config, { top, names, sessionId, told, note }) {
   if (!held.length) return null;
   const paths = held.flatMap(({ theirs }) => theirs.map(file => path.join(top, file.path)));
   if (!note({ t: 'told', paths })) return null;
-  return { decision: 'warn', rule: 'others-file-open', detail: named(paths, top).join(' '),
-    reason: `${held.map(({ session, theirs }) => `${label(session)}, another live session, changed ${list(theirs, file => `${file.path} (${ago(Date.parse(file.editedAt))})`)} and has not committed.`).join(' ')} `
-      + 'If you edit there, keep their lines and leave them out of your commit. This is information, not a task.' };
+  return { detail: named(paths, top).join(' '),
+    lines: held.map(({ session, theirs }) => `${label(session)}, another live session, changed ${list(theirs, file => `${file.path} (${ago(Date.parse(file.editedAt))})`)} and has not committed.`) };
 }
 
 /** What the guard says about other sessions' files, or null. Every failure is silence. */
@@ -266,7 +313,7 @@ export function evaluateSharedCheckout(payload, config, { env = process.env, nam
     const own = ownNotes(config, sessionId).filter(event => (event.agent ?? null) === agent);
     const notes = own.filter(event => event.t === 'stop' && Date.now() - Date.parse(event.at) < ASK_AGAIN_MS);
     const note = event => noteInLog(config, agent ? { ...event, agent } : event, { env });
-    const context = { top: checkoutTop(config), sessionId, notes, note, told: own.filter(event => event.t === 'told'), names: () => (running ??= names()),
+    const context = { top: checkoutTop(config), sessionId, agent, env, notes, note, told: own.filter(event => event.t === 'told'), names: () => (running ??= names()),
       cwd: [payload?.tool_input?.workdir, payload?.cwd].find(dir => typeof dir === 'string' && path.isAbsolute(dir)) ?? process.cwd() };
     const stop = payload?.tool_name === 'Bash' ? stopFor(payload, config, context) : null;
     if (stop === null) return lineFor(payload, config, context);

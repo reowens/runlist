@@ -1,6 +1,6 @@
 import { BLOCKED_RE } from './validate.mjs';
 import { gateLines } from './gates.mjs';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { extractFrontmatter, parseSimpleFrontmatter, normalizeEol, replaceFrontmatter } from './frontmatter.mjs';
 import { replaceFrontmatterField } from './frontmatter-fix.mjs';
@@ -15,10 +15,11 @@ import { buildCard, renderCard } from './pickup-card.mjs';
 import { walkSections, findSection, walkChecklist, inspectCloseout } from './section.mjs';
 import { CLOSEOUT_SKELETON, describeCloseoutSource, projectCloseout } from './closeout.mjs';
 import { authorizeManagedDestination, authorizeManagedSource, authorizeManagedSweep } from './managed-path.mjs';
-import { withPathLocks, snapshotFile, replaceSnapshot, moveFileAtomic, mutateFile, mutateFileSet } from './atomic-mutation.mjs';
-import { configuredReferenceFields, createReferenceIdentitySet, rewriteDocumentReferences } from './reference-planner.mjs';
+import { withPathLocks, snapshotFile, replaceSnapshot, moveFileAtomic, mutateFile, mutateFileSet, MutationConflictError, MutationLockError } from './atomic-mutation.mjs';
+import { configuredReferenceFields, createReferenceIdentitySet, registerIdentity, rewriteDocumentReferences } from './reference-planner.mjs';
+import { fileStamp } from './parse-cache.mjs';
 import { reportMovedCodeRefs } from './code-refs.mjs';
-import { excludedRecordsNaming, rewriteRecordHeader } from './record-dirs.mjs';
+import { filesWithRecords, recordDirsOf, rewriteRecordHeader } from './record-dirs.mjs';
 import { reportLeftoverLinks } from './leftover-links.mjs';
 import {
   assertPlanMutationAuthorized,
@@ -32,6 +33,7 @@ import {
   finishClaimHookDelivery,
   listOwnedPlans,
   ownershipLiveness,
+  ownershipPathFor,
   pickupFactsForDoc,
   prepareOwnershipRelease,
   readPlanOwnership,
@@ -42,7 +44,7 @@ import {
   unclaimedAdoptionNotice,
 } from './pickup.mjs';
 import { assertInsideHandoffs } from './handoffs-scope.mjs';
-import { LEGACY_PROMPT_DIR, PROMPT_DIR, rootIsWorkingFolder } from './naming.mjs';
+import { LEGACY_PROMPT_DIR, PROMPT_DIR, rootIsWorkingFolder, stateDir } from './naming.mjs';
 
 export function renderLifecycleMutation(raw, updates, historyEntry, { createSection = false, bodyTransform = null } = {}) {
   raw = normalizeEol(raw);
@@ -109,8 +111,255 @@ export function applyFieldUpdates(raw, fields) {
   return replaceFrontmatter(raw, next);
 }
 
+// What a move may have to repoint: every document the index reads, and the
+// records it skips (src/record-dirs.mjs), in their header only.
+function referenceSources(config) {
+  const docs = collectDocFiles(config);
+  if (!recordDirsOf(config).some(dir => config.excludeDirs?.has(dir))) return { docs, records: [] };
+  const indexed = new Set(docs);
+  return { docs, records: filesWithRecords(config).filter(file => !indexed.has(file)) };
+}
+
+// What a file holds from its creation to its first content (atomic-mutation.mjs).
+const RESERVATION = '{"runlistReservation":true';
+const vanished = err => ['ENOENT', 'ENOTDIR'].includes(err?.code);
+
+/**
+ * Which documents a move of `oldPath` to `newPath` has to change, worked out
+ * before any lock is taken, so that only those are locked. Reads only.
+ *
+ * Nothing keeps the other documents still while it reads, or after. The move
+ * therefore asks again under its locks (`recheck`), and once more after it has
+ * committed (`lateReferrers`). Each document is stamped before it is read, so a
+ * change in between shows up as a changed stamp then.
+ *
+ * `inbound: false` plans the links in the moving document only.
+ */
+export function planMovedReferences(oldPath, newPath, config, { skip = [], inbound = true, kind = 'Reference rewrite source' } = {}) {
+  const skipped = new Set([oldPath, newPath, ...skip].map(file => path.resolve(file)));
+  const name = path.basename(oldPath).toLowerCase();
+  const isRecord = new Set();
+  const identities = createReferenceIdentitySet([oldPath]);
+  const context = {
+    repoRoot: config.repoRoot, identities, oldPath, newPath,
+    referenceFields: configuredReferenceFields(config), dependencyField: config.dependencyField,
+  };
+  let sources = null;
+  const rewrite = (file, content) => {
+    const repoint = text => rewriteDocumentReferences(text, { ...context, sourcePath: file, withoutFrontmatter: isRecord.has(file) });
+    return isRecord.has(file) ? rewriteRecordHeader(content, repoint) : repoint(content);
+  };
+  // The stamp each file had when it was last looked at.
+  const stamps = new Map();
+  const named = new Set();
+  const list = () => {
+    const { docs, records } = inbound ? referenceSources(config) : { docs: collectDocFiles(config), records: [] };
+    sources = inbound ? { docs, records } : null;
+    for (const record of records) isRecord.add(record);
+    for (const doc of docs) if (!named.has(doc)) { named.add(doc); registerIdentity(identities, doc); }
+    return [...docs, ...records];
+  };
+  // Reads what is new or changed since the last look. `onError` takes what is
+  // wrong with one file, where the others still have to be looked at.
+  const look = (files, onError = null) => {
+    const changed = [];
+    if (!inbound) return changed;
+    for (const file of files) {
+      if (skipped.has(path.resolve(file))) continue;
+      const stamp = fileStamp(file);
+      if (stamp === null || stamp === stamps.get(file)) continue;
+      let content;
+      try { content = readFileSync(file, 'utf8'); }
+      catch (err) {
+        if (vanished(err)) continue;
+        if (onError) onError(file, err);
+        else if (!isRecord.has(file)) throw err;
+        continue;
+      }
+      // A file another command is still creating is looked at again each time.
+      if (!content.startsWith(RESERVATION)) stamps.set(file, stamp);
+      if (isRecord.has(file)) {
+        // As loose as the rewriter's own prefilter.
+        if (!content.includes('%') && !content.includes('\\') && !content.toLowerCase().includes(name)) continue;
+        registerIdentity(identities, file);
+      }
+      changed.push({ file, content });
+    }
+    return changed;
+  };
+  const referrersIn = changed => changed.filter(({ file, content }) => rewrite(file, content) !== content).map(item => item.file);
+
+  const held = new Set(referrersIn(look(list())));
+  // Every file the move will write, and no other: nothing is done to the rest.
+  for (const file of held) {
+    try { authorizeManagedSource(file, config, { kind }); }
+    catch (err) { if (lstatSync(file, { throwIfNoEntry: false })) throw err; }
+  }
+
+  return {
+    files: [...held],
+    records: [...held].filter(file => isRecord.has(file)),
+    rewrite,
+    // What the last look listed, for what else has to go through all of it.
+    get sources() { return sources; },
+    // The moving document itself, with every relative link rebased.
+    rebase: content => rewriteDocumentReferences(content, { ...context, sourcePath: oldPath, outputPath: newPath, rebaseAll: true }),
+    // Under the locks. A held file is rewritten from what it holds now, however
+    // it changed since. Any other that needs a rewrite is not locked, and a lock
+    // is never added to a set that is already held, so the move starts again.
+    recheck() {
+      const now = list();
+      const present = new Set(now);
+      const missed = referrersIn(look(now)).filter(file => !held.has(file));
+      if (missed.length || [...held].some(file => !present.has(file))) throw new StaleReferencePlanError(oldPath, config);
+    },
+    // After the commit: who has come to name the old path since, and for each
+    // file that cannot be told, why. `again` is looked at even if unchanged.
+    lateReferrers(again = []) {
+      for (const file of again) stamps.delete(file);
+      const failed = new Map();
+      const referrers = [];
+      for (const item of look(list(), (file, err) => failed.set(file, err))) {
+        try {
+          // Its lock says when a file that is still being created is whole.
+          if (item.content.startsWith(RESERVATION)) {
+            withPathLocks([item.file], { repoRoot: config.repoRoot, config }, () => { item.content = existsSync(item.file) ? readFileSync(item.file, 'utf8') : ''; });
+          }
+          if (rewrite(item.file, item.content) !== item.content) referrers.push(item.file);
+        } catch (err) { failed.set(item.file, err); }
+      }
+      return { referrers, failed };
+    },
+  };
+}
+
+class StaleReferencePlanError extends MutationConflictError {
+  constructor(oldPath, config) {
+    super(`The documents that link ${toRepoPath(oldPath, config.repoRoot)} kept changing while it was being moved. Nothing was changed; run the command again.`);
+  }
+}
+
+// The first plan and three more.
+const REFERENCE_PLAN_ATTEMPTS = 4;
+
+/**
+ * Move a document and repoint what links it: the one way archive, status moves
+ * and rename do it. `render(content, rebase)` returns the moved document;
+ * `rebase` repoints its own links. The rest of `options` is for moveFileAtomic.
+ */
+export function moveRepointingReferences(oldPath, newPath, config, { render, inbound = true, kind, updates = [], creations = [], ...options }) {
+  const companions = [...updates, ...creations].map(item => item.path);
+  let plan;
+  const move = () => {
+    plan = planMovedReferences(oldPath, newPath, config, { skip: companions, inbound, kind });
+    return moveFileAtomic(oldPath, newPath, content => render(content, plan.rebase), {
+      ...options,
+      repoRoot: config.repoRoot,
+      config,
+      updates: [
+        ...plan.files.map(file => ({ path: file, render: content => plan.rewrite(file, content) })),
+        ...updates.map(item => (inbound && typeof item.content === 'string' ? { ...item, content: plan.rewrite(item.path, item.content) } : item)),
+      ],
+      creations,
+      verifyPlan: () => plan.recheck(),
+    });
+  };
+  let moved;
+  for (let attempt = 1; !moved; attempt++) {
+    try { moved = attempt === 1 ? move() : inReplanTurn(config, move); }
+    catch (err) {
+      if (!(err instanceof StaleReferencePlanError) || attempt >= REFERENCE_PLAN_ATTEMPTS) throw err;
+    }
+  }
+  const repaired = inbound ? repairLateReferrers(plan, oldPath, newPath, config, options.testHooks) : [];
+  return { ...moved, updatedPaths: [...new Set([...moved.updatedPaths, ...repaired])], sources: plan.sources };
+}
+
+const REPLAN_TURN_TIMEOUT_MS = 60_000;
+
+// Moves of documents that link each other make each other's plans stale. From
+// the second plan on they go one at a time, from planning to the end of the
+// move, so that each needs one more plan however many there are. The turn holds
+// no document. A move that cannot get it goes on without.
+function inReplanTurn(config, move) {
+  let entered = false;
+  try {
+    return withPathLocks([path.join(stateDir(config.repoRoot), 'replan')], {
+      repoRoot: config.repoRoot, settle: false, timeoutMs: REPLAN_TURN_TIMEOUT_MS, queueTimeoutMs: REPLAN_TURN_TIMEOUT_MS,
+    }, () => { entered = true; return move(); });
+  } catch (err) {
+    if (entered || !(err instanceof MutationLockError)) throw err;
+    return move();
+  }
+}
+
+// A document found in one look can itself be moved before it is repaired, and
+// is then under a name only the next look knows.
+const LATE_REFERRER_LOOKS = 4;
+
+// The move is done by now, so nothing here may fail it. What cannot be repaired
+// is said, because no later part of the command looks at these files.
+function repairLateReferrers(plan, oldPath, newPath, config, testHooks) {
+  const repaired = new Set();
+  let left = new Map();
+  // Another document at the old path is what those links mean from then on. A
+  // name that differs in case alone can still be the moved one.
+  const taken = () => {
+    const now = lstatSync(oldPath, { throwIfNoEntry: false });
+    const moved = now && lstatSync(newPath, { throwIfNoEntry: false });
+    return Boolean(now) && !(moved && moved.dev === now.dev && moved.ino === now.ino);
+  };
+  const repair = file => withPathLocks([file, oldPath], { repoRoot: config.repoRoot, config }, () => {
+    if (taken()) return;
+    authorizeManagedSource(file, config, { kind: 'Reference rewrite source' });
+    const snapshot = snapshotFile(file);
+    const content = plan.rewrite(file, snapshot.content);
+    if (content === snapshot.content) return;
+    replaceSnapshot(snapshot, content, { repoRoot: config.repoRoot, locked: true });
+    repaired.add(file);
+  });
+  try {
+    testHooks?.beforeLateReferrers?.();
+    for (let looks = 1; looks <= LATE_REFERRER_LOOKS && !taken(); looks++) {
+      const late = plan.lateReferrers(left.keys());
+      left = late.failed;
+      for (const file of late.referrers) {
+        try { repair(file); }
+        catch (err) { left.set(file, lstatSync(file, { throwIfNoEntry: false }) ? err : new Error('it was moved or deleted meanwhile')); }
+      }
+      // Only what another command holds or has moved can come out otherwise.
+      if (![...left].some(([file, err]) => err instanceof MutationLockError || !lstatSync(file, { throwIfNoEntry: false }))) break;
+    }
+  } catch (err) { left.set(null, err); }
+  if (left.size) {
+    const names = [...left].map(([file, err]) => `${file ? toRepoPath(file, config.repoRoot) : 'documents that changed meanwhile'} (${err.message.split('\n')[0]})`);
+    warn(`Links to ${toRepoPath(oldPath, config.repoRoot)} were not repointed in ${names.join(', ')}. Run \`runlist fix-refs\`.`);
+  }
+  return [...repaired];
+}
+
+/** What a move says when the claim on its plan is not the one it was planned with. */
+export const claimConflict = repoPath => `${repoPath} was claimed or released by another session while it was being moved. Nothing was changed; look at it and run the command again.`;
+
+/**
+ * A claim another session takes on a plan while it is being moved would be left
+ * on a path that is gone, so the move is made only while the record of that
+ * claim is as it was. Nothing to add where the move writes the record itself.
+ */
+export function claimGuards(filePath, config, { updates = [], deletions = [], guards = [], archiving = false } = {}) {
+  if (asString(parseSimpleFrontmatter(extractFrontmatter(readFileSync(filePath, 'utf8')).frontmatter).type) !== 'plan') return [];
+  const repoPath = toRepoPath(filePath, config.repoRoot);
+  const record = ownershipPathFor(repoPath, config);
+  if ([...updates, ...deletions, ...guards].some(item => path.resolve(item.path) === path.resolve(record))) return [];
+  const conflict = claimConflict(repoPath);
+  const claim = assertPlanMutationAuthorized(repoPath, config, { sessionId: availableSessionId() });
+  // An archive ends a claim it knows of, so this one came after it looked.
+  if (archiving && claim?.state === 'owned') throw new MutationConflictError(conflict);
+  return [claim ? { path: record, expectedContent: claim.raw, conflict } : { path: record, absent: true, conflict }];
+}
+
 function commitLifecycleMutation(filePath, targetPath, config, updates, historyForOldStatus, options = {}) {
-  const render = sourceContent => {
+  const render = (sourceContent, rebase = null) => {
     const { frontmatter, body } = extractFrontmatter(sourceContent);
     const currentFm = parseSimpleFrontmatter(frontmatter);
     // Recheck the snapshot being committed. The source may have changed since preview.
@@ -119,7 +368,7 @@ function commitLifecycleMutation(filePath, targetPath, config, updates, historyF
     let content = renderLifecycleMutation(options.sourceTransform ? options.sourceTransform(sourceContent) : sourceContent,
       updates, historyForOldStatus(currentOldStatus), options);
     const beforeSelfRefs = content;
-    if (targetPath) content = renderMovedFileRefs(content, filePath, targetPath, config);
+    if (rebase) content = rebase(content);
     return {
       oldStatus: currentOldStatus,
       content,
@@ -142,53 +391,24 @@ function commitLifecycleMutation(filePath, targetPath, config, updates, historyF
       const rewritten = frontmatter.replace(/^plan:[ \t]*\S.*$/m, `plan: ${newRepoPath}`);
       return { ...item, content: `---\n${rewritten}\n---\n${body}` };
     };
-    const creations = (options.creations ?? []).map(retargetPrompt);
     let result;
     const tracked = isTracked(filePath, config.repoRoot);
-    const gitIndex = tracked ? captureGitIndexGeneration(config.repoRoot) : null;
-    const companionPaths = new Set((options.additionalUpdates ?? []).map(item => path.resolve(item.path)));
-    const records = options.skipInboundRefs ? [] : excludedRecordsNaming(filePath, config);
-    const isRecord = new Set(records);
-    const allFiles = options.skipInboundRefs
-      ? []
-      : [...collectDocFiles(config), ...records]
-        .filter(candidate => candidate !== filePath && candidate !== targetPath && !companionPaths.has(path.resolve(candidate)));
-    authorizeManagedSweep(allFiles, config, { kind: 'Reference rewrite source' });
-    const identities = createReferenceIdentitySet([filePath, ...allFiles]);
-    const referenceFields = configuredReferenceFields(config);
-    const additionalUpdates = options.skipInboundRefs
-      ? (options.additionalUpdates ?? []).map(retargetPrompt)
-      : (options.additionalUpdates ?? []).map(item => retargetPrompt({
-          ...item,
-          content: item.content === undefined ? undefined : rewriteDocumentReferences(item.content, {
-            sourcePath: item.path, repoRoot: config.repoRoot, identities, oldPath: filePath, newPath: targetPath, referenceFields, dependencyField: config.dependencyField,
-          }),
-        }));
-    const moveResult = moveFileAtomic(filePath, targetPath, sourceContent => {
-      result = render(sourceContent);
-      return result.content;
-    }, {
-      repoRoot: config.repoRoot,
-      config,
-      updates: [...allFiles.map(docFile => ({
-        path: docFile,
-        render: raw => {
-          const rewrite = text => rewriteDocumentReferences(text, {
-            sourcePath: docFile, repoRoot: config.repoRoot, identities, oldPath: filePath, newPath: targetPath, referenceFields, dependencyField: config.dependencyField,
-            withoutFrontmatter: isRecord.has(docFile),
-          });
-          return isRecord.has(docFile) ? rewriteRecordHeader(raw, rewrite) : rewrite(raw);
-        },
-      })), ...additionalUpdates],
-      creations,
-      guards: options.guards ?? [],
+    const moveResult = moveRepointingReferences(filePath, targetPath, config, {
+      render: (sourceContent, rebase) => {
+        result = render(sourceContent, rebase);
+        return result.content;
+      },
+      inbound: !options.skipInboundRefs,
+      updates: (options.additionalUpdates ?? []).map(retargetPrompt),
+      creations: (options.creations ?? []).map(retargetPrompt),
+      guards: [...(options.guards ?? []), ...claimGuards(filePath, config, { updates: options.additionalUpdates, guards: options.guards, archiving: options.archiving })],
       gitMove: tracked,
-      gitIndex,
+      gitIndex: tracked ? captureGitIndexGeneration(config.repoRoot) : null,
       operation: 'lifecycle-move',
       sessionId: availableSessionId(),
       testHooks: options.testHooks,
     });
-    return { ...result, sourceContent: moveResult.source.content, updatedPaths: moveResult.updatedPaths };
+    return { ...result, sourceContent: moveResult.source.content, updatedPaths: moveResult.updatedPaths, sources: moveResult.sources };
   }
   if ((options.additionalUpdates?.length ?? 0) > 0 || (options.creations?.length ?? 0) > 0 || (options.guards?.length ?? 0) > 0) {
     const sourceContent = readFileSync(filePath, 'utf8');
@@ -197,10 +417,10 @@ function commitLifecycleMutation(filePath, targetPath, config, updates, historyF
       updates: [{ path: filePath, expectedContent: sourceContent, content: result.content }, ...(options.additionalUpdates ?? [])],
       creations: options.creations ?? [],
       guards: options.guards ?? [],
-    }, { repoRoot: config.repoRoot, testHooks: options.testHooks });
+    }, { repoRoot: config.repoRoot, config, testHooks: options.testHooks });
     return { ...result, sourceContent, updatedPaths: [] };
   }
-  return withPathLocks([filePath], { repoRoot: config.repoRoot }, () => {
+  return withPathLocks([filePath], { repoRoot: config.repoRoot, config }, () => {
     const sourceSnapshot = snapshotFile(filePath);
     const result = render(sourceSnapshot.content);
     replaceSnapshot(sourceSnapshot, result.content, { repoRoot: config.repoRoot, locked: true });
@@ -209,7 +429,7 @@ function commitLifecycleMutation(filePath, targetPath, config, updates, historyF
 }
 
 export function updateFrontmatterAtomic(filePath, updates, config, options = {}) {
-  return mutateFile(filePath, { repoRoot: config.repoRoot }, raw => {
+  return mutateFile(filePath, { repoRoot: config.repoRoot, config }, raw => {
     if (options.expected) {
       const current = parseSimpleFrontmatter(extractFrontmatter(raw).frontmatter);
       for (const [key, value] of Object.entries(options.expected)) {
@@ -530,6 +750,7 @@ export async function runStatus(argv, config, opts = {}) {
         guards: opts.guards ?? [],
       }, {
         repoRoot: config.repoRoot,
+        config,
         testHooks: opts.testHooks,
       });
     }
@@ -601,10 +822,10 @@ export async function runStatus(argv, config, opts = {}) {
       process.stdout.write(`${prefix} Would unfile: ${toRepoPath(filePath, config.repoRoot)} → ${toRepoPath(targetPath, config.repoRoot)}\n`);
     }
     if (finalPath !== filePath) {
-      const refCount = countRefsToUpdate(filePath, finalPath, config);
-      if (refCount > 0) process.stdout.write(`${prefix} Would update references in ${refCount} file(s)\n`);
-      for (const record of recordLinksToUpdate(filePath, finalPath, config)) process.stdout.write(`${prefix} Would repoint links in record ${record}\n`);
-      reportLeftoverLinks(config, toRepoPath(filePath, config.repoRoot), toRepoPath(finalPath, config.repoRoot), { dryRun: true, prefix: `${prefix} ` });
+      const references = planMovedReferences(filePath, finalPath, config);
+      if (references.files.length > 0) process.stdout.write(`${prefix} Would update references in ${references.files.length} file(s)\n`);
+      for (const record of references.records) process.stdout.write(`${prefix} Would repoint links in record ${toRepoPath(record, config.repoRoot)}\n`);
+      reportLeftoverLinks(config, toRepoPath(filePath, config.repoRoot), toRepoPath(finalPath, config.repoRoot), { dryRun: true, prefix: `${prefix} `, sources: references.sources });
     }
     if ((isArchiving || isUnarchiving || isFiling || isUnfiling) && config.indexPath) {
       process.stdout.write(`${prefix} Would regenerate index\n`);
@@ -653,7 +874,7 @@ export async function runStatus(argv, config, opts = {}) {
   process.stdout.write(`${green(toRepoPath(finalPath, config.repoRoot))}: ${oldStatus ?? 'unknown'} → ${newStatus}\n`);
   if (selfRefsFixed) process.stdout.write('Updated references in moved file.\n');
   if (inboundRefCount > 0) process.stdout.write(`Updated references in ${inboundRefCount} file(s).\n`);
-  if (finalPath !== filePath) reportLeftoverLinks(config, toRepoPath(filePath, config.repoRoot), toRepoPath(finalPath, config.repoRoot));
+  if (finalPath !== filePath) reportLeftoverLinks(config, toRepoPath(filePath, config.repoRoot), toRepoPath(finalPath, config.repoRoot), { sources: mutationResult.sources });
 
   if (showFiles) {
     const touched = [filePath];
@@ -827,6 +1048,10 @@ export async function startPlan(argv, config, opts = {}) {
   return { path: repoPath, oldStatus, disposition: disposition.kind };
 }
 
+function linksNotSearched(oldRepoPath, newRepoPath) {
+  return `Archiving a prompt does not look for links to it. To repoint them, run \`runlist fix-refs\` for documents and \`runlist refs ${oldRepoPath} ${newRepoPath} --fix\` for other files.\n`;
+}
+
 export function runArchive(argv, config, opts = {}) {
   const { dryRun, out = process.stdout } = opts;
   const force = argv.includes('--force') || opts.force;
@@ -864,6 +1089,9 @@ export function runArchive(argv, config, opts = {}) {
   const { frontmatter, body } = extractFrontmatter(raw);
   const parsed = parseSimpleFrontmatter(frontmatter);
   const oldStatus = asString(parsed.status) ?? 'unknown';
+  // A prompt is session-local, so whatever archives one leaves links to it as
+  // they are: finding them reads, and the move then locks, every document.
+  const skipInboundRefs = opts.skipInboundRefs || asString(parsed.type) === 'prompt';
   const archiveRepoPath = toRepoPath(filePath, config.repoRoot);
   const archiveOwnership = asString(parsed.type) === 'plan' ? readPlanOwnership(archiveRepoPath, config) : null;
   const releasingOwnership = asString(parsed.type) === 'plan'
@@ -889,7 +1117,7 @@ export function runArchive(argv, config, opts = {}) {
     if (!dryRun) {
       const closeout = projectCloseout({ frontmatter: parsed, body, filePath }, config);
       const { newBody } = planCloseoutInjection(body, closeout);
-      mutateFile(filePath, { repoRoot: config.repoRoot }, current => {
+      mutateFile(filePath, { repoRoot: config.repoRoot, config }, current => {
         if (current !== raw) throw new Error(`${archiveRepoPath} changed while preparing the closeout. Retry.`);
         return renderLifecycleMutation(current, {}, null, { bodyTransform: () => newBody });
       });
@@ -972,20 +1200,20 @@ export function runArchive(argv, config, opts = {}) {
     if (config.indexPath && !noIndex && !opts.deferIndex) out.write(`${prefix} Would regenerate index\n`);
     if (config.indexPath && noIndex) out.write(`${prefix} Would skip index regen (--no-index)\n`);
 
-    // Preview reference updates unless the caller owns a non-referenceable,
-    // session-local document such as a saved prompt.
-    if (!opts.skipInboundRefs) {
-      const refCount = countRefsToUpdate(filePath, targetPath, config);
-      if (refCount > 0) {
-        out.write(`${prefix} Would update references in ${refCount} file(s)\n`);
+    let sources = null;
+    if (!skipInboundRefs) {
+      const references = planMovedReferences(filePath, targetPath, config);
+      sources = references.sources;
+      if (references.files.length > 0) {
+        out.write(`${prefix} Would update references in ${references.files.length} file(s)\n`);
       }
-      for (const record of recordLinksToUpdate(filePath, targetPath, config)) out.write(`${prefix} Would repoint links in record ${record}\n`);
+      for (const record of references.records) out.write(`${prefix} Would repoint links in record ${toRepoPath(record, config.repoRoot)}\n`);
     }
 
-    if (!opts.skipInboundRefs) {
-      reportLeftoverLinks(config, oldRepoPath, newRepoPath, { fix: fixCodeRefs, dryRun: true, out, prefix: `${prefix} ` });
+    if (!skipInboundRefs) {
+      reportLeftoverLinks(config, oldRepoPath, newRepoPath, { fix: fixCodeRefs, dryRun: true, out, prefix: `${prefix} `, sources });
       reportMovedCodeRefs(config, oldRepoPath, newRepoPath, { dryRun: true, out, prefix: `${prefix} ` });
-    }
+    } else if (fixCodeRefs) out.write(`${prefix} ${linksNotSearched(oldRepoPath, newRepoPath)}`);
 
     // Preview onArchive hook fire
     if (config.hooks?.onArchive) {
@@ -999,10 +1227,10 @@ export function runArchive(argv, config, opts = {}) {
       archiving: true,
       createSection: Boolean(note),
       testHooks: opts.testHooks,
-      additionalUpdates: [...(opts.additionalUpdates ?? []), ...(releaseUpdate ? [releaseUpdate] : [])],
+      additionalUpdates: [...(opts.additionalUpdates ?? []), ...(releaseUpdate ? [{ ...releaseUpdate, conflict: claimConflict(oldRepoPath) }] : [])],
       creations: opts.creations,
       guards: opts.guards,
-      skipInboundRefs: opts.skipInboundRefs,
+      skipInboundRefs,
       sourceTransform: opts.sourceTransform,
       bodyTransform: closeoutTemplate ? currentBody => {
         committedCloseoutAction = planCloseoutInjection(currentBody);
@@ -1028,10 +1256,10 @@ export function runArchive(argv, config, opts = {}) {
   // code roots are separate sweeps outside the move transaction, so they are
   // reported and the write waits for --fix-refs.
   let leftoverWritten = [];
-  if (!opts.skipInboundRefs) {
-    leftoverWritten = reportLeftoverLinks(config, oldRepoPath, newRepoPath, { fix: fixCodeRefs, out }).written;
+  if (!skipInboundRefs) {
+    leftoverWritten = reportLeftoverLinks(config, oldRepoPath, newRepoPath, { fix: fixCodeRefs, out, sources: mutationResult.sources }).written;
     reportMovedCodeRefs(config, oldRepoPath, newRepoPath, { fix: fixCodeRefs, strings: codeRefStrings, out });
-  }
+  } else if (fixCodeRefs) out.write(linksNotSearched(oldRepoPath, newRepoPath));
   if (config.indexPath && indexRegenerated) out.write('Index regenerated.\n');
   if (config.indexPath && noIndex) out.write(dim('(index not regenerated — run `runlist index` to refresh)\n'));
 
@@ -1103,7 +1331,7 @@ function writeDocFields(filePath, repoPath, fields, config, { dryRun = false, no
     if (note) process.stdout.write(`${dim('[dry-run]')} Would append Version History: ${names} — ${note}\n`);
     return { dryRun: true, oldRepoPath: repoPath, newRepoPath: repoPath, written: fields };
   }
-  mutateFile(filePath, { repoRoot: config.repoRoot }, raw =>
+  mutateFile(filePath, { repoRoot: config.repoRoot, config }, raw =>
     renderLifecycleMutation(applyFieldUpdates(raw, fields), { updated: nowIso() }, note ? `Updated ${names} — ${note}` : null, { createSection: Boolean(note) }));
   process.stdout.write(`${green(repoPath)}: wrote ${names}\n`);
   return { oldRepoPath: repoPath, newRepoPath: repoPath, written: fields };
@@ -1502,7 +1730,7 @@ export function runTouch(argv, config, opts = {}) {
       if (fmUpdated && fmUpdated >= gitDay) continue;
 
       if (!dryRun) {
-        const result = mutateFile(filePath, { repoRoot: config.repoRoot, testHooks: opts.testHooks }, current => {
+        const result = mutateFile(filePath, { repoRoot: config.repoRoot, config, testHooks: opts.testHooks }, current => {
           const currentFm = parseSimpleFrontmatter(extractFrontmatter(current).frontmatter);
           if (config.lifecycle.skipStaleFor.has(asString(currentFm.status))) return current;
           const currentUpdated = asString(currentFm.updated);
@@ -1536,60 +1764,10 @@ export function runTouch(argv, config, opts = {}) {
     return;
   }
 
-  mutateFile(filePath, { repoRoot: config.repoRoot, testHooks: opts.testHooks }, current => renderLifecycleMutation(current, { updated: today }, null));
+  mutateFile(filePath, { repoRoot: config.repoRoot, config, testHooks: opts.testHooks }, current => renderLifecycleMutation(current, { updated: today }, null));
   process.stdout.write(`${green('Touched')}: ${toRepoPath(filePath, config.repoRoot)} (updated → ${today})\n`);
 
   try { config.hooks.onTouch?.({ path: toRepoPath(filePath, config.repoRoot) }, { path: toRepoPath(filePath, config.repoRoot), date: today }); } catch (err) { warn(`Hook 'onTouch' threw: ${err.message}`); }
-}
-
-// Rewrite every frontmatter ref token (a `*.md` path in a YAML list item or an
-// inline scalar, quoted or `>`-prefixed) that points at `oldPath` so it points
-// at `newPath`. Each token is resolved doc-relative *and* repo-relative and
-// compared to oldPath by absolute path — mirroring how the body-link branch and
-// `updateRefsFromMovedFile` resolve refs. This replaces an older substring
-// rewrite (`fm.split(oldRelPath).join(newRelPath)`) that only knew doc-relative
-// paths, so it: left repo-relative cross-dir refs (`docs/plans/child.md` from
-// `docs/rfcs/spec.md`) broken; mangled same-dir repo-relative refs into
-// `docs/plans/../archived/child.md`; and could corrupt a `grandchild.md` ref
-// when archiving `child.md` (suffix match). oldPath no longer exists on disk
-// post-`git mv`, so existsSync-based resolveRefPath can't be used here.
-function renderMovedFileRefs(raw, oldPath, newPath, config) {
-  const files = collectDocFiles(config);
-  return rewriteDocumentReferences(raw, {
-    sourcePath: oldPath,
-    outputPath: newPath,
-    repoRoot: config.repoRoot,
-    identities: createReferenceIdentitySet(files),
-    referenceFields: configuredReferenceFields(config), dependencyField: config.dependencyField,
-    oldPath,
-    newPath,
-    rebaseAll: true,
-  });
-}
-
-function countRefsToUpdate(oldPath, newPath, config) {
-  return filesWithRefsToUpdate(oldPath, newPath, config, collectDocFiles(config), excludedRecordsNaming(oldPath, config)).length;
-}
-
-// Records in excluded record folders whose links a move would repoint; the
-// index never reads them, so a dry run names each one.
-function recordLinksToUpdate(oldPath, newPath, config) {
-  return filesWithRefsToUpdate(oldPath, newPath, config, [], excludedRecordsNaming(oldPath, config)).map(f => toRepoPath(f, config.repoRoot));
-}
-
-function filesWithRefsToUpdate(oldPath, newPath, config, docs, records) {
-  const allFiles = [...docs, ...records];
-  const identities = createReferenceIdentitySet([oldPath, ...allFiles]);
-  const isRecord = new Set(records);
-  return allFiles.filter(docFile => {
-    if (docFile === oldPath || docFile === newPath) return false;
-    const raw = readFileSync(docFile, 'utf8');
-    const rewrite = text => rewriteDocumentReferences(text, {
-      sourcePath: docFile, repoRoot: config.repoRoot, identities, oldPath, newPath, referenceFields: configuredReferenceFields(config), dependencyField: config.dependencyField,
-      withoutFrontmatter: isRecord.has(docFile),
-    });
-    return (isRecord.has(docFile) ? rewriteRecordHeader(raw, rewrite) : rewrite(raw)) !== raw;
-  });
 }
 
 // Append a one-line dated bullet to the file's `## Version History` section.
