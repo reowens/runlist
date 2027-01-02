@@ -302,11 +302,12 @@ describe('finding the files that cite a document', () => {
   const cited = 'docs/plans/work.md';
   const text = `// see ${cited}\nconst file = "${cited}";\n// x${cited} and ${cited}#part\n`;
 
-  function manyFiles() {
+  // On macOS an accented name makes the search walk every file.
+  function manyFiles({ accented = true } = {}) {
     setupProject({ config: "export const root = 'docs';\nexport const codeRoots = ['packages', 'scripts', 'linked', 'missing', 'packages/app'];\n" });
     writeCode('.gitignore', 'ignored/\n*.log.ts\n');
     for (const file of [
-      'packages/a.ts', 'packages/B.ts', 'packages/app/b.py', 'packages/app/.hidden.sh', 'packages/app/.folder/c.rb', 'packages/app/caf\u00e9/d e.ts',
+      'packages/a.ts', 'packages/B.ts', 'packages/app/b.py', 'packages/app/.hidden.sh', 'packages/app/.folder/c.rb', `packages/app/${accented ? 'caf\u00e9' : 'cafe'}/d e.ts`,
       'packages/ignored/e.ts', 'packages/f.log.ts', 'packages/Dockerfile', 'scripts/g.sh', 'elsewhere/h.ts',
       // Not read: another kind, or excluded.
       'packages/notes.txt', 'packages/node_modules/i/i.js', 'packages/dist/j.js', 'packages/k.generated.ts', 'packages/app/generated/l.ts',
@@ -337,7 +338,7 @@ describe('finding the files that cite a document', () => {
 
   // A project's own excludes replace the defaults, so they need not name `.git`.
   it('searches with Git under excludes that do not name .git, and never looks in one', { skip: process.platform === 'win32' && 'symlinks' }, async () => {
-    manyFiles();
+    manyFiles({ accented: false });
     writeFileSync(path.join(tmpDir, 'runlist.config.mjs'), "export const root = 'docs';\nexport const codeRoots = ['packages'];\nexport const codeExcludes = ['**/node_modules/**', '**/*.generated.*'];\n");
     writeCode('packages/inner/.git/hooks/n.sh', text);
     const config = await resolveConfig(tmpDir);
@@ -355,7 +356,7 @@ describe('finding the files that cite a document', () => {
   });
 
   it('reads only the files Git names, and walks where there is no Git', { skip: process.platform === 'win32' && 'symlinks' }, async () => {
-    manyFiles();
+    manyFiles({ accented: false });
     const config = await resolveConfig(tmpDir);
     const count = work => {
       const real = fs.readFileSync;

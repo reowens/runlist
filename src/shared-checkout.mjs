@@ -240,7 +240,7 @@ function stopFor(payload, config, { top, cwd, names, sessionId, notes, note }) {
   const fits = mine.length > 0 && mine.length <= 20;
   lines.push(kind === 'discard'
     ? `Name only files that are yours${fits ? `: ${mine.map(quote).join(' ')}` : ' (`runlist sessions --mine`)'}.`
-    : fits ? `Yours here: \`git add -- ${mine.map(file => quote(path.relative(cwd, path.join(top, file)) || '.')).join(' ')}\`, then \`git commit -- <the same files>\`, which leaves out what others staged.`
+    : fits ? `Yours here: \`git add -- ${mine.map(file => quote(path.relative(cwd, path.join(top, file)).split(path.sep).join('/') || '.')).join(' ')}\`, then \`git commit -- <the same files>\`, which leaves out what others staged.`
       : 'List yours with `runlist sessions --mine`, and commit with `git commit -- <files>`, which leaves out what others staged.');
   lines.push('If you checked and do mean all of them, for example because your own script changed them, run the same command again.');
   if (unclaimed.length && !you?.changing.length) lines.push('Before a script or several agents change a folder, `runlist sessions changing <folder>` tells the others.');

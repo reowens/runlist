@@ -13,6 +13,7 @@ All notable changes to `runlist` are documented here. Older releases predate thi
 - A file a command changed in the same millisecond as `runlist sessions` looked is credited at once, not only at the next look.
 - The plugin README sends security problems to GitHub's private reporting instead of public issues, says the guard asks Claude Code which sessions are open, and no longer says the logs are set aside when the version changes. `runlist journal --help` no longer says that either.
 - The README says how long a repeated command counts as the answer to a stop, and that OpenCode sessions are neither recorded nor stopped. The Codex skill says how to work beside other sessions.
+- On Windows, the `git add` that a stop suggests for your own files names them with forward slashes.
 - Archiving and renaming are faster in a large repository and no longer get in each other's way:
   - A move locks only the documents it changes. Before, it locked every document for the whole move, so two archives at once, or an archive and a `runlist set`, could fail each other.
   - Several moves at once take turns at the Git index, and one that waits keeps nobody from a document. Documents that all link each other can be archived at once.
